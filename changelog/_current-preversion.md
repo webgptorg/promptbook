@@ -2,6 +2,8 @@
 
 # Unreleased
 
+- Unattended agents keep working toward the requested outcome when a website presents a CAPTCHA. Browser tools point public research to original sources, and a detected challenge alone no longer opens a tab handoff or a missing-password request.
+
 - Reopen a project passkey prompt in place during owner setup, joining, sign-in or confirmation. Switching to unlock a password manager no longer means starting the flow again.
 
 - Give chat and task agents explicit technical recovery and escalation instructions, including task delegation for unavailable chat tools and the order of browser recovery before human intervention.
