@@ -19,6 +19,7 @@
 ### Route and access
 
 -   Implement route **`/test`** in `apps/agents-server`.
+-   Keep the route out of search indexes and use the existing protected navigation if a link is needed.
 -   Access control options (choose the best fitting current auth/infra):
     -   Preferred: allow only for authenticated users with admin/developer role/flag.
     -   Acceptable fallback: allow only in non-production environments (e.g. `NODE_ENV !== 'production'` or `VERCEL_ENV !== 'production'`).
@@ -37,6 +38,7 @@ Create a single page with multiple sections (cards). Each section should be **se
 -   Display:
     -   Runtime environment summary (env name, region, node version if available) `@@@`
     -   Feature flags relevant to Agents Server `@@@`
+    -   Tool availability for the current user and agent, using the same capability detection as the application.
     -   Basic connectivity checks `@@@`
 -   Provide a “Copy diagnostics to clipboard” button.
 
@@ -75,7 +77,7 @@ Create a single page with multiple sections (cards). Each section should be **se
 -   Must include:
     -   size limit display
     -   MIME type display
-    -   server response preview
+    -   server response preview and a way to open the permitted test attachment when supported
 -   If file upload requires auth, ensure it is enforced.
 
 #### 6) Search / scraping / browser tools (guarded)
@@ -95,6 +97,7 @@ Create a single page with multiple sections (cards). Each section should be **se
     -   error alert
     -   loading skeleton
     -   modals/toasts (if used)
+    -   the existing theme toggle (if supported)
 -   Purpose: quickly catch styling regressions.
 
 ## Non-goals
@@ -112,7 +115,7 @@ Create a single page with multiple sections (cards). Each section should be **se
 -   Each section has:
     -   a short description of what it tests.
     -   a “Run” button (where applicable).
-    -   a visible result area.
+    -   a visible result area with the last run time, status and redacted errors.
 -   All actions are safe by default:
     -   read-only where possible
     -   explicit confirmation for anything that can call external services
