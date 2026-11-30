@@ -119,6 +119,14 @@ test('UI trust policy: invalid input refuses startup without disclosing the file
     await rejects({ ...env, PTBK_CONFORMANCE_TRUST_FILE: '/conformance.json' });
 });
 
+test('the packaged access pages let members reopen a pending passkey prompt', async () => {
+    const assets = new URL('../dist/vendor/gateway-pages/', import.meta.url);
+    for (const page of ['setup.html', 'join.html', 'sign-in.html', 'step-up.html']) {
+        assert.match(await readFile(new URL(page, assets), 'utf8'), /data-action="reopen"/, page);
+    }
+    assert.match(await readFile(new URL('gateway.js', assets), 'utf8'), /WebAuthnAbortService\.cancelCeremony\(\)/);
+});
+
 test('UI loader paths: a bundle never occupies the engine’s own paths', () => {
     for (const path of ['/api', '/api/v1', '/api/v1/engine', '/auth', '/auth/sign-in', '/setup', '/setup/options', '/.well-known', '/.well-known/acme-challenge/x', '/_ptbk/harness-terminal', '/_ptbk/harness-terminal/xterm.js']) assert.equal(isEngineOwnedPath(path), true, path);
     for (const path of ['/', '/index.html', '/agents/1', '/assets/index-abcdefgh.js', '/apis', '/setups', '/authors']) assert.equal(isEngineOwnedPath(path), false, path);
@@ -131,7 +139,7 @@ test('UI loader without a bundle: the engine page in the security panel, nothing
     t.after(() => loader.stop());
     assert.equal(await loader.serve(request('/', { accept: 'text/html' })), undefined);
     const page = 'c'.repeat(64);
-    assert.deepEqual(loader.status(page), { version: ENGINE_VERSION, bundleSha256: page, releaseLogIndex: null, releaseLogEntryUuid: null, lastUpdateCheck: null });
+    assert.deepEqual(loader.status(page), { version: ENGINE_VERSION, bundleSha256: page, releaseLogIndex: null, releaseLogEntryUuid: null, lastUpdateCheck: null, nextCheckAt: null });
     if (POSIX) {
         assert.equal((await stat(join(directory, 'ui'))).mode & 0o777, 0o700);
         assert.equal((await stat(join(directory, 'ui', 'state.json'))).mode & 0o777, 0o600);
