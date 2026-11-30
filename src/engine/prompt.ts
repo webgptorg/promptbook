@@ -2,6 +2,7 @@ import { creationTimestamp } from '../common/time.js';
 import { ENGINE_VERSION } from '../common/version.js';
 import { isCheckPlaceholder } from '../project/config.js';
 import type { EffectiveAgent, EffectiveInstruction } from '../project/agents.js';
+import { EXPERT_DOCUMENTATION_DIRECTORY } from '../project/expert.js';
 import { teamReferences } from '../project/agents.js';
 import type { Task } from '../tasks/model.js';
 import { taskInstructionSource } from '../tasks/book-task.js';
@@ -74,6 +75,10 @@ export function renderAgentInstructions(agent: EffectiveAgent): string {
     for (const [heading, instructions] of groups) {
         const body = instructions
             .map((instruction) => {
+                if (instruction.source === 'engine' && instruction.agent === 'Specs') {
+                    return `The complete @Specs knowledge for ptbk ${ENGINE_VERSION} is available under \`${EXPERT_DOCUMENTATION_DIRECTORY}\`. Start with _main.md and read the relevant chapters directly.\n` +
+                        instruction.text.split('\n').filter((line) => line.startsWith('## specs/')).join('\n');
+                }
                 const origin = instruction.agent === agent.name ? '' : ` _(inherited from ${instruction.agent})_`;
                 return instructions.length > 1 || origin ? `- ${instruction.text.replace(/\n/g, '\n  ')}${origin}` : instruction.text;
             })

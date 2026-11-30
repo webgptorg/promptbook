@@ -5,6 +5,17 @@
  */
 export type SystemAgentName = 'Void' | 'User' | 'Expert';
 
+/** Engine-owned knowledge sources available to every Book. @private Book language */
+export const ENGINE_KNOWLEDGE_NAMES = ['Manual', 'Specs'] as const;
+
+/** Canonical name of a bundled knowledge reference. @private Book language */
+export type EngineKnowledgeName = typeof ENGINE_KNOWLEDGE_NAMES[number];
+
+/** Looks up a normalized name without treating knowledge as a speaking agent. @private Book language */
+export function engineKnowledgeOf(normalized: string): EngineKnowledgeName | undefined {
+    return ENGINE_KNOWLEDGE_NAMES.find((name) => name.toLowerCase() === normalized);
+}
+
 /**
  * Normalized spellings of every system agent (Void has the aliases Null and `0`).
  */

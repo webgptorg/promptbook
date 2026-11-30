@@ -765,13 +765,14 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
                 }
             });
             if (!items.length) body.push(style.muted('No agents are loaded.'));
+            body.push('', style.bold('Engine knowledge'), '  M  @Manual', '  P  @Specs');
             const focused = items[page.focus];
             return {
                 title: 'Agents',
                 context: `${items.length} agents — the complete team, core roles and Expert included · sorted by ${page.sort}`,
                 body,
                 anchor,
-                legend: `↑↓ choose · Enter ${page.detail ? 'hide' : 'show'} work · C chat · E ${focused?.role === 'engine' ? 'view' : 'edit'} Book · S sort · ${back}`,
+                legend: `↑↓ choose · Enter ${page.detail ? 'hide' : 'show'} work · C chat · E ${focused?.role === 'engine' ? 'view' : 'edit'} Book · M manual · P specs · S sort · ${back}`,
             };
         }
         case 'actions': {

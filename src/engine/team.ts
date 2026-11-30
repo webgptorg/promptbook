@@ -5,7 +5,7 @@ import { shortId } from '../common/ids.js';
 import { normalizeAgentName, referenceName, toReference } from '../book/references.js';
 import { setting, type EffectiveSettings } from '../project/config.js';
 import { resolveEffectiveAgent, type AgentCatalog } from '../project/agents.js';
-import { EXPERT_DOCUMENTATION_DIRECTORY } from '../project/expert.js';
+import { documentationDirectories } from '../project/expert.js';
 import type { Project } from '../project/workspace.js';
 import { runHarnessInSession, type HarnessSessions } from '../harness/sessions.js';
 import { ToolBridge, type BridgeTool, type ToolResult } from './bridge.js';
@@ -183,7 +183,7 @@ async function consultAgent(context: TeamContext, reference: string, question: s
                 interruptSignal: context.interruptSignal,
                 allowCredits: setting<boolean>(context.settings, 'execution.isCreditFallbackAllowed'),
                 authentication: instanceInspection?.authentication ?? 'unknown',
-                readableDirectories: advisor.chain.includes('Expert') ? [EXPERT_DOCUMENTATION_DIRECTORY] : [],
+                readableDirectories: documentationDirectories(advisor),
                 onEvent: (event) => {
                     if (event.type === 'activity') context.onActivity(`${advisor.name}: ${event.text}`);
                 },

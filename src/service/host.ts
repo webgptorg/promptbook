@@ -761,7 +761,7 @@ export class ServiceHost {
             case 'task-inventory':
                 return await agenda.taskInventory();
             case 'book-source':
-                return await agenda.bookSource({ reference: typeof params.reference === 'string' ? params.reference : undefined, path: typeof params.path === 'string' ? params.path : undefined });
+                return await agenda.bookSource({ resolved: params.resolved === true, draft: typeof params.draft === 'string' ? params.draft : undefined, reference: typeof params.reference === 'string' ? params.reference : undefined, path: typeof params.path === 'string' ? params.path : undefined });
             case 'book-save':
                 // Attachments by local path are accepted on this trusted local channel only (as for chats).
                 return await agenda.bookSave({ path: String(params.path), text: String(params.text ?? ''), revision: String(params.revision ?? ''), segments: Array.isArray(params.segments) ? (params.segments as ComposedSegment[]) : undefined });

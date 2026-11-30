@@ -1,9 +1,9 @@
 import { withdrawnKeyword } from '../book/commitments.js';
 import { UNCONSTRAINED, intersectModels, modelOfDocument, type ModelConstraint } from '../book/model.js';
-import { commitmentsOf, singleValue, type BookDocument } from '../book/parse.js';
-import { findAgentReferences, invalidReferenceMessage, normalizeAgentName, parseReferenceValue, type SystemAgentName } from '../book/references.js';
+import { commitmentsOf, knowledgeCommitments, singleValue, type BookDocument } from '../book/parse.js';
+import { engineKnowledgeOf, findAgentReferences, invalidReferenceMessage, normalizeAgentName, parseReferenceValue, type SystemAgentName } from '../book/references.js';
 import { BookIndex, type BookDiagnostic as BookIndexDiagnostic, type BookEntry, type BookTier } from './books.js';
-import { expertInstructions } from './expert.js';
+import { engineKnowledge, expertInstructions } from './expert.js';
 
 /**
  * Lookup tier of a project agent definition (tier 1 are the engine system agents); see `BookTier`.
@@ -97,6 +97,7 @@ export class AgentCatalog {
      */
     public async resolve(reference: string): Promise<AgentResolution> {
         const resolution = await this.index.resolve(reference);
+        if (resolution.kind === 'engine-knowledge') return { kind: 'invalid', reason: `@${resolution.name} is engine knowledge; use IMPORT or KNOWLEDGE.` };
         if (resolution.kind !== 'book') return resolution;
         if (resolution.entry.kind === 'invalid') {
             const error = resolution.entry.document.diagnostics.find((diagnostic) => diagnostic.severity === 'error');
@@ -203,9 +204,9 @@ export function learningPolicyOf(document: BookDocument): LearningPolicy {
  *
  * @private agent resolution
  */
-export async function resolveEffectiveAgent(catalog: AgentCatalog, reference: string): Promise<EffectiveAgent> {
+export async function resolveEffectiveAgent(catalog: AgentCatalog, reference: string, draft?: AgentDefinition): Promise<EffectiveAgent> {
     const diagnostics: AgentDiagnostic[] = [];
-    const resolution = await catalog.resolve(reference);
+    const resolution = draft ? { kind: 'agent' as const, definition: draft } : await catalog.resolve(reference);
     if (resolution.kind === 'system-agent') {
         if (resolution.name === 'Expert') {
             const inherited = await inheritanceOf(catalog, 'Expert', diagnostics);
@@ -332,9 +333,17 @@ async function inheritanceOf(catalog: AgentCatalog, start: AgentDefinition | 'Ex
 /**
  * Collects one Book's own instructions, inlining IMPORTs at their position.
  */
-async function localInstructions(catalog: AgentCatalog, definition: AgentDefinition, diagnostics: AgentDiagnostic[], importing: Set<string>): Promise<EffectiveInstruction[]> {
+async function localInstructions(catalog: AgentCatalog, definition: { document: Pick<BookDocument, 'commitments'>; relativePath: string; name: string }, diagnostics: AgentDiagnostic[], importing: Set<string>): Promise<EffectiveInstruction[]> {
     const result: EffectiveInstruction[] = [];
     for (const commitment of definition.document.commitments) {
+        if (commitment.keyword === 'IMPORT' || commitment.keyword === 'KNOWLEDGE') {
+            const parsed = parseReferenceValue(commitment.body);
+            const knowledge = parsed && (commitment.keyword === 'IMPORT' || /^(@[^\s{}]+|\{[^{}]+\})$/.test(parsed.raw)) && engineKnowledgeOf(parsed.normalized);
+            if (knowledge) {
+                result.push({ keyword: 'KNOWLEDGE', text: await engineKnowledge(knowledge), agent: knowledge, source: 'engine' });
+                continue;
+            }
+        }
         if (commitment.keyword === 'IMPORT') {
             const imported = await catalog.resolve(commitment.value);
             if (imported.kind !== 'agent') {
@@ -439,3 +448,15 @@ export async function validateAgents(catalog: AgentCatalog): Promise<AgentDiagno
     return diagnostics;
 }
 
+
+/** Composes explicit task/chat knowledge and imports with the speaking agent's own context. @private Book resolution */
+export async function withBookKnowledge(agent: EffectiveAgent, catalog: AgentCatalog, document: Pick<BookDocument, 'name' | 'commitments'>, path: string): Promise<EffectiveAgent> {
+    const commitments = knowledgeCommitments(document);
+    if (!commitments.length) return agent;
+    const diagnostics: AgentDiagnostic[] = [];
+    const instructions = await localInstructions(catalog, { document: { commitments }, name: document.name, relativePath: path }, diagnostics, new Set());
+    const additions = applyDeletions(instructions, path, diagnostics);
+    const errors = diagnostics.filter((item) => item.severity === 'error');
+    if (errors.length) throw new Error(errors.map((item) => `${item.path}:${item.line}: ${item.message}`).join('\n'));
+    return { ...agent, instructions: [...agent.instructions, ...additions], diagnostics: [...agent.diagnostics, ...diagnostics] };
+}

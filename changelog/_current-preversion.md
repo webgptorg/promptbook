@@ -2,6 +2,8 @@
 
 # Unreleased
 
+- Import the running engine’s @Manual and @Specs knowledge into agents, chats and tasks. Browse both in the CLI Console and preview an agent’s recursively resolved draft with Ctrl+R.
+
 - Unattended agents keep working toward the requested outcome when a website presents a CAPTCHA. Browser tools point public research to original sources, and a detected challenge alone no longer opens a tab handoff or a missing-password request.
 
 - Reopen a project passkey prompt in place during owner setup, joining, sign-in or confirmation. Switching to unlock a password manager no longer means starting the flow again.

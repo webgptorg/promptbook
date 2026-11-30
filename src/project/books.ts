@@ -2,7 +2,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { isPathInside, listDirectory, sha256, toProjectRelative } from '../common/fs.js';
 import { parseBook, type BookDocument, type EntityKind } from '../book/parse.js';
-import { invalidReferenceMessage, systemAgentOf, normalizeAgentName, parseReferenceValue, type SystemAgentName } from '../book/references.js';
+import { ENGINE_KNOWLEDGE_NAMES, engineKnowledgeOf, type EngineKnowledgeName, invalidReferenceMessage, systemAgentOf, normalizeAgentName, parseReferenceValue, type SystemAgentName } from '../book/references.js';
 import { inspectGit, listIgnoredEntries, listProjectFiles } from './git.js';
 import { RUNTIME_DIRECTORY_NAME } from './workspace.js';
 
@@ -96,6 +96,7 @@ export type BookDiagnostic = {
  * @private Book index
  */
 export type NameResolution =
+    | { readonly kind: 'engine-knowledge'; readonly name: EngineKnowledgeName }
     | { readonly kind: 'system-agent'; readonly name: SystemAgentName }
     | { readonly kind: 'book'; readonly entry: BookEntry; readonly shadowed: readonly BookEntry[] }
     | { readonly kind: 'missing'; readonly incomplete?: string }
@@ -253,7 +254,7 @@ export class BookIndex {
             this.diagnostics.push({ path: relativePath, line: document.headerLine + 1, message: 'The Book name is empty after normalization.', severity: 'error' });
             return;
         }
-        const reserved = systemAgentOf(entry.normalized);
+        const reserved = systemAgentOf(entry.normalized) ?? engineKnowledgeOf(entry.normalized);
         if (reserved) {
             this.diagnostics.push({ path: relativePath, line: document.headerLine + 1, message: `"${document.name}" is reserved for the engine-supplied ${reserved}; this file cannot replace it.`, severity: 'error' });
             return;
@@ -315,7 +316,7 @@ export class BookIndex {
 
     /** Normalized names of every loaded Book (for distinct new names). */
     public names(): Set<string> {
-        return new Set(this.entries.map((entry) => entry.normalized));
+        return new Set([...ENGINE_KNOWLEDGE_NAMES.map(normalizeAgentName), ...this.entries.map((entry) => entry.normalized)]);
     }
 
     /**
@@ -326,6 +327,8 @@ export class BookIndex {
         if (!parsed) return { kind: 'invalid', reason: invalidReferenceMessage(reference) };
         const systemAgent = systemAgentOf(parsed.normalized);
         if (systemAgent) return { kind: 'system-agent', name: systemAgent };
+        const knowledge = engineKnowledgeOf(parsed.normalized);
+        if (knowledge) return { kind: 'engine-knowledge', name: knowledge };
         let matches = this.entries.filter((entry) => entry.normalized === parsed.normalized);
         if (!matches.length) {
             await this.loadIgnoredTier();

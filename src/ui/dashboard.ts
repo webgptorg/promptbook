@@ -1564,7 +1564,8 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                 return;
             case 'agents': {
                 const agent = teamOrder(snapshot, page.sort, inventory)[page.focus];
-                if (key === 'c' && agent) void chatWith(agent.name);
+                if (key === 'm' || key === 'p') void openBook({ reference: key === 'm' ? '@Manual' : '@Specs' }, { readOnly: true });
+                else if (key === 'c' && agent) void chatWith(agent.name);
                 else if (key === 'e' && agent) void openBook({ reference: formatAgentReference(agent.name) });
                 else if (key === 's') page.sort = TEAM_SORT_FIELDS[(TEAM_SORT_FIELDS.indexOf(page.sort) + 1) % TEAM_SORT_FIELDS.length]!;
                 draw();
