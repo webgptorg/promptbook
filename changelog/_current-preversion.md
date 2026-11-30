@@ -1,6 +1,6 @@
 - Use Git's configured commit email for Promptbook commits.
 
-- Wallet can use an existing identity-provider session before asking for a replacement password, and offers manual sign-in from the selected Wallet item. Returning the tab now tells the owner when the provider or account still needs attention.
+- Wallet can use an existing identity-provider session before asking for a replacement password, and offers manual sign-in from the selected Wallet item. Returning the tab now tells the owner when the provider or account still needs attention. A paired local Console keeps its local sign-in viewer and also shows the link to the Wallet item in the App.
 
 # Unreleased
 

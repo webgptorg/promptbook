@@ -1124,6 +1124,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
         const wallet = snapshot.wallet;
         if (!wallet) return;
         const focused = walletItems(wallet)[page.focus];
+        const overSsh = Boolean(process.env.SSH_CONNECTION || process.env.SSH_TTY);
         const unset = wallet.state === 'empty' || wallet.state === 'setup';
         // Wallet's save offer of a manual sign-in shown with the focused request: Y saves, N does not (this occurrence).
         const offered = focused ? requestControl(focused.id) : undefined;
@@ -1156,11 +1157,11 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
         // Mark as seen ends only this request's alert (it keeps waiting); Reject request denies and ends it. Both name the
         // step the owner saw, so a request that moved on in the meantime is not changed.
         else if (key === 'm' && focused?.kind === 'request') void runWallet('wallet-seen', { request: focused.id, step: focused.step });
-        // Sign in manually in the request's own browser profile; the tab and the offer are then handled here too.
-        else if ((key === 'b' || key === 'v') && focused && snapshot.app?.hostname) {
+        // A paired engine can still use its local viewer while the signed App bundle is catching up.
+        else if ((key === 'b' || key === 'v') && focused && (overSsh || !source.tabs) && snapshot.app?.hostname) {
             notify(`Open https://${snapshot.app.hostname}/wallet#wallet-${focused.id} on your device and choose Sign in manually.`);
         } else if (key === 'b' && focused) {
-            if (process.env.SSH_CONNECTION || process.env.SSH_TTY) {
+            if (overSsh) {
                 notify('Pair this engine with the app to sign in from another device.');
                 return;
             }

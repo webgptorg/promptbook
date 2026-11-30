@@ -673,7 +673,6 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
             // Mark as seen and Reject request apply to a focused request in every Wallet state; opening the page does neither.
             const manual = focused ? (snapshot.tabControls ?? []).find((control) => (control.request === focused.id || control.record === focused.id) && !controlOver(control)) : undefined;
             const manualKeys = !focused || !context.tabControl ? [] : manual ? [...(manual.offer ? ['Y save · N don’t save'] : []), 'H return control to agent', 'V reopen viewer', 'E end use'] : ['B sign in manually'];
-            if (focused && snapshot.app?.hostname && manual && !manualKeys.includes('B sign in manually')) manualKeys.unshift('B sign in manually');
             const requestKeys = focused?.kind === 'request' ? [...(focused.seen ? [] : ['M mark as seen']), 'X reject request'] : [];
             const keys = [
                 ...manualKeys, ...requestKeys,
