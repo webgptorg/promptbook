@@ -2,6 +2,8 @@
 
 # Unreleased
 
+- Show the App address of a paired project in the global Console, including in raw output. Press O to open the selected project's address in the browser.
+
 - Repair AI tool sign-in from the paired app after initialization. Owners can verify and replace project credentials without SSH; sign-ins belong to their gateway session, keep the previous credentials until verified, and resume chat replies once authentication works again.
 - Report actual UI update deadlines and offer Check now under the existing signed-release policy. Delayed, revoked and pinned releases keep their verification rules; a failed check leaves the periodic timer armed.
 - Check public certificate logs hourly against this engine's retained public keys and show unexpected certificates or lookup failures in Security. Legitimate renewed keys stay recognized across restart.

@@ -1,15 +1,18 @@
 import { userInfo } from 'node:os';
 import { basename } from 'node:path';
+import { storedAppView } from '../app/connection.js';
 import { errorMessage } from '../common/errors.js';
 import { isDirectory } from '../common/fs.js';
+import { openInBrowser } from '../common/open-url.js';
 import { clockTime, formatShortTime } from '../common/time.js';
+import type { AppConnectionView } from '../engine/snapshot.js';
 import { projectAt } from '../project/workspace.js';
 import { checkForEngineUpdate } from '../project/self-update.js';
 import { lookupService, type ControlClient } from '../service/control.js';
 import { discoveryDirectory, readRegistry, verifyEngine, type DiscoveredEngine, type EngineSummary } from '../service/discovery.js';
 import { applyGlobalAction, summarizeOutcomes, type GlobalAction, type GlobalTarget, type ProjectActionOutcome } from '../service/global-controls.js';
 import { knownProjectsDirectory, readKnownProjects, registerKnownProject, type KnownProject } from '../service/known-projects.js';
-import { stringWidth, truncate } from './ansi.js';
+import { stringWidth, truncate, wrap } from './ansi.js';
 import { singleLineVisual } from './badges.js';
 import { fitLegend } from './dashboard-home.js';
 import { KeyboardSession, type KeyEvent } from './keys.js';
@@ -60,6 +63,8 @@ export type GlobalRow = {
     readonly engine?: EngineIdentity;
     readonly state?: string;
     readonly work?: string;
+    /** The project's registered browser address, including its engine ID. */
+    readonly appUrl?: string;
     readonly intent?: string;
     readonly waitingChats?: number;
     /** Existing engine attention signal for graphical status indicators. */
@@ -119,19 +124,39 @@ export async function observeHost(env: NodeJS.ProcessEnv = process.env): Promise
             const knownEntry = knownByRoot.get(root);
             const engine = owners.get(root);
             const base = { key: root, projectRoot: root, projectName: engine?.entry.projectName ?? knownEntry?.projectName ?? basename(root), known: knownEntry, observedAt };
-            const live = (owner: EngineIdentity, client: ControlClient, summary: EngineSummary): GlobalRow => ({ ...base, status: 'live', engine: identityOf(owner), client, state: summary.state, work: summary.work, intent: summary.intent, waitingChats: summary.waitingChats, needsAttention: summary.needsAttention, ...(summary.keepAwake ? { keepAwake: true } : {}), observedAt: summary.observedAt });
-            if (engine?.status === 'live') return live(engine.entry, engine.client, engine.summary);
+            const live = async (owner: EngineIdentity, client: ControlClient, summary: EngineSummary): Promise<GlobalRow> => {
+                // Older engines may not expose App status. The address lookup must not change the observed engine state.
+                const app = await client.request<AppConnectionView | undefined>('app-status', {}, 1000).catch(() => undefined);
+                return {
+                    ...base,
+                    status: 'live',
+                    engine: identityOf(owner),
+                    client,
+                    state: summary.state,
+                    work: summary.work,
+                    appUrl: app?.url,
+                    intent: summary.intent,
+                    waitingChats: summary.waitingChats,
+                    needsAttention: summary.needsAttention,
+                    ...(summary.keepAwake ? { keepAwake: true } : {}),
+                    observedAt: summary.observedAt,
+                };
+            };
+            if (engine?.status === 'live') return await live(engine.entry, engine.client, engine.summary);
             if (engine?.status === 'unreachable') return { ...base, status: 'unreachable', engine: identityOf(engine.entry), reason: engine.reason };
             if (!(await isDirectory(root))) return { ...base, status: 'missing', reason: 'The project directory no longer exists.' };
             // Without a discovery entry the project's own record decides (an engine whose registration failed).
-            const lookup = await lookupService(projectAt(root)).catch(() => undefined);
+            const project = projectAt(root);
+            const lookup = await lookupService(project).catch(() => undefined);
             if (lookup?.state === 'running') {
                 const summary = await lookup.client.request<EngineSummary>('summary', {}, 5000).catch(() => undefined);
-                if (summary) return live(lookup.record, lookup.client, summary);
+                if (summary) return await live(lookup.record, lookup.client, summary);
                 return { ...base, status: 'unreachable', engine: identityOf(lookup.record), reason: 'The engine does not report its state.' };
             }
             if (lookup?.state === 'unreachable') return { ...base, status: 'unreachable', engine: identityOf(lookup.record), reason: lookup.reason };
-            return { ...base, status: 'stopped' };
+            // Read only this project's App directory. A process-wide PTBK_DATA_DIR cannot identify a stopped row.
+            const app = await storedAppView(project.runtime.app, env);
+            return { ...base, status: 'stopped', appUrl: app.url };
         }),
     );
     rows.sort((a, b) => a.projectName.localeCompare(b.projectName) || a.projectRoot.localeCompare(b.projectRoot));
@@ -156,12 +181,13 @@ export function lastRunText(known: KnownProject | undefined): string | undefined
  * @private global dashboard
  */
 export function plainRow(row: GlobalRow): string {
+    const app = row.appUrl ? ` · App: ${row.appUrl}` : '';
     if (row.status === 'live' && row.engine) {
-        return `${row.projectName} [${row.state}${row.intent ? ` (${row.intent})` : ''}] ptbk ${row.engine.engineVersion} · ${row.engine.mode} · PID ${row.engine.pid} · ${row.projectRoot}${row.keepAwake ? ' · keeps this computer awake' : ''}${row.work ? ` · ${row.work}` : ''}`;
+        return `${row.projectName} [${row.state}${row.intent ? ` (${row.intent})` : ''}] ptbk ${row.engine.engineVersion} · ${row.engine.mode} · PID ${row.engine.pid} · ${row.projectRoot}${app}${row.keepAwake ? ' · keeps this computer awake' : ''}${row.work ? ` · ${row.work}` : ''}`;
     }
     if (row.status === 'unreachable') return `${row.projectName} [unknown] PID ${row.engine?.pid ?? '?'} · ${row.projectRoot}${row.reason ? ` · ${row.reason}` : ''}`;
     const history = lastRunText(row.known);
-    return `${row.projectName} [${row.status}] · ${row.projectRoot}${row.reason ? ` · ${row.reason}` : ''}${history ? ` · ${history}` : ''}`;
+    return `${row.projectName} [${row.status}] · ${row.projectRoot}${app}${row.reason ? ` · ${row.reason}` : ''}${history ? ` · ${history}` : ''}`;
 }
 
 /**
@@ -175,7 +201,7 @@ function activeCount(observation: HostObservation): number {
  * The comparable state of a row (changes are reported as events).
  */
 function rowState(row: GlobalRow): string {
-    return `${row.status}|${row.state ?? ''}|${row.intent ?? ''}|${row.engine?.instanceId ?? ''}|${row.keepAwake ? 'awake' : ''}`;
+    return `${row.status}|${row.state ?? ''}|${row.intent ?? ''}|${row.engine?.instanceId ?? ''}|${row.keepAwake ? 'awake' : ''}|${row.appUrl ?? ''}`;
 }
 
 /**
@@ -360,6 +386,7 @@ export async function runGlobalDashboard(
         const tone = !live ? (row.status === 'stopped' ? style.muted : style.error) : row.state === 'running' ? style.success : row.state === 'stopping' ? style.error : style.warning;
         const details = live && row.engine ? style.muted(`${row.engine.mode} · PID ${row.engine.pid} · ptbk ${row.engine.engineVersion}`) : row.status === 'unreachable' && row.engine ? style.muted(`PID ${row.engine.pid} · ptbk ${row.engine.engineVersion}`) : style.muted(lastRunText(row.known) ?? 'never started on this host');
         const lines = [`${focused ? style.accent(marks.pointer) : ' '} ${style.bold(truncate(row.projectName, MAX_NAME_WIDTH))}  ${tone(stateText)}  ${details}${row.waitingChats ? style.warning(`  ${marks.warn} ${row.waitingChats} waiting for you`) : ''}${live && row.keepAwake ? style.accent('  keeps this computer awake') : ''}`, style.muted(`    ${shortenPath(row.projectRoot, width - 8)}`)];
+        if (row.appUrl) lines.push(...wrap(`App: ${row.appUrl}`, Math.max(1, width - 8)).map((line) => style.muted(`    ${line}`)));
         const detail = live ? row.work : row.reason;
         if (detail) lines.push(`    ${truncate(detail, width - 8)}`);
         const result = outcomes.get(row.key);
@@ -416,7 +443,7 @@ export async function runGlobalDashboard(
                 ? style.accent(fitLegend(['All projects:', 'S start stopped', 'Shift+S start stopped paused', 'X stop', 'F force stop', 'P pause', 'R resume', 'D remove stopped', 'Esc cancel'], width, '  '))
                 : modal?.kind === 'confirm'
                   ? style.warning(` ${truncate(modal.prompt, width - 2)}`)
-                  : style.muted(fitLegend(['↑↓ select', 'Enter attach', ...(options.create ? ['N new project'] : []), ...(options.onboarding ? ['I pair or resume setup'] : []), 'S start', 'Shift+S start paused', 'X stop', 'F force stop', 'P pause', 'R resume', 'D remove', 'A all projects…', 'Q close (engines keep running)'], width));
+                  : style.muted(fitLegend(['↑↓ select', 'Enter attach', ...(rows.some((row) => row.key === selected && row.appUrl) ? ['O open App'] : []), ...(options.create ? ['N new project'] : []), ...(options.onboarding ? ['I pair or resume setup'] : []), 'S start', 'Shift+S start paused', 'X stop', 'F force stop', 'P pause', 'R resume', 'D remove', 'A all projects…', 'Q close (engines keep running)'], width));
         lines.push(legend);
         if (feedback && !modal) lines.push(` ${style.accent(marks.arrow)} ${truncate(feedback, width - 4)}`);
         screen.draw(lines);
@@ -619,7 +646,17 @@ export async function runGlobalDashboard(
         if (key === 'q') close();
         else if (key === 'n' && options.create) void create(options.create);
         else if (key === 'i' && options.onboarding) void create(options.onboarding);
-        else if (key === 'a') {
+        else if (key === 'o') {
+            const appUrl = visible().find((row) => row.key === selected)?.appUrl;
+            if (appUrl) {
+                void openInBrowser(appUrl, env).then((opened) => {
+                    if (!opened) {
+                        feedback = 'Could not open the App in this computer’s browser.';
+                        draw();
+                    }
+                });
+            }
+        } else if (key === 'a') {
             modal = { kind: 'bulk' };
             draw();
         } else if (action) individual(action);
