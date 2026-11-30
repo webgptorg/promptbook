@@ -2,7 +2,7 @@ import { spaceTrim } from 'spacetrim';
 import type { ReadonlyDeep } from 'type-fest';
 import { PipelineExecutionError } from '../../errors/PipelineExecutionError';
 import type { PipelineJson } from '../../pipeline/PipelineJson/PipelineJson';
-import type { Parameters } from '../../types/typeAliases';
+import type { Parameters } from '../../types/Parameters';
 
 /**
  * Options for filtering and extracting only output parameters from a pipeline execution.
@@ -55,6 +55,38 @@ export function filterJustOutputParameters(options: FilterJustOutputParametersOp
                             Parameter \`{${
                                 parameter.name
                             }}\` should be an output parameter, but it was not generated during pipeline execution
+
+                            Note: This is a warning which happened after the pipeline was executed, and \`{${
+                                parameter.name
+                            }}\` was not for some reason defined in output parameters
+
+                            All parameters:
+                            ${block(
+                                preparedPipeline.parameters
+                                    .map(({ name, isInput, isOutput, description }) => {
+                                        let line = `\`{${name}}\``;
+
+                                        if (isInput) {
+                                            line += ' `[input parameter]`';
+                                        }
+
+                                        if (isOutput) {
+                                            line += ' `[output parameter]`';
+                                        }
+
+                                        if (parametersToPass[name] === undefined) {
+                                            line += ` <- Warning: Should be in the output but its not |`;
+                                        }
+
+                                        if (description) {
+                                            line += ` ${description}`;
+                                        }
+
+                                        return line;
+                                    })
+                                    .map((line, index) => `${index + 1}) ${line}`)
+                                    .join('\n'),
+                            )}
 
                             ${block(pipelineIdentification)}
                         `,

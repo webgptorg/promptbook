@@ -1,8 +1,7 @@
-import { MODEL_ORDERS } from '../../../constants';
-import { MODEL_TRUST_LEVELS } from '../../../constants';
-import type { string_name } from '../../../types/typeAliases';
-import type { string_title } from '../../../types/typeAliases';
-import type { Registered } from '../../../utils/$Register';
+import { MODEL_ORDERS, MODEL_TRUST_LEVELS } from '../../../constants';
+import type { string_name } from '../../../types/string_name';
+import type { string_title } from '../../../types/string_title';
+import type { Registered } from '../../../utils/misc/$Register';
 import type { string_SCREAMING_CASE } from '../../../utils/normalization/normalizeTo_SCREAMING_CASE';
 import type { LlmToolsConfiguration } from './LlmToolsConfiguration';
 
@@ -31,7 +30,7 @@ export type LlmToolsMetadata = Registered & {
     /**
      * How is the model provider important and should be sorted in the list of available providers?
      */
-    readonly order: typeof MODEL_ORDERS[keyof typeof MODEL_ORDERS] | number;
+    readonly order: (typeof MODEL_ORDERS)[keyof typeof MODEL_ORDERS] | number;
 
     /**
      * List of environment variables that can be used to configure the provider
@@ -58,8 +57,7 @@ export type LlmToolsMetadata = Registered & {
     createConfigurationFromEnv(env: Record<string_name, string>): LlmToolsConfiguration[number] | null;
 };
 
-/**
- * TODO: Add configuration schema and maybe some documentation link
- * TODO: Maybe constrain LlmToolsConfiguration[number] by generic to ensure that `createConfigurationFromEnv` and `getBoilerplateConfiguration` always create same `packageName` and `className`
- * TODO: [®] DRY Register logic
- */
+// TODO: [🕛] Extend this
+// TODO: Add configuration schema and maybe some documentation link
+// TODO: Maybe constrain LlmToolsConfiguration[number] by generic to ensure that `createConfigurationFromEnv` and `getBoilerplateConfiguration` always create same `packageName` and `className`
+// TODO: [®] DRY Register logic

@@ -1,4 +1,4 @@
-import type { Registered } from '../utils/$Register';
+import type { Registered } from '../utils/misc/$Register';
 import type { TODO_any } from '../utils/organization/TODO_any';
 import type { LlmExecutionTools } from './LlmExecutionTools';
 
@@ -8,6 +8,4 @@ import type { LlmExecutionTools } from './LlmExecutionTools';
  */
 export type LlmExecutionToolsConstructor = Registered & ((options: TODO_any) => LlmExecutionTools);
 
-/**
- * TODO: [🎶] Naming "constructor" vs "creator" vs "factory"
- */
+// TODO: [🎶] Naming "constructor" vs "creator" vs "factory"

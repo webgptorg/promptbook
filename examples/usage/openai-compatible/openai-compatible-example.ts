@@ -13,8 +13,20 @@ import { basename } from 'path';
 import { createOpenAiCompatibleExecutionTools } from '../../../src/_packages/openai.index';
 import { assertsError } from '../../../src/errors/assertsError';
 
+import { spaceTrim } from 'spacetrim';
+
 if (process.cwd().split(/[\\/]/).pop() !== 'promptbook') {
-    console.error(colors.red(`CWD must be root of the project`));
+    console.error(
+        colors.red(
+            spaceTrim(`
+                CWD must be root of the project
+
+                Script: openai-compatible-example.ts
+                Current CWD: ${process.cwd()}
+                Expected CWD: A directory named 'promptbook' (root of the project)
+            `),
+        ),
+    );
     process.exit(1);
 }
 
@@ -80,7 +92,9 @@ async function main() {
         console.info(`Description: ${envTools.description}`);
         console.info(`Using baseURL from env: ${process.env.OPENAI_BASE_URL}`);
     } else {
-        console.info(colors.yellow('Set OPENAI_API_KEY and OPENAI_BASE_URL environment variables to test this example'));
+        console.info(
+            colors.yellow('Set OPENAI_API_KEY and OPENAI_BASE_URL environment variables to test this example'),
+        );
     }
 
     // Example 5: Using with proxied mode (for browser/remote usage)

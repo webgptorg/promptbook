@@ -7,7 +7,7 @@ import { EnvironmentMismatchError } from '../../errors/EnvironmentMismatchError'
 import { UnexpectedError } from '../../errors/UnexpectedError';
 import type { ExecutionTools } from '../../execution/ExecutionTools';
 import { jsonParse } from '../../formats/json/utils/jsonParse';
-import type { string_filename } from '../../types/typeAliases';
+import type { string_filename } from '../../types/string_filename';
 import { stringifyPipelineJson } from '../../utils/editable/utils/stringifyPipelineJson';
 import { $isRunningInNode } from '../../utils/environment/$isRunningInNode';
 import { isFileExisting } from '../../utils/files/isFileExisting';
@@ -26,7 +26,7 @@ import { nameToSubfolderPath } from './utils/nameToSubfolderPath';
  * @public exported from `@promptbook/node`
  */
 export class FileCacheStorage<TItem> implements PromptbookStorage<TItem> {
-    constructor(
+    public constructor(
         protected readonly tools: Required<Pick<ExecutionTools, 'fs'>>,
         private readonly options: FileCacheStorageOptions,
     ) {
@@ -93,13 +93,14 @@ export class FileCacheStorage<TItem> implements PromptbookStorage<TItem> {
         } catch (error) {
             // Note: If we can't write to cache, silently ignore the error
             //       This handles read-only filesystems, permission issues, and missing parent directories
-            if (error instanceof Error && (
-                error.message.includes('EROFS') ||
-                error.message.includes('read-only') ||
-                error.message.includes('EACCES') ||
-                error.message.includes('EPERM') ||
-                error.message.includes('ENOENT')
-            )) {
+            if (
+                error instanceof Error &&
+                (error.message.includes('EROFS') ||
+                    error.message.includes('read-only') ||
+                    error.message.includes('EACCES') ||
+                    error.message.includes('EPERM') ||
+                    error.message.includes('ENOENT'))
+            ) {
                 // Silently ignore filesystem errors - caching is optional
                 return;
             } else {
@@ -124,7 +125,5 @@ export class FileCacheStorage<TItem> implements PromptbookStorage<TItem> {
     }
 }
 
-/**
- * TODO: [🌗] Maybe some checkers, not all valid JSONs are desired and valid values
- * Note: [🟢] Code in this file should never be never released in packages that could be imported into browser environment
- */
+// Note: [🟢] Code for Node file-cache storage [FileCacheStorage](src/storage/file-cache-storage/FileCacheStorage.ts) should never be published into packages that could be imported into browser environment
+// TODO: [🌗] Maybe some checkers, not all valid JSONs are desired and valid values

@@ -1,111 +1,156 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+'use client';
+// <- Note: [👲] 'use client' is enforced by Next.js when building the https://book-components.ptbk.io/ but in ideal case,
+//          this would not be here because the `@promptbook/components` package should be React library independent of Next.js specifics
+
+import { useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
+import type { Promisable } from 'type-fest';
 import type { string_book } from '../../book-2.0/agent-source/string_book';
 import { DEFAULT_BOOK } from '../../book-2.0/agent-source/string_book';
-import { validateBook } from '../../book-2.0/agent-source/string_book';
-import { getAllCommitmentDefinitions } from '../../book-2.0/commitments/index';
-import { DEFAULT_BOOK_TITLE } from '../../config';
 import { DEFAULT_IS_VERBOSE } from '../../config';
-import { BOOK_LANGUAGE_VERSION } from '../../version';
-import { PROMPTBOOK_ENGINE_VERSION } from '../../version';
+import type { number_percent } from '../../types/number_percent';
+import type { number_positive } from '../../types/number_positive';
+import type { string_knowledge_source_content } from '../../types/string_knowledge_source_content';
+import type { string_css_value } from '../../types/string_markdown';
+import { countLines } from '../../utils/expectation-counters/countLines';
+import type { HoistedMenuItem } from '../_common/MenuHoisting/MenuHoistingContext';
 import { classNames } from '../_common/react-utils/classNames';
 import styles from './BookEditor.module.css';
+import { BookEditorMonaco } from './BookEditorMonaco';
+import type { BookEditorTheme } from './BookEditorTheme';
+import { BOOK_EDITOR_RENDER_THEME, resolveBookEditorRenderTheme } from './BookEditorTheme';
 
 /**
- * Default font class name for the BookEditor component
- * In Next.js environments, you can override this by importing the font directly
- * @private within the BookEditor component
- */
-const DEFAULT_FONT_CLASS = styles.bookEditorSerif;
-
-// TODO: !!! Split utilities into folders
-
-/**
- * Collect matching CSS texts from document stylesheets for a given class.
- * This will skip cross-origin stylesheets (they throw when accessed).
+ * Monaco diagnostic shown inside `BookEditor`.
  *
- * @private within the promptbook components <- TODO: Maybe make promptbook util from this
+ * @private internal type of `BookEditor`
  */
-function collectCssTextsForClass(className: string): string[] {
-    const selector = `.${className}`;
-    const out: string[] = [];
+type BookEditorDiagnostic = {
+    /**
+     * 1-based start line.
+     */
+    readonly startLineNumber: number;
 
-    for (const sheet of Array.from(document.styleSheets)) {
-        try {
-            const rules = (sheet as CSSStyleSheet).cssRules;
-            for (const r of Array.from(rules)) {
-                // STYLE_RULE
-                if (r && (r as CSSStyleRule).selectorText) {
-                    const sel = (r as CSSStyleRule).selectorText || '';
-                    if (sel.indexOf(selector) !== -1) {
-                        out.push((r as CSSStyleRule).cssText);
-                    }
-                } else if ((r as CSSMediaRule).cssRules && (r as CSSMediaRule).conditionText) {
-                    // MEDIA_RULE - search inside
-                    const media = r as CSSMediaRule;
-                    const inner: string[] = [];
-                    for (const ir of Array.from(media.cssRules)) {
-                        if (
-                            ir &&
-                            (ir as CSSStyleRule).selectorText &&
-                            (ir as CSSStyleRule).selectorText.indexOf(selector) !== -1
-                        ) {
-                            inner.push((ir as CSSStyleRule).cssText);
-                        }
-                    }
-                    if (inner.length) {
-                        out.push(`@media ${media.conditionText} { ${inner.join('\n')} }`);
-                    }
-                }
-            }
-        } catch (err) {
-            // Could be a cross-origin stylesheet; ignore it.
-            // console.debug('skipping stylesheet', err);
-        }
-    }
+    /**
+     * 1-based start column.
+     */
+    readonly startColumn: number;
 
-    return out;
-}
+    /**
+     * 1-based end line.
+     */
+    readonly endLineNumber: number;
+
+    /**
+     * 1-based end column.
+     */
+    readonly endColumn: number;
+
+    /**
+     * Diagnostic message shown by Monaco.
+     */
+    readonly message: string;
+
+    /**
+     * Marker severity used for color coding in Monaco.
+     *
+     * @default 'error'
+     */
+    readonly severity?: 'error' | 'warning' | 'info' | 'hint';
+
+    /**
+     * Optional source label shown in Monaco hover.
+     */
+    readonly source?: string;
+};
 
 /**
- * Inject the CSS module rules (derived from imported `styles`) into the provided shadow root.
- * This allows CSS modules (which are normally emitted into the document head) to be
- * available inside the component's shadow DOM.
+ * Default height of the book editor
  *
- * @private within the promptbook components <- TODO: Maybe make promptbook util from this
+ * Note: This height is computed based on the number of lines in the default book + padding multiplied by an estimated line height.
+ *
+ * @public exported from `@promptbook/components`
  */
-function injectCssModuleIntoShadowRoot(shadowRoot: ShadowRoot) {
-    try {
-        const classNames = Object.values(styles)
-            .flatMap((s) => String(s).split(/\s+/))
-            .filter(Boolean);
+export const DEFAULT_BOOK_EDITOR_HEIGHT = countLines(DEFAULT_BOOK) * 30 + 20;
 
-        const cssParts: string[] = [];
-        for (const cn of classNames) {
-            cssParts.push(...collectCssTextsForClass(cn));
-        }
+/**
+ * Upload progress callback for BookEditor uploads.
+ *
+ * @public exported from `@promptbook/components`
+ */
+export type BookEditorUploadProgressCallback = (
+    progress: number_percent,
+    stats?: {
+        loadedBytes: number;
+        totalBytes: number;
+    },
+) => void;
 
-        const styleEl = document.createElement('style');
-        styleEl.setAttribute('data-from', 'BookEditor.module');
-        styleEl.textContent = cssParts.join('\n\n');
-        shadowRoot.appendChild(styleEl);
-    } catch (e) {
-        // best-effort: don't crash the component if injection fails
-        // console.error('Failed to inject CSS module into shadow root', e);
-    }
-}
+/**
+ * Options for BookEditor uploads.
+ *
+ * @public exported from `@promptbook/components`
+ */
+export type BookEditorUploadOptions = {
+    /**
+     * Progress callback invoked during upload.
+     */
+    readonly onProgress?: BookEditorUploadProgressCallback;
 
-export interface BookEditorProps {
+    /**
+     * Optional abort signal for canceling an upload.
+     */
+    readonly abortSignal?: AbortSignal;
+};
+
+/**
+ * Props of `BookEditor`
+ *
+ * @public exported from `@promptbook/components`
+ */
+export type BookEditorProps = {
+    /**
+     * The source of the agent to be displayed in the editor.
+     */
+    readonly agentSource?: string_book;
+
     /**
      * Additional CSS classes to apply to the editor container.
      */
     readonly className?: string;
 
     /**
-     * CSS className for a font (e.g. from next/font) to style the editor text.
-     * If omitted, defaults to system serif fonts.
+     * Optional CSS style which will be added to root <div/> element
      */
-    readonly fontClassName?: string;
+    readonly style?: CSSProperties;
+
+    /**
+     * Resolved host application theme.
+     *
+     * `<BookEditor/>` accepts this for integration compatibility, but the notebook
+     * editor itself is intentionally rendered as light paper in every app theme.
+     *
+     * @default 'LIGHT'
+     */
+    readonly theme?: BookEditorTheme;
+
+    /**
+     * Height of the `BookEditor` component
+     *
+     * - You can use any valid CSS value, e.g., `500px`, `100%`, `50vh`, etc.
+     * - If not set, the default height is `DEFAULT_BOOK_EDITOR_HEIGHT`.
+     * - If set to `null`, the height should be controlled entirely via `className` or `style`, otherwise the editor will have zero height.
+     *
+     * @default `DEFAULT_BOOK_EDITOR_HEIGHT`
+     */
+    readonly height?: string_css_value | null;
+
+    /**
+     * Zoom level of the editor
+     *
+     * @default 1 (100%)
+     */
+    readonly zoom?: number_percent & number_positive;
 
     /**
      * The book which is being edited.
@@ -118,28 +163,122 @@ export interface BookEditorProps {
     onChange?(value: string_book): void;
 
     /**
+     * Optional Monaco diagnostics shown as squiggle markers in the editor.
+     */
+    readonly diagnostics?: ReadonlyArray<BookEditorDiagnostic>;
+
+    /**
+     * Returns the URL of the uploaded file on CDN or storage.
+     */
+    onFileUpload?(
+        file: File,
+        options?: BookEditorUploadOptions | BookEditorUploadProgressCallback,
+    ): Promisable<string_knowledge_source_content>;
+
+    /**
      * If true, logs verbose debug info to the console and shows additional visual cues
      */
     readonly isVerbose?: boolean;
-}
 
-/**
- * Escape HTML to safely render user text inside a <pre> with dangerouslySetInnerHTML.
- *
- * @private within the promptbook components <- TODO: Maybe make promptbook util from this
- */
-function escapeHtml(input: string): string {
-    return input.replaceAll(/&/g, '&amp;').replaceAll(/</g, '&lt;').replaceAll(/>/g, '&gt;');
-}
+    /**
+     * If true, disables border radius making the editor have sharp corners
+     */
+    readonly isBorderRadiusDisabled?: boolean;
 
-/**
- * Escape text for safe use inside a RegExp pattern.
- *
- * @private within the promptbook components <- TODO: Maybe make promptbook util from this
- */
-function escapeRegex(input: string): string {
-    return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+    /**
+     * If true, the editor is in read-only mode
+     *
+     * @default false
+     */
+    readonly isReadonly?: boolean;
+
+    /**
+     * Optional translations for the component
+     */
+    readonly translations?: {
+        /**
+         * Message to show when trying to edit a readonly editor
+         *
+         * @default "You cannot edit this book"
+         */
+        readonly readonlyMessage?: string;
+    };
+
+    /**
+     * If true, shows the upload button in the action bar.
+     * By default, the upload button is shown.
+     */
+    readonly isUploadButtonShown?: boolean;
+
+    /**
+     * If true, shows the camera button in the action bar.
+     * By default, the camera button is shown on mobile devices.
+     */
+    readonly isCameraButtonShown?: boolean;
+
+    /**
+     * If true, shows the download button in the action bar.
+     * By default, the download button is shown.
+     */
+    readonly isDownloadButtonShown?: boolean;
+
+    /**
+     * If true, shows the about button in the action bar.
+     * By default, the about button is shown.
+     */
+    readonly isAboutButtonShown?: boolean;
+
+    /**
+     * If true, shows the fullscreen button in the action bar.
+     * By default, the fullscreen button is shown.
+     */
+    readonly isFullscreenButtonShown?: boolean;
+
+    /**
+     * Callback function to handle fullscreen button click.
+     * Note: This is for internal use between BookEditor and BookEditorMonaco
+     * @private
+     */
+    onFullscreenClick?(): void;
+
+    /**
+     * If true, the editor is in fullscreen mode.
+     * Note: This is for internal use between BookEditor and BookEditorMonaco
+     * @private
+     */
+    readonly isFullscreen?: boolean;
+
+    /**
+     * If defined, the editor will be synced with other editors with the same sync configuration.
+     */
+    readonly sync?: {
+        /**
+         * The URL of the y-websocket server.
+         */
+        readonly serverUrl: string;
+
+        /**
+         * The name of the room to join.
+         */
+        readonly roomName: string;
+    };
+
+    /**
+     * Stable Monaco model path used to restore cursor/scroll view state across remounts.
+     *
+     * Keep this unique per logical book editor document.
+     *
+     * @private Internal to Promptbook app integrations.
+     */
+    readonly monacoModelPath?: string;
+
+    /**
+     * Additional actions merged into the BookEditor actionbar and hoisted header menu.
+     *
+     * @private Internal to Promptbook app integrations.
+     */
+    readonly hoistedMenuItems?: ReadonlyArray<HoistedMenuItem>;
+};
 
 /**
  * Renders a book editor
@@ -147,213 +286,94 @@ function escapeRegex(input: string): string {
  * @public exported from `@promptbook/components`
  */
 export function BookEditor(props: BookEditorProps) {
-    const { className = '', value: controlledValue, onChange, fontClassName, isVerbose = DEFAULT_IS_VERBOSE } = props;
-    const [internalValue, setInternalValue] = useState<string_book>(DEFAULT_BOOK);
+    const {
+        agentSource,
+        className,
+        style,
+        theme: hostTheme = BOOK_EDITOR_RENDER_THEME,
+        zoom = 1,
+        value,
+        onChange,
+        diagnostics,
+        onFileUpload,
+        isVerbose = DEFAULT_IS_VERBOSE,
+        isBorderRadiusDisabled = false,
+        isReadonly = false,
+        translations,
+        isUploadButtonShown = false,
+        isCameraButtonShown,
+        isDownloadButtonShown = false,
+        isAboutButtonShown = false,
+        isFullscreenButtonShown = false,
+        sync,
+        monacoModelPath,
+        hoistedMenuItems,
+    } = props;
 
-    const value = controlledValue !== undefined ? controlledValue : internalValue;
+    const [isFullscreen, setIsFullscreen] = useState(false);
+    const renderedTheme = resolveBookEditorRenderTheme(hostTheme);
 
-    // Use provided fontClassName or fallback to default serif font
-    const effectiveFontClassName = fontClassName || DEFAULT_FONT_CLASS;
+    /**
+     * Toggles fullscreen mode for the editor.
+     */
+    const handleFullscreenToggle = () => {
+        setIsFullscreen(!isFullscreen);
+    };
 
-    const textareaRef = useRef<HTMLTextAreaElement>(null);
-    const highlightRef = useRef<HTMLPreElement>(null);
-
-    const [lineHeight, setLineHeight] = useState<number>(32);
-
-    const handleChange = useCallback(
-        (event: React.ChangeEvent<HTMLTextAreaElement>) => {
-            const newValue = event.target.value;
-            if (controlledValue !== undefined) {
-                onChange?.(validateBook(newValue));
-            } else {
-                setInternalValue(validateBook(newValue));
-            }
-        },
-        [controlledValue, onChange],
-    );
-
-    const handleScroll = useCallback((event: React.UIEvent<HTMLTextAreaElement>) => {
-        const t = event.currentTarget;
-        if (highlightRef.current) {
-            highlightRef.current.scrollTop = t.scrollTop;
-            highlightRef.current.scrollLeft = t.scrollLeft;
-        }
-    }, []);
-
-    useEffect(() => {
-        const el = textareaRef.current;
-        if (!el) return;
-
-        const measure = () => {
-            const cs = window.getComputedStyle(el);
-            const lh = parseFloat(cs.lineHeight || '0');
-            if (!Number.isNaN(lh) && lh > 0) {
-                setLineHeight(lh);
-            }
-        };
-
-        // Initial measure
-        measure();
-
-        // Re-measure after fonts load (metrics can change once font renders)
-        const fontsReady: Promise<unknown> | undefined = (
-            document as Document & {
-                fonts?: { ready?: Promise<unknown> };
-            }
-        ).fonts?.ready;
-        if (fontsReady && typeof (fontsReady as Promise<unknown>).then === 'function') {
-            fontsReady
-                .then(() => {
-                    measure();
-                })
-                .catch(() => {
-                    /* ignore */
-                });
-        }
-
-        // Re-measure on resize
-        window.addEventListener('resize', measure);
-        return () => {
-            window.removeEventListener('resize', measure);
-        };
-    }, []);
-
-    // Build the regex for commitment types
-    const typeRegex = useMemo(() => {
-        const allTypes = getAllCommitmentDefinitions().map(({ type }) => String(type));
-        const pattern = `\\b(?:${allTypes.map((t) => escapeRegex(t)).join('|')})\\b`;
-        return new RegExp(pattern, 'gmi');
-    }, []);
-
-    // Generate highlighted HTML version of the current text
-    const highlightedHtml = useMemo(() => {
-        const text = value ?? '';
-        const r = typeRegex;
-
-        let lastIndex = 0;
-        let out = '';
-
-        text.replace(r, (match: string, ...args: unknown[]) => {
-            const index = args[args.length - 2] as number; // offset
-            out += escapeHtml(text.slice(lastIndex, index));
-            out += `<span class="text-indigo-700">${escapeHtml(match)}</span>`;
-            lastIndex = index + match.length;
-            return match;
-        });
-
-        out += escapeHtml(text.slice(lastIndex));
-        return out;
-    }, [value, typeRegex]);
-
-    // Host div that will get a shadow root
-    const hostRef = useRef<HTMLDivElement | null>(null);
-    const shadowRootRef = useRef<ShadowRoot | null>(null);
-
-    useEffect(() => {
-        if (hostRef.current === null) {
-            return;
-        }
-
-        if (shadowRootRef.current !== null) {
-            return;
-        }
-
-        const shadowDom = hostRef.current.attachShadow({ mode: 'open' });
-        shadowRootRef.current = shadowDom;
-
-        // Inject CSS module rules into the shadow root so classes from the module
-        // remain available inside the Shadow DOM.
-        injectCssModuleIntoShadowRoot(shadowDom);
-
-        return () => {
-            // shadowRootRef.current?.host?.remove();
-            // shadowRootRef.current = null;
-        };
-    }, [hostRef.current]);
-
-    // Build the internal editor JSX (this will be portalled into the shadow root if available)
-    const editorInner = useMemo(
-        () => (
-            <>
-                <div className={classNames(styles.bookEditorContainer, isVerbose && styles.isVerbose, className)}>
-                    <div className={`${styles.bookEditorWrapper} ${effectiveFontClassName}`}>
-                        {/* Lined paper background */}
-                        <div aria-hidden className={styles.bookEditorBackground} style={{ backgroundImage: 'none' }} />
-                        {/* Highlight layer */}
-                        <pre
-                            ref={highlightRef}
-                            aria-hidden
-                            className={`${styles.bookEditorHighlight} ${effectiveFontClassName}`}
-                            style={{
-                                lineHeight: `${lineHeight}px`,
-                                backgroundImage: `linear-gradient(90deg, transparent 30px, rgba(59,130,246,0.3) 30px, rgba(59,130,246,0.3) 31px, transparent 31px), repeating-linear-gradient(0deg, transparent, transparent calc(${lineHeight}px - 1px), rgba(0,0,0,0.06) ${lineHeight}px)`,
-                                backgroundAttachment: 'local',
-                                backgroundOrigin: 'padding-box, content-box',
-                                backgroundClip: 'padding-box, content-box',
-                            }}
-                            dangerouslySetInnerHTML={{ __html: highlightedHtml }}
-                        />
-
-                        {/* Editor (transparent text, visible caret) */}
-                        <textarea
-                            id="book"
-                            ref={textareaRef}
-                            value={value}
-                            onChange={handleChange}
-                            onScroll={handleScroll}
-                            className={`${styles.bookEditorTextarea} ${effectiveFontClassName}`}
-                            style={{ lineHeight: `${lineHeight}px` }}
-                            placeholder={DEFAULT_BOOK}
-                            spellCheck={false}
-                        />
-
-                        <div className={styles.bookEditorVersion}>
-                            {value.split('\n', 2)[0] || DEFAULT_BOOK_TITLE}
-                            {' | '}
-                            <a
-                                href="https://github.com/webgptorg/book"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title={`Book Language Version ${BOOK_LANGUAGE_VERSION}`}
-                            >
-                                📖 {BOOK_LANGUAGE_VERSION}
-                            </a>
-                            {' | '}
-                            <a
-                                href="https://github.com/webgptorg/promptbook"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title={`Promptbook Engine Version ${PROMPTBOOK_ENGINE_VERSION}`}
-                            >
-                                🏭 {PROMPTBOOK_ENGINE_VERSION}
-                            </a>
-                        </div>
-                    </div>
-                </div>
-            </>
-        ),
-        [highlightedHtml, effectiveFontClassName, lineHeight],
-    );
-
-    const [nonce, setNonce] = useState(0);
-
-    useEffect(() => {
-        if (isVerbose) {
-            console.info('BookEditor: Setting nonce');
-        }
-        setNonce(1);
-    }, []);
-
-    // Render: host div stays in the light DOM (so page layout is preserved),
-    // but the editor internals are portalled into the shadow root for isolation.
-    return (
+    const editorContent = (
         <div
             data-book-component="BookEditor"
-            data-nonce={nonce}
-            ref={hostRef}
-            className={classNames(className, isVerbose && styles.isVerbose)}
+            data-book-editor-theme={renderedTheme.toLowerCase()}
+            className={classNames(
+                styles.BookEditor,
+                isVerbose && styles.isVerbose,
+                styles.bookEditorWrapper,
+                isBorderRadiusDisabled && styles.isBorderRadiusDisabled,
+                isFullscreen && styles.fullscreen,
+                className,
+            )}
+            style={
+                isFullscreen
+                    ? style
+                    : {
+                          ...(style || {}),
+                          ...(props.height === null
+                              ? {}
+                              : {
+                                    height:
+                                        typeof props.height === 'number'
+                                            ? `${props.height}px`
+                                            : props.height || `${DEFAULT_BOOK_EDITOR_HEIGHT}px`,
+                                }),
+                      }
+            }
         >
-            {shadowRootRef.current === null ? <>Loading...</> : createPortal(editorInner, shadowRootRef.current)}
+            <BookEditorMonaco
+                value={agentSource || value}
+                onChange={onChange}
+                diagnostics={diagnostics}
+                onFileUpload={onFileUpload}
+                isVerbose={isVerbose}
+                isBorderRadiusDisabled={isBorderRadiusDisabled}
+                isReadonly={isReadonly}
+                translations={translations}
+                isUploadButtonShown={isUploadButtonShown}
+                isCameraButtonShown={isCameraButtonShown}
+                isDownloadButtonShown={isDownloadButtonShown}
+                isAboutButtonShown={isAboutButtonShown}
+                isFullscreenButtonShown={isFullscreenButtonShown}
+                onFullscreenClick={handleFullscreenToggle}
+                isFullscreen={isFullscreen}
+                sync={sync}
+                zoom={zoom}
+                monacoModelPath={monacoModelPath}
+                hoistedMenuItems={hoistedMenuItems}
+                theme={renderedTheme}
+            />
         </div>
     );
+
+    return isFullscreen && typeof document !== 'undefined' ? createPortal(editorContent, document.body) : editorContent;
 }
+
+// TODO: [☁️] Export component prop types only to `@promptbook/components` (not `@promptbook/types`)

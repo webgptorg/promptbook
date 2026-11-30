@@ -1,14 +1,15 @@
 import type { AvailableModel } from '../../execution/AvailableModel';
-import type { number_usd } from '../../types/typeAliases';
+import type { number_usd } from '../../types/number_usd';
 import { exportJson } from '../../utils/serialization/exportJson';
 import { pricing } from '../_common/utils/pricing';
 
 /**
  * List of available Anthropic Claude models with pricing
  *
- * Note: Synced with official API docs at 2025-08-20
+ * Note: Synced with official API docs at 2026-03-22
  *
  * @see https://docs.anthropic.com/en/docs/models-overview
+ *
  * @public exported from `@promptbook/anthropic-claude`
  */
 export const ANTHROPIC_CLAUDE_MODELS: ReadonlyArray<
@@ -21,6 +22,48 @@ export const ANTHROPIC_CLAUDE_MODELS: ReadonlyArray<
 > = exportJson({
     name: 'ANTHROPIC_CLAUDE_MODELS',
     value: [
+        {
+            modelVariant: 'CHAT',
+            modelTitle: 'Claude Opus 4.6',
+            modelName: 'claude-opus-4-6',
+            modelDescription:
+                "Anthropic's most capable model for advanced coding, complex reasoning, and agentic workflows with 1M token context window.",
+            pricing: {
+                prompt: pricing(`$5.00 / 1M tokens`),
+                output: pricing(`$25.00 / 1M tokens`),
+            },
+        },
+        {
+            modelVariant: 'CHAT',
+            modelTitle: 'Claude Sonnet 4.6',
+            modelName: 'claude-sonnet-4-6',
+            modelDescription:
+                'Best speed and intelligence balance for production-ready workloads with 1M token context window. Ideal for high-performance, lower-latency applications.',
+            pricing: {
+                prompt: pricing(`$3.00 / 1M tokens`),
+                output: pricing(`$15.00 / 1M tokens`),
+            },
+        },
+        {
+            modelVariant: 'CHAT',
+            modelTitle: 'Claude Sonnet 4.5',
+            modelName: 'claude-sonnet-4-5-20250929',
+            modelDescription: 'Our smartest model for complex agents and coding',
+            pricing: {
+                prompt: pricing(`$3.00 / 1M tokens`),
+                output: pricing(`$15.00 / 1M tokens`),
+            },
+        },
+        {
+            modelVariant: 'CHAT',
+            modelTitle: 'Claude Haiku 4.5',
+            modelName: 'claude-haiku-4-5-20251001',
+            modelDescription: 'Our fastest model with near-frontier intelligence',
+            pricing: {
+                prompt: pricing(`$1.00 / 1M tokens`),
+                output: pricing(`$5.00 / 1M tokens`),
+            },
+        },
         {
             modelVariant: 'CHAT',
             modelTitle: 'Claude Opus 4.1',
@@ -37,7 +80,7 @@ export const ANTHROPIC_CLAUDE_MODELS: ReadonlyArray<
             modelTitle: 'Claude Opus 4',
             modelName: 'claude-opus-4-20250514',
             modelDescription:
-                'Previous flagship Claude model with 200K token context window. Features very high intelligence and capability with exceptional performance across reasoning, coding, and creative tasks. Maintains strong safety guardrails while delivering sophisticated outputs for complex professional applications.',
+                'Previous flagship Claude model with 200K token context window. Features very high intelligence and capability with exceptional performance across reasoning, coding, and creative tasks. Maintains strong safety guardrails while delivering sophisticated outputs for complex professional applications. DEPRECATED: Use Claude Opus 4.1 instead.',
             pricing: {
                 prompt: pricing(`$15.00 / 1M tokens`),
                 output: pricing(`$75.00 / 1M tokens`),
@@ -48,7 +91,7 @@ export const ANTHROPIC_CLAUDE_MODELS: ReadonlyArray<
             modelTitle: 'Claude Sonnet 4',
             modelName: 'claude-sonnet-4-20250514',
             modelDescription:
-                'High-performance Claude model with exceptional reasoning capabilities and 200K token context window (1M context beta available). Features balanced intelligence and efficiency with enhanced multimodal understanding. Offers optimal performance for most enterprise applications requiring sophisticated AI capabilities.',
+                'High-performance Claude model with exceptional reasoning capabilities and 200K token context window (1M context beta available). Features balanced intelligence and efficiency with enhanced multimodal understanding. Offers optimal performance for most enterprise applications requiring sophisticated AI capabilities. DEPRECATED: Use Claude Sonnet 4.5 instead.',
             pricing: {
                 prompt: pricing(`$3.00 / 1M tokens`),
                 output: pricing(`$15.00 / 1M tokens`),
@@ -190,11 +233,9 @@ export const ANTHROPIC_CLAUDE_MODELS: ReadonlyArray<
     ],
 });
 
-/**
- * Note: [🤖] Add models of new variant
- * TODO: [🧠][main] !!3 Add embedding models OR Anthropic has only chat+completion models?
- * TODO: [🧠] Some mechanism to propagate unsureness
- * TODO: [🧠][👮‍♀️] Put here more info like description, isVision, trainingDateCutoff, languages, strengths (	Top-level performance, intelligence, fluency, and understanding), contextWindow,...
- * TODO: [🎰] Some mechanism to auto-update available models
- * Note: [💞] Ignore a discrepancy between file name and entity name
- */
+// Note: [🤖] Add models of new variant
+// TODO: [🧠][main] !!3 Add embedding models OR Anthropic has only chat+completion models?
+// TODO: [🧠] Some mechanism to propagate unsureness
+// TODO: [🧠][👮‍♀️] Put here more info like description, isVision, trainingDateCutoff, languages, strengths (	Top-level performance, intelligence, fluency, and understanding), contextWindow,...
+// TODO: [🎰] Some mechanism to auto-update available models
+// Note: [💞] Ignore a discrepancy between file name and entity name

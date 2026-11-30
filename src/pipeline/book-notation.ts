@@ -1,6 +1,7 @@
-import spaceTrim from 'spacetrim';
-import { isValidBook } from '../book-2.0/agent-source/string_book';
+import { spaceTrim } from 'spacetrim';
+import { padBook } from '../book-2.0/agent-source/padBook';
 import type { string_book } from '../book-2.0/agent-source/string_book';
+import { isValidBook } from '../book-2.0/agent-source/string_book';
 import type { PipelineString } from './PipelineString';
 import { isValidPipelineString } from './isValidPipelineString';
 import { prompt } from './prompt-notation';
@@ -16,10 +17,11 @@ import { prompt } from './prompt-notation';
  * @param strings The static string parts of the template literal
  * @param values The dynamic values embedded within the template literal used as data
  * @returns the pipeline string
+ *
  * @public exported from `@promptbook/core`
  */
 export function book(strings: TemplateStringsArray, ...values: Array<string>): string_book & PipelineString {
-    const bookString = prompt(strings, ...values);
+    const bookString = prompt(strings, ...values).toString();
 
     if (!isValidPipelineString(bookString)) {
         // TODO: Make the CustomError for this
@@ -47,10 +49,8 @@ export function book(strings: TemplateStringsArray, ...values: Array<string>): s
         );
     }
 
-    return bookString;
+    return padBook(bookString) as string_book & PipelineString;
 }
 
-/**
- * TODO: [🧠][🈴] Where is the best location for this file
- * Note: [💞] Ignore a discrepancy between file name and entity name
- */
+// TODO: [🧠][🈴] Where is the best location for this file
+// Note: [💞] Ignore a discrepancy between file name and entity name

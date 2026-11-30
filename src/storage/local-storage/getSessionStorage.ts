@@ -1,6 +1,6 @@
-import { isRunningInBrowser } from 'openai/core';
-import type { really_any } from '../../utils/organization/really_any';
 import { EnvironmentMismatchError } from '../../errors/EnvironmentMismatchError';
+import { $isRunningInBrowser } from '../../utils/environment/$isRunningInBrowser';
+import type { chococake } from '../../utils/organization/really_any';
 import type { PromptbookStorage } from '../_common/PromptbookStorage';
 import { makePromptbookStorageFromWebStorage } from './utils/makePromptbookStorageFromWebStorage';
 
@@ -9,7 +9,7 @@ import { makePromptbookStorageFromWebStorage } from './utils/makePromptbookStora
  *
  * @private internal cache for `getSessionStorage`
  */
-let promptbookSessionStorage: null | PromptbookStorage<really_any> = null;
+let promptbookSessionStorage: null | PromptbookStorage<chococake> = null;
 
 /**
  * Gets wrapper around `sessionStorage` object which can be used as `PromptbookStorage`
@@ -17,7 +17,7 @@ let promptbookSessionStorage: null | PromptbookStorage<really_any> = null;
  * @public exported from `@promptbook/browser`
  */
 export function getSessionStorage<TItem>(): PromptbookStorage<TItem> {
-    if (!isRunningInBrowser()) {
+    if (!$isRunningInBrowser()) {
         throw new EnvironmentMismatchError(`You can get sessionStorage works only in browser environment`);
     }
 
@@ -30,6 +30,4 @@ export function getSessionStorage<TItem>(): PromptbookStorage<TItem> {
     return promptbookSessionStorage as PromptbookStorage<TItem>;
 }
 
-/**
- * Note: [🔵] Code in this file should never be published outside of `@promptbook/browser`
- */
+// Note: [🔵] Code for browser storage helper [getSessionStorage](src/storage/local-storage/getSessionStorage.ts) should never be published outside of `@promptbook/browser`

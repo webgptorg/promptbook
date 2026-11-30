@@ -1,4 +1,4 @@
-import type { Registration } from '../../utils/$Register';
+import type { Registration } from '../../utils/misc/$Register';
 import { keepTypeImported } from '../../utils/organization/keepTypeImported';
 import { $deepFreeze } from '../../utils/serialization/$deepFreeze';
 import { $scrapersMetadataRegister } from '../_common/register/$scrapersMetadataRegister';
@@ -34,6 +34,4 @@ export const websiteScraperMetadata = $deepFreeze({
 export const _WebsiteScraperMetadataRegistration: Registration =
     $scrapersMetadataRegister.register(websiteScraperMetadata);
 
-/**
- * Note: [💞] Ignore a discrepancy between file name and entity name
- */
+// Note: [💞] Ignore a discrepancy between file name and entity name

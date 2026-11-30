@@ -1,10 +1,15 @@
-import { REMOTE_SERVER_URLS } from '../servers';
 import type { CsvSettings } from './formats/csv/CsvSettings';
 import type { IntermediateFilesStrategy } from './types/IntermediateFilesStrategy';
-import type { string_app_id } from './types/typeAliases';
-import type { string_email } from './types/typeAliases';
-import type { string_name } from './types/typeAliases';
-import type { string_promptbook_server_url } from './types/typeAliases';
+import type { string_email } from './types/string_email';
+import type { string_name } from './types/string_name';
+import type { string_legal_entity } from './types/string_person_fullname';
+import type { string_promptbook_server_url } from './types/string_promptbook_server_url';
+import type { string_app_id } from './types/string_token';
+import { Color } from './utils/color/Color';
+import { grayscale } from './utils/color/operators/grayscale';
+import { lighten } from './utils/color/operators/lighten';
+import { saturate } from './utils/color/operators/saturate';
+import { getPromptbookTemporaryPath } from './utils/filesystem/promptbookTemporaryPath';
 import { just } from './utils/organization/just';
 
 /**
@@ -31,6 +36,13 @@ export const NAME = `Promptbook`;
 export const ADMIN_EMAIL: string_email = 'pavol@ptbk.io';
 
 /**
+ * Email of the responsible person
+ *
+ * @public exported from `@promptbook/core`
+ */
+export const PROMPTBOOK_LEGAL_ENTITY: string_legal_entity = 'AI Web, LLC <legal@ptbk.io> (https://www.ptbk.io/)';
+
+/**
  * Name of the responsible person for the Promptbook on GitHub
  *
  * @public exported from `@promptbook/core`
@@ -44,15 +56,65 @@ export const ADMIN_GITHUB_NAME: string_name = 'hejny';
  *
  * @public exported from `@promptbook/core`
  */
-export const CLAIM = `It's time for a paradigm shift. The future of software in plain English, French or Latin`;
+export const CLAIM = `Create persistent AI agents that turn your company's scattered knowledge into action`;
 //            <- TODO: [🐊] Pick the best claim
+
+/**
+ * Color of the Promptbook
+ *
+ * TODO: [🗽] Unite branding and make single place for it
+ *
+ * @public exported from `@promptbook/core`
+ */
+export const PROMPTBOOK_COLOR = Color.fromString('promptbook');
+// <- TODO: [🧠][🈵] Using `Color` here increases the package size approx 3kb, maybe remove it
+
+/**
+ * Colors for syntax highlighting in the `<BookEditor/>`
+ *
+ * TODO: [🗽] Unite branding and make single place for it
+ *
+ * @public exported from `@promptbook/core`
+ */
+export const PROMPTBOOK_SYNTAX_COLORS = {
+    TITLE: Color.fromHex('#244EA8'),
+    LINE: Color.fromHex('#eeeeee'),
+    SEPARATOR: Color.fromHex('#cccccc'),
+    COMMITMENT: Color.fromHex('#DA0F78'),
+    NOTE_COMMITMENT: Color.fromHex('#8080807e'),
+    TODO_COMMITMENT_TEXT: Color.fromHex('#000000'),
+    TODO_COMMITMENT_BACKGROUND: Color.fromHex('#FFEB3B'),
+    PARAMETER: Color.fromHex('#8e44ad'),
+    CODE_BLOCK: Color.fromHex('#7700ffff'),
+} as const satisfies Record<string_name, Color>;
+// <- TODO: [🧠][🈵] Using `Color` here increases the package size approx 3kb, maybe remove it
+
+/**
+ * Chat color of the Promptbook (in chat)
+ *
+ * TODO: [🗽] Unite branding and make single place for it
+ *
+ * @public exported from `@promptbook/core`
+ */
+export const PROMPTBOOK_CHAT_COLOR = PROMPTBOOK_COLOR.then(lighten(0.1)).then(saturate(0.9)).then(grayscale(0.9));
+// <- TODO: [🧠][🈵] Using `Color` and `lighten`, `saturate`,... here increases the package size approx 3kb, maybe remove it
+
+/**
+ * Color of the user (in chat)
+ *
+ * TODO: [🗽] Unite branding and make single place for it
+ *
+ * @public exported from `@promptbook/core`
+ */
+export const USER_CHAT_COLOR = Color.fromHex('#1D4ED8');
+// <- TODO: [🧠][🈵] Using `Color` here increases the package size approx 3kb, maybe remove it
 
 /**
  * When the title is not provided, the default title is used
  *
  * @public exported from `@promptbook/core`
  */
-export const DEFAULT_BOOK_TITLE = `✨ Untitled Book`;
+export const DEFAULT_BOOK_TITLE = `🐙 Untitled agent`;
 
 /**
  * When the title of task is not provided, the default title is used
@@ -208,6 +270,20 @@ export const DEFAULT_INTERMEDIATE_FILES_STRATEGY: IntermediateFilesStrategy = 'H
 export const DEFAULT_MAX_PARALLEL_COUNT = 5; // <- TODO: [🤹‍♂️]
 
 /**
+ * The maximum number of concurrent uploads
+ *
+ * @public exported from `@promptbook/core`
+ */
+export const DEFAULT_MAX_CONCURRENT_UPLOADS = 5;
+
+/**
+ * The maximum depth to which recursion can occur
+ *
+ * @public exported from `@promptbook/core`
+ */
+export const DEFAULT_MAX_RECURSION = 10;
+
+/**
  * The maximum number of attempts to execute LLM task before giving up
  *
  * @public exported from `@promptbook/core`
@@ -241,7 +317,14 @@ export const DEFAULT_MAX_KNOWLEDGE_SOURCES_SCRAPING_TOTAL = 200;
 export const DEFAULT_BOOKS_DIRNAME = './books';
 // <- TODO: [🕝] Make also `BOOKS_DIRNAME_ALTERNATIVES`
 
-// TODO: Just `.promptbook` in config, hardcode subfolders like `download-cache` or `execution-cache`
+/**
+ * Where to store your agents (also book files)
+ * This is kind of a "src" for your books
+ *
+ * @public exported from `@promptbook/core`
+ */
+export const DEFAULT_AGENTS_DIRNAME = './agents';
+// <- TODO: [🕝] Make also `AGENTS_DIRNAME_ALTERNATIVES`
 
 /**
  * Where to store the temporary downloads
@@ -250,7 +333,7 @@ export const DEFAULT_BOOKS_DIRNAME = './books';
  *
  * @public exported from `@promptbook/core`
  */
-export const DEFAULT_DOWNLOAD_CACHE_DIRNAME = './.promptbook/download-cache';
+export const DEFAULT_DOWNLOAD_CACHE_DIRNAME = `./${getPromptbookTemporaryPath('download-cache')}`;
 
 /**
  * Where to store the cache of executions for promptbook CLI
@@ -259,7 +342,7 @@ export const DEFAULT_DOWNLOAD_CACHE_DIRNAME = './.promptbook/download-cache';
  *
  * @public exported from `@promptbook/core`
  */
-export const DEFAULT_EXECUTION_CACHE_DIRNAME = './.promptbook/execution-cache';
+export const DEFAULT_EXECUTION_CACHE_DIRNAME = `./${getPromptbookTemporaryPath('execution-cache')}`;
 
 /**
  * Where to store the scrape cache
@@ -268,7 +351,7 @@ export const DEFAULT_EXECUTION_CACHE_DIRNAME = './.promptbook/execution-cache';
  *
  * @public exported from `@promptbook/core`
  */
-export const DEFAULT_SCRAPE_CACHE_DIRNAME = './.promptbook/scrape-cache';
+export const DEFAULT_SCRAPE_CACHE_DIRNAME = `./${getPromptbookTemporaryPath('scrape-cache')}`;
 
 /**
  * Id of application for the CLI when using remote server
@@ -295,7 +378,7 @@ ex-port const WIZARD_APP_ID: string_app_id = 'wizard';
 */
 
 /**
- * The name of the builded pipeline collection made by CLI `ptbk make` and for lookup in `createCollectionFromDirectory`
+ * The name of the builded pipeline collection made by CLI `ptbk make` and for lookup in `createPipelineCollectionFromDirectory`
  *
  * @public exported from `@promptbook/core`
  */
@@ -314,9 +397,10 @@ export const MOMENT_ARG_THRESHOLDS = {
 /**
  * Default remote server URL for the Promptbook
  *
+ * @deprecated TODO: !!! Deprecate all things related to pipelines and pipelines server
  * @public exported from `@promptbook/core`
  */
-export const DEFAULT_REMOTE_SERVER_URL: string_promptbook_server_url = REMOTE_SERVER_URLS[0]!.urls[0]!;
+export const DEFAULT_REMOTE_SERVER_URL: string_promptbook_server_url = `https://promptbook.s5.ptbk.io/`;
 
 // <- TODO: [🧜‍♂️]
 
@@ -379,6 +463,21 @@ export const DEFAULT_GET_PIPELINE_COLLECTION_FUNCTION_NAME = `getPipelineCollect
  * @public exported from `@promptbook/core`
  */
 export const DEFAULT_MAX_REQUESTS_PER_MINUTE = 60;
+
+/**
+ * API request timeout in milliseconds
+ * Can be overridden via API_REQUEST_TIMEOUT environment variable
+ *
+ * @public exported from `@promptbook/core`
+ */
+export const API_REQUEST_TIMEOUT = parseInt(process.env.API_REQUEST_TIMEOUT || '90000');
+
+/**
+ * URL of the Promptbook logo
+ *
+ * @public exported from `@promptbook/core`
+ */
+export const PROMPTBOOK_LOGO_URL = 'https://promptbook.studio/logos/logo-blue-white-256.png';
 
 /**
  * Indicates whether pipeline logic validation is enabled. When true, the pipeline logic is checked for consistency.

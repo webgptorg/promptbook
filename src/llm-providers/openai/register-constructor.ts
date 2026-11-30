@@ -1,4 +1,4 @@
-import type { Registration } from '../../utils/$Register';
+import type { Registration } from '../../utils/misc/$Register';
 import { $llmToolsRegister } from '../_common/register/$llmToolsRegister';
 import { createOpenAiAssistantExecutionTools } from './createOpenAiAssistantExecutionTools';
 import { createOpenAiCompatibleExecutionTools } from './createOpenAiCompatibleExecutionTools';
@@ -27,7 +27,6 @@ export const _OpenAiRegistration: Registration = $llmToolsRegister.register(crea
  */
 export const _OpenAiAssistantRegistration = $llmToolsRegister.register(createOpenAiAssistantExecutionTools);
 
-
 /**
  * Registration of the OpenAI Compatible provider
  *
@@ -39,13 +38,10 @@ export const _OpenAiAssistantRegistration = $llmToolsRegister.register(createOpe
  */
 export const _OpenAiCompatibleRegistration = $llmToolsRegister.register(createOpenAiCompatibleExecutionTools);
 
-
 /**
  * Note: OpenAiCompatibleExecutionTools is an abstract class and cannot be registered directly.
  * It serves as a base class for OpenAiExecutionTools and other compatible implementations.
  */
 
-/**
- * TODO: [🎶] Naming "constructor" vs "creator" vs "factory"
- * Note: [💞] Ignore a discrepancy between file name and entity name
- */
+// TODO: [🎶] Naming "constructor" vs "creator" vs "factory"
+// Note: [💞] Ignore a discrepancy between file name and entity name

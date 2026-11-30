@@ -1,4 +1,5 @@
-import spaceTrim from 'spacetrim';
+import { spaceTrim } from 'spacetrim';
+import { padBook } from './padBook';
 
 /**
  * Branded type for books
@@ -20,6 +21,8 @@ export function isValidBook(value: string): value is string_book {
  * This function should be used when you have a string that you know represents agent source
  * but need to convert it to the branded type for type safety
  *
+ * Note: [🔂] This function is idempotent.
+ *
  * @public exported from `@promptbook/core`
  */
 export function validateBook(source: string): string_book {
@@ -32,12 +35,21 @@ export function validateBook(source: string): string_book {
 /**
  * Default book
  *
+ * @deprecated Use `$generateBookBoilerplate` instead
+ *
  * @public exported from `@promptbook/core`
  */
-export const DEFAULT_BOOK = validateBook(
-    spaceTrim(`
-        AI Avatar
+export const DEFAULT_BOOK = padBook(
+    validateBook(
+        spaceTrim(`
+            AI Avatar
 
-        PERSONA A friendly AI assistant that helps you with your tasks
-    `),
+            GOAL Help users with their tasks as a friendly AI assistant.
+        `),
+    ),
 );
+// <- Note: Not using book`...` notation to avoid strange error in jest unit tests `TypeError: (0 , book_notation_1.book) is not a function`
+
+// <- TODO: [🐱‍🚀] `GENESIS_BOOK` / `ADAM_BOOK` in `/agents/adam.book`
+//                  <- [🐱‍🚀] Buttons into genesis book
+// <- TODO: [🐱‍🚀] generateBookBoilerplate and deprecate `DEFAULT_BOOK`

@@ -1,13 +1,12 @@
 import type { ReadonlyDeep } from 'type-fest';
 import { assertsError } from '../../errors/assertsError';
-import { joinLlmExecutionTools } from '../../llm-providers/_multiple/joinLlmExecutionTools';
+import { getSingleLlmExecutionTools } from '../../llm-providers/_multiple/getSingleLlmExecutionTools';
 import type { PipelineJson } from '../../pipeline/PipelineJson/PipelineJson';
 import type { TaskJson } from '../../pipeline/PipelineJson/TaskJson';
+import type { Parameters } from '../../types/Parameters';
 import type { Prompt } from '../../types/Prompt';
-import type { Parameters } from '../../types/typeAliases';
-import type { string_markdown } from '../../types/typeAliases';
-import type { string_parameter_value } from '../../types/typeAliases';
-import { arrayableToArray } from '../../utils/arrayableToArray';
+import type { string_markdown } from '../../types/string_markdown';
+import type { string_parameter_value } from '../../types/string_name';
 import type { ExecutionTools } from '../ExecutionTools';
 import { computeCosineSimilarity } from './computeCosineSimilarity';
 import { knowledgePiecesToString } from './knowledgePiecesToString';
@@ -60,9 +59,7 @@ export async function getKnowledgeForTask(
     }
 
     try {
-        // TODO: [🚐] Make arrayable LLMs -> single LLM DRY
-        const _llms = arrayableToArray(tools.llm);
-        const llmTools = _llms.length === 1 ? _llms[0]! : joinLlmExecutionTools(..._llms);
+        const llmTools = getSingleLlmExecutionTools(tools.llm);
 
         const taskEmbeddingPrompt = {
             title: 'Knowledge Search',
@@ -72,13 +69,15 @@ export async function getKnowledgeForTask(
             },
             content: task.content,
             parameters,
-        } as const satisfies Prompt;
+        } as const satisfies Prompt; /* <- Note: [🤛] */
         const taskEmbeddingResult = await llmTools.callEmbeddingModel!(taskEmbeddingPrompt);
 
         const knowledgePiecesWithRelevance = preparedPipeline.knowledgePieces.map((knowledgePiece) => {
             const { index } = knowledgePiece;
 
-            const knowledgePieceIndex = index.find((i) => i.modelName === firstKnowledgeIndex.modelName);
+            const knowledgePieceIndex = index.find(
+                (knowledgePieceIndex) => knowledgePieceIndex.modelName === firstKnowledgeIndex.modelName,
+            );
             // <- TODO: Do not use just first knowledge piece and first index to determine embedding model
 
             if (knowledgePieceIndex === undefined) {
@@ -127,7 +126,5 @@ export async function getKnowledgeForTask(
     }
 }
 
-/**
- * TODO: [♨] Implement Better - use keyword search
- * TODO: [♨] Examples of values
- */
+// TODO: [♨] Implement Better - use keyword search
+// TODO: [♨] Examples of values

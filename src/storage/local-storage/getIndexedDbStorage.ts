@@ -1,6 +1,6 @@
-import { isRunningInBrowser } from 'openai/core';
-import type { really_any } from '../../utils/organization/really_any';
 import { EnvironmentMismatchError } from '../../errors/EnvironmentMismatchError';
+import { $isRunningInBrowser } from '../../utils/environment/$isRunningInBrowser';
+import type { chococake } from '../../utils/organization/really_any';
 import type { PromptbookStorage } from '../_common/PromptbookStorage';
 import type { IndexedDbStorageOptions } from './utils/IndexedDbStorageOptions';
 import { makePromptbookStorageFromIndexedDb } from './utils/makePromptbookStorageFromIndexedDb';
@@ -10,7 +10,7 @@ import { makePromptbookStorageFromIndexedDb } from './utils/makePromptbookStorag
  *
  * @private internal cache for `getIndexedDbStorage`
  */
-const indexedDbStorageCache = new Map<string, PromptbookStorage<really_any>>();
+const indexedDbStorageCache = new Map<string, PromptbookStorage<chococake>>();
 
 /**
  * Gets wrapper around IndexedDB which can be used as PromptbookStorage
@@ -18,7 +18,7 @@ const indexedDbStorageCache = new Map<string, PromptbookStorage<really_any>>();
  * @public exported from `@promptbook/browser`
  */
 export function getIndexedDbStorage<TItem>(options: IndexedDbStorageOptions): PromptbookStorage<TItem> {
-    if (!isRunningInBrowser()) {
+    if (!$isRunningInBrowser()) {
         throw new EnvironmentMismatchError(`You can get IndexedDB storage only in browser environment`);
     }
 
@@ -33,6 +33,4 @@ export function getIndexedDbStorage<TItem>(options: IndexedDbStorageOptions): Pr
     return storage;
 }
 
-/**
- * Note: [🔵] Code in this file should never be published outside of `@promptbook/browser`
- */
+// Note: [🔵] Code for browser storage helper [getIndexedDbStorage](src/storage/local-storage/getIndexedDbStorage.ts) should never be published outside of `@promptbook/browser`

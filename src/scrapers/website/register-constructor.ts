@@ -1,4 +1,4 @@
-import type { Registration } from '../../utils/$Register';
+import type { Registration } from '../../utils/misc/$Register';
 import { $scrapersRegister } from '../_common/register/$scrapersRegister';
 import { createWebsiteScraper } from './createWebsiteScraper';
 
@@ -13,7 +13,5 @@ import { createWebsiteScraper } from './createWebsiteScraper';
  */
 export const _WebsiteScraperRegistration: Registration = $scrapersRegister.register(createWebsiteScraper);
 
-/**
- * TODO: [🎶] Naming "constructor" vs "creator" vs "factory"
- * Note: [💞] Ignore a discrepancy between file name and entity name
- */
+// TODO: [🎶] Naming "constructor" vs "creator" vs "factory"
+// Note: [💞] Ignore a discrepancy between file name and entity name

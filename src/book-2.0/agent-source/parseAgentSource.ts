@@ -1,33 +1,14 @@
-import type { string_agent_name } from '../../types/typeAliases';
-import type { string_url_image } from '../../types/typeAliases';
-import { parseAgentSourceBasicInfo } from '../commitments/_misc/parseAgentSourceWithCommitments';
+import type { AgentBasicInformation } from './AgentBasicInformation';
+import { computeAgentHash } from './computeAgentHash';
+import { createDefaultAgentName } from './createDefaultAgentName';
+import { normalizeAgentName } from './normalizeAgentName';
+import { parseAgentSourceWithCommitments } from './parseAgentSourceWithCommitments';
+import { parseParameters } from './parseParameters';
+import { ensureMetaFullname } from './parseAgentSource/ensureMetaFullname';
+import { extractAgentProfileText } from './parseAgentSource/extractAgentProfileText';
+import { extractInitialMessage } from './parseAgentSource/extractInitialMessage';
+import { extractParsedAgentProfile } from './parseAgentSource/extractParsedAgentProfile';
 import type { string_book } from './string_book';
-
-export interface AgentBasicInformation {
-    /**
-     * Name of the agent
-     * This is the first line of the agent source
-     */
-    agentName: string_agent_name | null;
-
-    /**
-     * Optional description of the agent
-     * This is the line starting with "PERSONA"
-     */
-    personaDescription: string | null;
-
-    /**
-     * Optional profile image URL
-     * This is the line starting with "META IMAGE"
-     */
-    profileImageUrl: string_url_image;
-}
-
-/**
- * Parses agent source string into its components
- */
-// Cache for parsed agent sources to prevent repeated parsing
-const parsedAgentSourceCache = new Map<string, AgentBasicInformation>();
 
 /**
  * Parses basic information from agent source
@@ -39,16 +20,28 @@ const parsedAgentSourceCache = new Map<string, AgentBasicInformation>();
  * @public exported from `@promptbook/core`
  */
 export function parseAgentSource(agentSource: string_book): AgentBasicInformation {
-    // Check if we already parsed this agent source
-    if (parsedAgentSourceCache.has(agentSource)) {
-        return parsedAgentSourceCache.get(agentSource)!;
-    }
+    const parseResult = parseAgentSourceWithCommitments(agentSource);
+    const resolvedAgentName = parseResult.agentName || createDefaultAgentName(agentSource);
+    const personaDescription = extractAgentProfileText(parseResult.commitments);
+    const initialMessage = extractInitialMessage(parseResult.commitments);
+    const parsedProfile = extractParsedAgentProfile(parseResult.commitments);
 
-    // Use the new commitment-based parsing system
-    const result = parseAgentSourceBasicInfo(agentSource);
+    ensureMetaFullname(parsedProfile.meta, resolvedAgentName);
 
-    // Cache the result
-    parsedAgentSourceCache.set(agentSource, result);
-
-    return result;
+    return {
+        agentName: normalizeAgentName(resolvedAgentName),
+        agentHash: computeAgentHash(agentSource),
+        permanentId: parsedProfile.meta.id,
+        personaDescription,
+        initialMessage,
+        thinkingMessages: parsedProfile.thinkingMessages,
+        meta: parsedProfile.meta,
+        links: parsedProfile.links,
+        parameters: parseParameters(agentSource),
+        capabilities: parsedProfile.capabilities,
+        samples: parsedProfile.samples,
+        knowledgeSources: parsedProfile.knowledgeSources,
+    };
 }
+
+// TODO: [🕛] Unite `AgentBasicInformation`, `ChatParticipant`, `LlmExecutionTools` +  `LlmToolsMetadata`

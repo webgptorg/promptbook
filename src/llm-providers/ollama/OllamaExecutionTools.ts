@@ -1,16 +1,27 @@
+import type { ChatParticipant } from '../../book-components/Chat/types/ChatParticipant';
 import type { AvailableModel } from '../../execution/AvailableModel';
 import type { LlmExecutionTools } from '../../execution/LlmExecutionTools';
 import type { Usage } from '../../execution/Usage';
 import { ZERO_VALUE } from '../../execution/utils/usage-constants';
-import type { string_markdown } from '../../types/typeAliases';
-import type { string_markdown_text } from '../../types/typeAliases';
-import type { string_title } from '../../types/typeAliases';
+import type { string_markdown, string_markdown_text } from '../../types/string_markdown';
+import type { string_name } from '../../types/string_name';
+import type { string_title } from '../../types/string_title';
 import { computeOpenAiUsage } from '../openai/computeOpenAiUsage';
 import { OpenAiCompatibleExecutionTools } from '../openai/OpenAiCompatibleExecutionTools';
-import type { OpenAiExecutionToolsOptions } from '../openai/OpenAiExecutionToolsOptions';
+import { OpenAiExecutionToolsOptions } from '../openai/OpenAiExecutionToolsOptions';
+
 import { OLLAMA_MODELS } from './ollama-models';
 import type { OllamaExecutionToolsOptions } from './OllamaExecutionToolsOptions';
 import { DEFAULT_OLLAMA_BASE_URL } from './OllamaExecutionToolsOptions';
+
+/**
+ * Profile for Ollama provider
+ */
+const OLLAMA_PROVIDER_PROFILE: ChatParticipant = {
+    name: 'OLLAMA' as string_name,
+    fullname: 'Ollama',
+    color: '#059669',
+} as const;
 
 /**
  * Execution Tools for calling Ollama API
@@ -26,7 +37,7 @@ export class OllamaExecutionTools extends OpenAiCompatibleExecutionTools impleme
             ...ollamaOptions,
             apiKey: 'ollama',
             isProxied: false, // <- Note: Ollama is always local
-        } satisfies OpenAiExecutionToolsOptions;
+        } satisfies OpenAiExecutionToolsOptions; /* <- Note: [🤛] */
 
         super(openAiCompatibleOptions);
     }
@@ -37,6 +48,10 @@ export class OllamaExecutionTools extends OpenAiCompatibleExecutionTools impleme
 
     public get description(): string_markdown {
         return 'Use all models provided by Ollama';
+    }
+
+    public get profile() {
+        return OLLAMA_PROVIDER_PROFILE;
     }
 
     /**
@@ -82,9 +97,15 @@ export class OllamaExecutionTools extends OpenAiCompatibleExecutionTools impleme
         // <- TODO: [🛄]
     }
 
+    /**
+     * Default model for completion variant.
+     */
+    protected getDefaultImageGenerationModel(): AvailableModel {
+        return this.getDefaultModel('dall-e-3');
+        // <- TODO: [🛄]
+    }
+
     // <- Note: [🤖] getDefaultXxxModel
 }
 
-/**
- * TODO: [🛄] Some way how to re-wrap the errors from `OpenAiCompatibleExecutionTools`
- */
+// TODO: [🛄] Some way how to re-wrap the errors from `OpenAiCompatibleExecutionTools`

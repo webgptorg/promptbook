@@ -1,19 +1,23 @@
 import { spaceTrim } from 'spacetrim';
 import type { PartialDeep, Promisable, ReadonlyDeep } from 'type-fest';
-import { DEFAULT_CSV_SETTINGS } from '../../config';
-import { DEFAULT_INTERMEDIATE_FILES_STRATEGY } from '../../config';
-import { DEFAULT_IS_AUTO_INSTALLED } from '../../config';
-import { DEFAULT_IS_VERBOSE } from '../../config';
-import { DEFAULT_MAX_EXECUTION_ATTEMPTS } from '../../config';
-import { DEFAULT_MAX_PARALLEL_COUNT } from '../../config';
-import { DEFAULT_SCRAPE_CACHE_DIRNAME } from '../../config';
+import {
+    DEFAULT_CSV_SETTINGS,
+    DEFAULT_INTERMEDIATE_FILES_STRATEGY,
+    DEFAULT_IS_AUTO_INSTALLED,
+    DEFAULT_IS_VERBOSE,
+    DEFAULT_MAX_EXECUTION_ATTEMPTS,
+    DEFAULT_MAX_PARALLEL_COUNT,
+    DEFAULT_SCRAPE_CACHE_DIRNAME,
+} from '../../config';
 import { validatePipeline } from '../../conversion/validation/validatePipeline';
 import type { PipelineJson } from '../../pipeline/PipelineJson/PipelineJson';
 import { isPipelinePrepared } from '../../prepare/isPipelinePrepared';
 
 import { assertsError } from '../../errors/assertsError';
 import { serializeError } from '../../errors/utils/serializeError';
-import type { InputParameters } from '../../types/typeAliases';
+import type { LlmCall } from '../../types/LlmCall';
+import type { number_percent } from '../../types/number_percent';
+import type { InputParameters } from '../../types/Parameters';
 import { exportJson } from '../../utils/serialization/exportJson';
 import type { ExecutionTask } from '../ExecutionTask';
 import { createTask } from '../ExecutionTask';
@@ -28,6 +32,7 @@ import { executePipeline } from './10-executePipeline';
  *
  * @returns The executor function
  * @throws {PipelineLogicError} on logical error in the pipeline
+ *
  * @public exported from `@promptbook/core`
  */
 export function createPipelineExecutor(options: CreatePipelineExecutorOptions): PipelineExecutor {
@@ -90,6 +95,7 @@ export function createPipelineExecutor(options: CreatePipelineExecutorOptions): 
     const pipelineExecutorWithCallback = async (
         inputParameters: InputParameters,
         onProgress?: (newOngoingResult: PartialDeep<PipelineExecutorResult>) => Promisable<void>,
+        logLlmCall?: (llmCall: LlmCall) => Promisable<void>,
     ): Promise<PipelineExecutorResult> => {
         runCount++;
 
@@ -102,6 +108,7 @@ export function createPipelineExecutor(options: CreatePipelineExecutorOptions): 
             inputParameters,
             tools,
             onProgress,
+            logLlmCall,
             pipelineIdentification: spaceTrim(
                 (block) => `
                     ${block(pipelineIdentification)}
@@ -137,94 +144,86 @@ export function createPipelineExecutor(options: CreatePipelineExecutorOptions): 
         });
     };
 
-    const pipelineExecutor: PipelineExecutor = (inputParameters: InputParameters): ExecutionTask =>
-        createTask<PipelineExecutorResult>({
+    const pipelineExecutor: PipelineExecutor = (inputParameters: InputParameters): ExecutionTask => {
+        const startTime = new Date().getTime();
+
+        return createTask<PipelineExecutorResult>({
             taskType: 'EXECUTION',
             title: pipeline.title,
-            taskProcessCallback(updateOngoingResult: (newOngoingResult: PartialDeep<PipelineExecutorResult>) => void) {
+            taskProcessCallback(
+                updateOngoingResult: (newOngoingResult: PartialDeep<PipelineExecutorResult>) => void,
+                updateTldr: (tldrInfo: { readonly percent: number_percent; readonly message: string }) => void,
+            ) {
                 return pipelineExecutorWithCallback(inputParameters, async (newOngoingResult) => {
                     updateOngoingResult(newOngoingResult);
+
+                    // Calculate and update tldr based on pipeline progress
+                    const cv = newOngoingResult as PartialDeep<PipelineExecutorResult>;
+
+                    // Calculate progress based on parameters resolved vs total parameters
+                    const totalParameters = pipeline.parameters.filter((parameter) => !parameter.isInput).length;
+                    let resolvedParameters = 0;
+                    let currentTaskTitle = '';
+
+                    // Get the resolved parameters from output parameters
+                    if (cv?.outputParameters) {
+                        // Count how many output parameters have non-empty values
+                        resolvedParameters = Object.values(cv.outputParameters).filter(
+                            (value) => value !== undefined && value !== null && String(value).trim() !== '',
+                        ).length;
+                    }
+
+                    // Try to determine current task from execution report
+                    if (cv?.executionReport?.promptExecutions && cv.executionReport.promptExecutions.length > 0) {
+                        const lastExecution =
+                            cv.executionReport.promptExecutions[cv.executionReport.promptExecutions.length - 1];
+                        if (lastExecution?.prompt?.title) {
+                            currentTaskTitle = lastExecution.prompt.title;
+                        }
+                    }
+
+                    // Calculate base progress percentage
+                    let percent = totalParameters > 0 ? resolvedParameters / totalParameters : 0;
+
+                    // Add time-based progress for current task if we haven't completed all parameters
+                    if (resolvedParameters < totalParameters) {
+                        const elapsedMs = new Date().getTime() - startTime;
+                        const estimatedTotalMs = totalParameters * 30 * 1000; // Estimate 30 seconds per parameter
+                        const timeProgress = Math.min(elapsedMs / estimatedTotalMs, 0.9); // Cap at 90% for time-based progress
+
+                        // If we have time progress but no parameter progress, show time progress
+                        if (percent === 0 && timeProgress > 0) {
+                            percent = Math.min(timeProgress, 0.1); // Show some progress but not more than 10%
+                        } else if (percent < 1) {
+                            // Add partial progress for current task
+                            const taskProgress = totalParameters > 0 ? (1 / totalParameters) * 0.5 : 0; // 50% of task progress
+                            percent = Math.min(percent + taskProgress, 0.95); // Cap at 95% until fully complete
+                        }
+                    }
+
+                    // Clamp to [0,1]
+                    percent = Math.min(Math.max(percent, 0), 1);
+
+                    // Generate message
+                    let message = '';
+                    if (currentTaskTitle) {
+                        message = `Executing: ${currentTaskTitle}`;
+                    } else if (resolvedParameters === 0) {
+                        message = 'Starting pipeline execution';
+                    } else if (resolvedParameters < totalParameters) {
+                        message = `Processing pipeline (${resolvedParameters}/${totalParameters} parameters resolved)`;
+                    } else {
+                        message = 'Completing pipeline execution';
+                    }
+
+                    updateTldr({
+                        percent: percent as number_percent,
+                        message,
+                    });
                 });
             },
-            tldrProvider(createdAt, status, currentValue, errors) {
-                // Better progress estimation based on pipeline structure
-                const cv = currentValue as PartialDeep<PipelineExecutorResult>;
-
-                // Handle finished/error states
-                if (status === 'FINISHED') {
-                    return {
-                        percent: 1,
-                        message: 'Finished',
-                    };
-                }
-
-                if (status === 'ERROR') {
-                    const errorMessage = errors.length > 0 ? errors[errors.length - 1]!.message : 'Error';
-                    return {
-                        percent: 0,
-                        message: errorMessage,
-                    };
-                }
-
-                // Calculate progress based on pipeline tasks
-                const totalTasks = pipeline.tasks.length;
-                let completedTasks = 0;
-                let currentTaskName = '';
-
-                // Check execution report for completed tasks
-                if (cv?.executionReport?.promptExecutions) {
-                    const executedTaskTitles = new Set(
-                        cv.executionReport.promptExecutions.map((execution) => execution.prompt.title)
-                    );
-
-                    // Count completed tasks by matching titles
-                    const completedTasksByTitle = pipeline.tasks.filter(task =>
-                        executedTaskTitles.has(task.title)
-                    );
-                    completedTasks = completedTasksByTitle.length;
-
-                    // Find current task being executed (first task not yet completed)
-                    const remainingTasks = pipeline.tasks.filter(task => !executedTaskTitles.has(task.title));
-                    if (remainingTasks.length > 0) {
-                        currentTaskName = remainingTasks[0]!.name;
-                    }
-                }
-
-                // Calculate progress percentage
-                let percent = totalTasks > 0 ? completedTasks / totalTasks : 0;
-
-                // Add time-based progress for current task (assuming 5 minutes total)
-                if (completedTasks < totalTasks) {
-                    const elapsedMs = new Date().getTime() - createdAt.getTime();
-                    const totalMs = 5 * 60 * 1000; // 5 minutes
-                    const timeProgress = Math.min(elapsedMs / totalMs, 1);
-
-                    // Add partial progress for current task
-                    percent += (1 / totalTasks) * timeProgress;
-                }
-
-                // Clamp to [0,1]
-                percent = Math.min(Math.max(percent, 0), 1);
-
-                // Generate message
-                let message = '';
-                if (currentTaskName) {
-                    // Find the task to get its title
-                    const currentTask = pipeline.tasks.find(task => task.name === currentTaskName);
-                    const taskTitle = currentTask?.title || currentTaskName;
-                    message = `Working on task ${taskTitle}`;
-                } else if (completedTasks === 0) {
-                    message = 'Starting pipeline execution';
-                } else {
-                    message = `Processing pipeline (${completedTasks}/${totalTasks} tasks completed)`;
-                }
-
-                return {
-                    percent,
-                    message,
-                };
-            },
         }) as ExecutionTask;
+    };
     //        <- TODO: Make types such as there is no need to do `as` for `createTask`
 
     return pipelineExecutor;

@@ -1,14 +1,15 @@
 import type { AvailableModel } from '../../execution/AvailableModel';
-import type { number_usd } from '../../types/typeAliases';
+import type { number_usd } from '../../types/number_usd';
 import { exportJson } from '../../utils/serialization/exportJson';
 import { pricing } from '../_common/utils/pricing';
 
 /**
  * List of available Google models with descriptions
  *
- * Note: Synced with official API docs at 2025-08-20
+ * Note: Synced with official API docs at 2026-03-22
  *
  * @see https://ai.google.dev/models/gemini
+ *
  * @public exported from `@promptbook/google`
  */
 export const GOOGLE_MODELS: ReadonlyArray<
@@ -24,13 +25,21 @@ export const GOOGLE_MODELS: ReadonlyArray<
     value: [
         {
             modelVariant: 'CHAT',
+            modelTitle: 'Gemini 3 Pro',
+            modelName: 'gemini-3-pro-preview',
+            modelDescription:
+                'The best model in the world for multimodal understanding, and our most powerful agentic and vibe-coding model yet, delivering richer visuals and deeper interactivity, all built on a foundation of state-of-the-art reasoning.',
+            // TODO: [🧠] Add pricing information for Gemini 3 Pro
+        },
+        {
+            modelVariant: 'CHAT',
             modelTitle: 'Gemini 2.5 Pro',
             modelName: 'gemini-2.5-pro',
             modelDescription:
                 'State-of-the-art thinking model with 1M token context window capable of reasoning over complex problems in code, math, and STEM. Features enhanced thinking capabilities, advanced multimodal understanding, and superior performance on analytical tasks. Ideal for complex enterprise applications requiring maximum intelligence and reasoning.',
             pricing: {
-                prompt: pricing(`$7.00 / 1M tokens`),
-                output: pricing(`$21.00 / 1M tokens`),
+                prompt: pricing(`$1.25 / 1M tokens`),
+                output: pricing(`$10.00 / 1M tokens`),
             },
         },
         {
@@ -40,8 +49,8 @@ export const GOOGLE_MODELS: ReadonlyArray<
             modelDescription:
                 'Best model in terms of price-performance with 1M token context window offering well-rounded capabilities. Features adaptive thinking, cost efficiency, and enhanced reasoning for large-scale processing. Ideal for low-latency, high-volume tasks that require thinking and agentic use cases.',
             pricing: {
-                prompt: pricing(`$0.35 / 1M tokens`),
-                output: pricing(`$1.05 / 1M tokens`),
+                prompt: pricing(`$0.30 / 1M tokens`),
+                output: pricing(`$2.50 / 1M tokens`),
             },
         },
         {
@@ -51,8 +60,8 @@ export const GOOGLE_MODELS: ReadonlyArray<
             modelDescription:
                 'Cost-efficient Gemini 2.5 Flash model optimized for high throughput with 1M token context window. Features thinking capabilities while maintaining the most cost-efficient pricing. Perfect for real-time, low-latency use cases requiring good quality at scale.',
             pricing: {
-                prompt: pricing(`$0.20 / 1M tokens`),
-                output: pricing(`$0.60 / 1M tokens`),
+                prompt: pricing(`$0.10 / 1M tokens`),
+                output: pricing(`$0.40 / 1M tokens`),
             },
         },
         {
@@ -77,28 +86,7 @@ export const GOOGLE_MODELS: ReadonlyArray<
                 output: pricing(`$0.45 / 1M tokens`),
             },
         },
-        {
-            modelVariant: 'CHAT',
-            modelTitle: 'Gemini 2.0 Flash',
-            modelName: 'gemini-2.0-flash',
-            modelDescription:
-                'Fast, efficient model with 128K context window optimized for rapid response times. Balances performance and cost with 2x lower latency than Pro models while maintaining strong capabilities in text generation, code completion, and logical reasoning. Excellent for interactive applications, chatbots, and services requiring quick responses with good quality.',
-            pricing: {
-                prompt: pricing(`$0.35 / 1M tokens`),
-                output: pricing(`$1.05 / 1M tokens`),
-            },
-        },
-        {
-            modelVariant: 'CHAT',
-            modelTitle: 'Gemini 2.0 Flash Lite',
-            modelName: 'gemini-2.0-flash-lite',
-            modelDescription:
-                'Streamlined version of Gemini 2.0 Flash with 64K context window, designed for extremely low-latency applications. Features 40% smaller model size and 3x faster inference while retaining core capabilities for text and simple reasoning tasks. Perfect for mobile applications, edge deployments, and high-volume services with strict latency requirements.',
-            pricing: {
-                prompt: pricing(`$0.20 / 1M tokens`),
-                output: pricing(`$0.60 / 1M tokens`),
-            },
-        },
+
         {
             modelVariant: 'CHAT',
             modelTitle: 'Gemini 2.0 Flash Thinking',
@@ -253,13 +241,26 @@ export const GOOGLE_MODELS: ReadonlyArray<
                 output: pricing(`$27.00 / 1M tokens`),
             },
         },
-        // …add any additional from https://ai.google.dev/models/gemini…
+        {
+            modelVariant: 'IMAGE_GENERATION',
+            modelName: 'gemini-2.5-flash-image',
+            modelTitle: 'Gemini 2.5 Flash Image (Nano Banana)',
+            modelDescription:
+                'This model is designed for speed and efficiency, optimized for high-volume, low-latency tasks. All generated images include a SynthID watermark.',
+            documentationUrl: 'https://ai.google.dev/gemini-api/docs/image-generation',
+        },
+        {
+            modelVariant: 'IMAGE_GENERATION',
+            modelName: 'gemini-3-pro-image-preview',
+            modelTitle: 'Gemini 3 Pro Image Preview (Nano Banana Pro)',
+            modelDescription:
+                'This model is designed for professional asset production, utilizing advanced reasoning ("Thinking") to follow complex instructions and render high-fidelity text. All generated images include a SynthID watermark.',
+            documentationUrl: 'https://ai.google.dev/gemini-api/docs/image-generation',
+        },
     ],
 });
 
-/**
- * TODO: [🧠] Add information about context window sizes, capabilities, and relative performance characteristics
- * TODO: [🎰] Some mechanism to auto-update available models
- * TODO: [🧠] Verify pricing information is current with Google's official documentation
- * Note: [💞] Ignore a discrepancy between file name and entity name
- */
+// TODO: [🧠] Add information about context window sizes, capabilities, and relative performance characteristics
+// TODO: [🎰] Some mechanism to auto-update available models
+// TODO: [🧠] Verify pricing information is current with Google's official documentation
+// Note: [💞] Ignore a discrepancy between file name and entity name
