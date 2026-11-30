@@ -1,3 +1,4 @@
+// cspell:words millis
 import { Effect, pipe, Context, Layer, Schedule, Duration, Ref, Queue } from 'effect';
 import type { LlmExecutionTools } from '../../execution/LlmExecutionTools';
 import type { Prompt } from '../../types/Prompt';

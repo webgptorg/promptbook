@@ -51,7 +51,7 @@ const result = await Effect.runPromise(program);
 
 Advanced LLM provider integration with:
 - **Circuit Breaker**: Prevents cascading failures from LLM providers
-- **Rate Limiting**: Queue-based rate limiting with backpressure
+- **Rate Limiting**: Queue-based rate limiting with back pressure
 - **Batch Processing**: Efficient concurrent LLM calls
 - **Model Fallback**: Automatic fallback to alternative models
 - **Cost Tracking**: Built-in usage and cost monitoring
@@ -87,7 +87,7 @@ Production-ready remote server with:
 - **Connection Pooling**: Efficient connection management
 - **Health Monitoring**: Real-time health checks and metrics
 - **Graceful Shutdown**: Proper cleanup on server termination
-- **Request Queuing**: Backpressure handling for high load
+- **Request Queuing**: Back pressure handling for high load
 - **Client Rate Limiting**: Per-client request limiting
 
 ```typescript
@@ -113,7 +113,7 @@ const server = await Effect.runPromise(serverProgram);
 - Structured concurrency for handling multiple requests
 - Built-in health monitoring and metrics collection
 - Graceful shutdown with proper resource cleanup
-- Rate limiting and backpressure handling
+- Rate limiting and back pressure handling
 
 ## Integration Patterns
 

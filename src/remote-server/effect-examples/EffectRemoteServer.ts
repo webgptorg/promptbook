@@ -1,3 +1,4 @@
+// cspell:words millis
 import { Effect, pipe, Context, Layer, Schedule, Duration, Ref, Queue, Fiber } from 'effect';
 import type { RemoteServerOptions } from '../types/RemoteServerOptions';
 import type { PipelineJson } from '../../pipeline/PipelineJson/PipelineJson';
