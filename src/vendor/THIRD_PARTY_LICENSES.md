@@ -1,8 +1,8 @@
 # Third-party licenses of the vendored App platform bundle
 
-`app-platform.js` and `gateway-pages/` are generated from webgptorg/app 37f38f6cfb0d8a5fcfe3e1ea6eaf65e290b88afd. They contain the following packages.
+`app-platform.js` is generated from webgptorg/app 37f38f6cfb0d8a5fcfe3e1ea6eaf65e290b88afd. The static files in `gateway-pages/` come from webgptorg/app fddfd05a05bc8a6888760013f86aedea81758be2. They contain the following packages.
 
-## @ptbk/gateway-pages (webgptorg/app 37f38f6cfb0d, MIT)
+## @ptbk/gateway-pages (webgptorg/app fddfd05a05bc, MIT)
 
 ```text
 MIT License
