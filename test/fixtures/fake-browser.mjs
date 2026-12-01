@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 
@@ -15,7 +15,7 @@ let requests = 0;
 /** A real local DevTools discovery endpoint; no browser or account is needed. */
 const server = createServer((_request, response) => {
     writeFileSync(join(profile, 'requests.txt'), String(++requests));
-    if (mode === 'stderr' && requests < 3) {
+    if ((mode === 'stderr' && requests < 3) || existsSync(join(profile, `unresponsive-${process.pid}`))) {
         response.writeHead(503);
         response.end('starting');
         return;

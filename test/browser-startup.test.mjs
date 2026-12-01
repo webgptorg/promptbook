@@ -35,7 +35,8 @@ async function fixture(t, mode) {
         for (const child of children) if (child.exitCode === null && child.pid) await killVerifiedProcess(child.pid, { group: process.platform !== 'win32' });
     });
     const pools = new BrowserPools({ ...process.env, PTBK_HOME: join(root, 'pool home') });
-    const connect = (startupDeadline) => pools.connect({ profile, executable: 'fixture-browser', headless: true, args: [], project: root, instanceId: 'fixture', startupDeadline });
+    const connect = (startupDeadline, { instanceId = 'fixture', canRestart } = {}) =>
+        pools.connect({ profile, executable: 'fixture-browser', headless: true, args: [], project: root, instanceId, startupDeadline, canRestart });
     return { root, profile, pools, children, connect };
 }
 
@@ -81,6 +82,25 @@ test('browser startup: the stderr endpoint works without a port file and transie
     assert.match(record.webSocket, /^ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/fixture$/);
     await assert.rejects(fsPromises.readFile(join(profile, 'DevToolsActivePort')), { code: 'ENOENT' });
     assert.equal(await fsPromises.readFile(join(profile, 'requests.txt'), 'utf8'), '3', 'HTTP 503 was retried until discovery was ready');
+});
+
+test('browser recovery restarts an unresponsive managed process only when its work and other connections allow it', { timeout: 20_000 }, async (t) => {
+    const { connect, profile, children, pools } = await fixture(t, 'port-file');
+    const { record } = await connect();
+    await connect(undefined, { instanceId: 'another-engine' });
+    await fsPromises.writeFile(join(profile, 'persistent-session'), 'existing data');
+    await fsPromises.writeFile(join(profile, `unresponsive-${record.pid}`), '');
+
+    await assert.rejects(connect(undefined, { canRestart: async () => true }), /cannot be restarted automatically/);
+    await pools.disconnect(profile, 'another-engine');
+    await assert.rejects(connect(undefined, { canRestart: async () => false }), /cannot be restarted automatically/);
+    assert.equal(children.length, 1);
+    assert.ok(isProcessAlive(record.pid));
+
+    const result = await connect(undefined, { canRestart: async () => true });
+    assert.equal(result.launched, true);
+    assert.notEqual(result.record.pid, record.pid);
+    assert.equal(await fsPromises.readFile(join(profile, 'persistent-session'), 'utf8'), 'existing data');
 });
 
 test('browser startup: an unusable endpoint expires, kills only its own child and leaves no pool record', { timeout: 20_000 }, async (t) => {
