@@ -42,14 +42,14 @@
         "@types/node": "20.17.0",
         "@types/react": "18.2.0",
         "@types/react-dom": "18.2.0",
-        "electron": "34.0.0",
+        "electron": "42.11.16",
         "electron-builder": "25.1.8",
         "typescript": "5.2.2",
-        "vite": "6.3.5"
+        "vite": "6.4.6"
     },
     "dependencies": {
         "@monaco-editor/react": "4.7.0",
-        "monaco-editor": "0.54.0",
+        "monaco-editor": "0.58.0",
         "react": "18.2.0",
         "react-dom": "18.2.0"
     }
