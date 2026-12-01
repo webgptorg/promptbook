@@ -6,7 +6,7 @@ import { parseBook } from '../dist/book/parse.js';
 import { AgentCatalog, resolveEffectiveAgent, withBookKnowledge } from '../dist/project/agents.js';
 import { readBookSource } from '../dist/project/book-sources.js';
 import { EXPERT_DOCUMENTATION_DIRECTORY, engineKnowledge, expertInstructions } from '../dist/project/expert.js';
-import { initRepository, temporaryDirectory } from './helpers.mjs';
+import { git, initRepository, temporaryDirectory } from './helpers.mjs';
 
 test('knowledge uses the installed release and remains separate from the Expert persona', async () => {
     const manual = await engineKnowledge('Manual');
@@ -22,6 +22,27 @@ test('knowledge uses the installed release and remains separate from the Expert 
         previous = position;
     }
     assert.ok(previous > 0);
+});
+
+test('engine knowledge takes precedence over existing Books regardless of kind or spelling', async (t) => {
+    const root = await temporaryDirectory(t);
+    await initRepository(root);
+    await mkdir(join(root, 'agents'), { recursive: true });
+    const legacyBooks = [
+        { path: 'agents/manual.book', source: 'AGENT Mán-ual\nRULE Old manual.\n', reference: '{Mán-ual}', name: 'Manual' },
+        { path: 'old-specs.book', source: 'TASK Specs\nGOAL Keep old specifications.\n', reference: '@specs', name: 'Specs' },
+    ];
+    for (const { path, source } of legacyBooks) await writeFile(join(root, path), source);
+    await git(root, ['add', '--all']);
+    await git(root, ['commit', '-m', 'Existing project Books']);
+
+    const catalog = await AgentCatalog.load(root);
+    for (const { path, source, reference, name } of legacyBooks) {
+        assert.ok(catalog.diagnostics.some((diagnostic) => diagnostic.path === path && diagnostic.severity === 'error' && diagnostic.message.includes('is reserved')));
+        assert.equal((await readBookSource(root, catalog, { reference })).text, await engineKnowledge(name));
+        assert.equal(await readFile(join(root, path), 'utf8'), source);
+    }
+    assert.equal(await git(root, ['status', '--porcelain']), '');
 });
 
 test('nested imports reach agent drafts, chat turns and task runs without changing project sources', async t => {
