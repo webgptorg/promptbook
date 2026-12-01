@@ -22,7 +22,7 @@ Written and voice chats coordinate work. When the conversation lacks the project
 
 1. Use the project browser with the intended profile.
 2. Diagnose the failure. Try a bounded reconnect or safe tab recovery and verify the result with a read before resuming. If an interrupted action might already have changed external state, establish the result before repeating it.
-3. Use an engine-supported restart of the affected browser only if the task can do so safely within its authority. Preserve the profile and respect other projects, active work and human takeover.
+3. If reconnecting fails, use the affected browser's engine-supported recovery. Preserve the profile and leave a shared or user-controlled browser to its existing users. Report which check blocked recovery if the engine cannot restart it safely.
 4. Use configured and permitted Computer Control if it can do the work with the intended account.
 5. If independent work remains, continue it. Report any blocker and the recovery attempted. Ask the user only for the specific remaining action or decision that needs them. A site already waiting for consent or owner approval can go directly to that human step once the agent has finished technical preparation.
 
