@@ -124,6 +124,6 @@ Exercise Mark as seen versus Reject request from concurrent clients and after re
 | Google, Apple or another provider, including enterprise SSO | Follow the site's button and use the matching signed-in account in the configured profile. Keep the callback in the original service tab. |
 | A one-time code or approval on a second device | Keep the pending challenge in its original tab. The owner can enter the code there or approve on the other device. |
 | A sign-in link sent by email | Complete the link in the project browser when the service binds it to the initiating session. Verify the original site's signed-in state. |
-| A passkey, security key or native dialog | Use the full-computer viewer when available. The authenticator must be usable by the device that receives the challenge. |
+| A passkey, security key or other native dialog | If the challenge opens native UI, it cannot be completed in the remote tab viewer. Complete it using an authenticator available to the device that receives the challenge. |
 
-The paired console shows a link to the selected Wallet item for use from another device. Headless browsers support browser-tab handoff. The independently configured Computer Control tool determines whether a whole-desktop fallback is available.
+The paired console shows a link to the selected Wallet item for use from another device. Headless browsers support browser-tab handoff. Connecting the whole desktop to this Wallet flow is separate from the tab handoff.

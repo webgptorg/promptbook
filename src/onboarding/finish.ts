@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { syncDirectory } from '../app/files.js';
 import { initializeProject } from '../cli/commands/init.js';
@@ -16,11 +16,8 @@ import { unregisterPersistence } from '../service/persistence.js';
 import { acquireProjectLock } from '../service/records.js';
 import { createTerminalProfile } from '../ui/terminal.js';
 import { discardPreparedApiKeys, readPreparedApiHarness, type PreparedApiHarness } from './credentials.js';
-import { onboardingTarget, onboardingTargetExists, type OnboardingDraft } from './draft.js';
+import { ONBOARDING_RECEIPT, onboardingTarget, onboardingTargetExists, publishedByOnboarding, type OnboardingDraft } from './draft.js';
 import type { OnboardingUploads } from './uploads.js';
-
-/** A private receipt inside the project, moved atomically with its initialized files. */
-const RECEIPT = 'onboarding-engine-id';
 
 /** Creates the complete project in an isolated worktree using the same writer and readiness checks as local init. */
 async function initializeStaged(
@@ -66,7 +63,7 @@ async function initializeStaged(
     if (result.outcome !== 'ready' || !result.firstTask) {
         throw new PtbkError(result.unresolved[0] ?? 'The project did not pass its setup checks.', { kind: 'setup' });
     }
-    await writeFileAtomic(join(built.runtime.root, RECEIPT), draft.engineId, { mode: 0o600 });
+    await writeFileAtomic(join(built.runtime.root, ONBOARDING_RECEIPT), draft.engineId, { mode: 0o600 });
 }
 
 /**
@@ -88,13 +85,6 @@ export async function finishOnboarding(input: {
     const { staging, draft, env, save } = input;
     const target = onboardingTarget(staging, draft.folder!);
     const built = projectAt(join(staging.root, 'workspace', draft.folder!));
-    const belongsToDraft = async (): Promise<boolean> => {
-        const directory = await lstat(target.root).catch((error: NodeJS.ErrnoException) => {
-            if (error.code === 'ENOENT') return undefined;
-            throw error;
-        });
-        return directory?.isDirectory() === true && (await readTextIfExists(join(target.runtime.root, RECEIPT))) === draft.engineId;
-    };
     if (draft.step === 'create') {
         await initializeStaged(staging, built, draft, input.uploads, env, input.local);
         await save({ step: 'publish' });
@@ -103,8 +93,8 @@ export async function finishOnboarding(input: {
         // Serialize the short placement step across pending engines sharing this projects home.
         const unlock = await acquireProjectLock(projectAt(dirname(staging.root)), randomUUID(), 'publish onboarding');
         try {
-            if (!(await belongsToDraft())) {
-                if ((await readTextIfExists(join(built.runtime.root, RECEIPT))) !== draft.engineId) throw new PtbkError('The staged project is missing its setup receipt.', { kind: 'persistence' });
+            if (!(await publishedByOnboarding(target, draft.engineId))) {
+                if ((await readTextIfExists(join(built.runtime.root, ONBOARDING_RECEIPT))) !== draft.engineId) throw new PtbkError('The staged project is missing its setup receipt.', { kind: 'persistence' });
                 try {
                     await mkdir(target.root, { mode: 0o700 });
                 } catch (error) {
@@ -133,7 +123,7 @@ export async function finishOnboarding(input: {
         } finally {
             await unlock();
         }
-    } else if (!(await belongsToDraft())) {
+    } else if (!(await publishedByOnboarding(target, draft.engineId))) {
         throw new PtbkError('The published project is missing its setup receipt.', { kind: 'persistence' });
     }
     await ensureKnownProject(target, env);

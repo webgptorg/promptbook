@@ -66,7 +66,6 @@ export type EngineApiDeps = {
     readonly agenda?: Agenda;
     readonly walletLive?: WalletLive;
     readonly hasBrowser?: () => boolean;
-    readonly hasDesktop?: () => boolean;
     readonly onboarding?: OnboardingSession;
     readonly recovery?: ProjectHarnessRecovery;
     readonly projectRoot: string;
@@ -289,8 +288,7 @@ export class EngineApi {
     private get capabilities(): readonly { readonly id: string; readonly version: number }[] {
         const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : [])];
         if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 },
-            ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{id:'wallet-sign-in',version:1}]:[]),
-            ...(this.deps.hasDesktop?.() ? [{id:'computer-control',version:1}]:[])];
+            ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }] : [])];
         return this.deps.onboarding ? [...base, { id: 'files', version: 1 }] : base;
     }
 

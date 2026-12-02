@@ -320,7 +320,7 @@ async function refreshTray() {
         { label: 'New window', click: () => createWindow() },
         { label: 'New project…', click: () => createWindow({ init: true }) },
         { type: 'separator' },
-        ...(host?.rows || []).map((row) => ({ label: `${row.projectName} — ${row.state || row.status}`, click: () => createWindow({ root: row.projectRoot }) })),
+        ...(host?.rows || []).map((row) => ({ label: `${row.projectName} — ${row.state || row.status}`, enabled: row.status !== 'initializing', click: () => createWindow({ root: row.projectRoot }) })),
         ...(problem || host?.problem ? [{ label: 'Discovery unavailable — open to inspect', click: () => createWindow() }] : []),
         { type: 'separator' },
         { label: 'About Promptbook', click: () => app.showAboutPanel() },

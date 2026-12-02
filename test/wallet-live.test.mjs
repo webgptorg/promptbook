@@ -270,17 +270,22 @@ test('The TLS engine origin admits only the exact Wallet channel, same browser o
         recordAudit: async () => {},
     };
     const engineApi = new EngineApi({
-        agenda: {},
+        agenda: { snapshot: () => ({ project: { name: 'Wallet sign-in' } }) },
         projectRoot: root,
         stateDirectory: root,
         hostname: () => hostname,
-        engineId: () => 'project',
+        engineId: () => 'a'.repeat(26),
         dashboardUrl: () => undefined,
         security: () => undefined,
         ui: () => ({}),
         walletLive: live,
         hasBrowser: () => true,
     });
+    const info = await engineApi.handle(new Request('https://' + hostname + '/api/v1/engine'), actor, access);
+    assert.equal(info.status, 200);
+    const { capabilities } = await info.json();
+    assert.ok(capabilities.some(({ id, version }) => id === 'wallet-sign-in' && version === 1));
+    assert.ok(!capabilities.some(({ id }) => id === 'computer-control'));
     const gateway = new EngineOrigin({
         directory: root,
         hostname,

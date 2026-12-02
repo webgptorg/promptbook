@@ -29,11 +29,14 @@ export async function runGlobalLifecycle(
     validateCombinations(context);
     const observation = await observeHost(context.env);
     const targets = observation.rows.filter((row) => row.status === 'live' || row.status === 'unreachable');
-    const skipped = observation.rows.length - targets.length;
+    const initializing = observation.rows.filter((row) => row.status === 'initializing').length;
+    const inactive = observation.rows.length - targets.length - initializing;
+    const skipped = (inactive ? ` ${inactive} stopped or missing project(s) skipped.` : '') +
+        (initializing ? ` ${initializing} initializing project(s) skipped.` : '');
     const label = `ptbk ${command} --global`;
     if (observation.problem) context.terminal.writeError(`Discovery incomplete: ${observation.problem}\n`);
     if (!targets.length) {
-        context.terminal.write(`${label}: no active projects.${skipped ? ` ${skipped} stopped or missing project(s) skipped.` : ''}\n`);
+        context.terminal.write(`${label}: no active projects.${skipped}\n`);
         return observation.problem ? EXIT.failure : EXIT.success;
     }
     context.terminal.write(`${label}: ${targets.length} active project(s).\n`);
@@ -69,6 +72,6 @@ export async function runGlobalLifecycle(
             context.terminal.write(`${target.projectName} (${target.projectRoot}): ${code !== EXIT.success && code !== EXIT.incomplete ? 'Failed: ' : ''}${message.replace(/\s+/g, ' ')}\n`);
         }
     }));
-    context.terminal.write(`${label}: ${succeeded} succeeded, ${pending} pending, ${failed} failed.${skipped ? ` ${skipped} stopped or missing project(s) skipped.` : ''}\n`);
+    context.terminal.write(`${label}: ${succeeded} succeeded, ${pending} pending, ${failed} failed.${skipped}\n`);
     return failed || observation.problem ? EXIT.failure : pending ? EXIT.incomplete : EXIT.success;
 }

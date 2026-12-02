@@ -396,7 +396,6 @@ export class ServiceHost {
         }, new Set((env.PTBK_WALLET_IDP_ORIGINS ?? '').split(',').map(value => value.trim()).filter(value => URL.canParse(value) && new URL(value).origin === value && value.startsWith('https://'))));
         const api = new EngineApi({
             walletLive, hasBrowser:()=>Boolean(this.browsers.enabledNames().length),
-            hasDesktop:()=>this.agenda.effectiveSettings.tools.some(tool=>tool.type==='COMPUTER_CONTROL' && tool.isEnabled) && (process.platform === 'win32' || (process.platform === 'darwin' && process.arch === 'arm64')),
             recovery, aiTools, agenda: this.agenda,
             projectRoot: this.options.project.root,
             stateDirectory: directory,
