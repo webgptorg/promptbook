@@ -5,6 +5,7 @@ import { assertPrivate, ensurePrivateDirectory, readPrivateFile, syncDirectory, 
 import { isEngineId, loadEngineIdentity } from '../app/identity.js';
 import { parseAppLink } from '../app/registration.js';
 import { PtbkError } from '../common/errors.js';
+import { readTextIfExists } from '../common/fs.js';
 import { intendedUser, sharedProjectsRoot } from '../common/user-home.js';
 import { canonicalPath, projectAt, runtimePaths, type Project } from '../project/workspace.js';
 import { acquireProjectLock } from '../service/records.js';
@@ -13,6 +14,9 @@ import type { OnboardingActivity } from './contract.js';
 
 /** The persisted transition, independent of any running client. @private onboarding */
 export type DraftStep = 'intent' | 'harnesses' | 'prepare' | 'title' | 'folder' | 'review' | 'create' | 'publish' | 'published' | 'done';
+
+/** Private receipt moved into the final project with its initialized files. @private onboarding */
+export const ONBOARDING_RECEIPT = 'onboarding-engine-id';
 
 /** Private draft and recovery receipt. OAuth challenges and pairing secrets are never written here. @private onboarding */
 export type OnboardingDraft = {
@@ -63,14 +67,22 @@ export async function saveOnboarding(project: Project, draft: OnboardingDraft): 
     await writePrivateFile(project.root, 'onboarding.json', JSON.stringify(draft));
 }
 
-/** Lists saved work, including receipts used to retry an installer command. @private onboarding */
-export async function listOnboardings(env: NodeJS.ProcessEnv): Promise<readonly OnboardingDraft[]> {
+/** Lists saved work. Read-only viewers may report and skip an unreadable draft; installer retries require the complete list. @private onboarding */
+export async function listOnboardings(env: NodeJS.ProcessEnv, onUnreadable?: () => void): Promise<readonly OnboardingDraft[]> {
     const root = onboardingRoot(env);
     const entries = await assertPrivate(root, 'directory').then(() => readdir(root)).catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') return [];
         throw error;
     });
-    const drafts = await Promise.all(entries.filter(isEngineId).map((id) => readOnboarding(onboardingAt(id, env))));
+    const drafts = await Promise.all(entries.filter(isEngineId).map(async (id) => {
+        try {
+            return await readOnboarding(onboardingAt(id, env));
+        } catch (error) {
+            if (!onUnreadable) throw error;
+            onUnreadable();
+            return undefined;
+        }
+    }));
     return drafts.filter((draft): draft is OnboardingDraft => draft !== undefined);
 }
 
@@ -120,6 +132,19 @@ export function onboardingTarget(staging: Project, folder: string): Project {
     // Retain the literal child path. An occupied symlink must never be followed.
     const root = join(dirname(dirname(staging.root)), folder);
     return { ...projectAt(root), root, name: folder, runtime: runtimePaths(root) };
+}
+
+/** Whether this actual folder carries the receipt moved from the specified initialization. @private onboarding */
+export async function publishedByOnboarding(target: Project, engineId: string): Promise<boolean> {
+    const receipt = join(target.runtime.root, ONBOARDING_RECEIPT);
+    try {
+        if (!(await lstat(target.root)).isDirectory()) return false;
+        const file = await lstat(receipt);
+        return file.isFile() && file.size === engineId.length && (await readTextIfExists(receipt)) === engineId;
+    } catch (error) {
+        if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return false;
+        throw error;
+    }
 }
 
 /** An occupied directory, symlink or file is never reused by remote initialization. @private onboarding */

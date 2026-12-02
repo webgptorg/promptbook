@@ -169,7 +169,9 @@ async function handle(method, params) {
     }
     if (method === 'action') {
         if (!['start', 'start-paused', 'stop', 'force-stop', 'pause', 'resume', 'remove'].includes(params.action)) throw new Error('Unknown project action.');
-        return await applyGlobalAction(params.action, await target(params.root));
+        const row = await target(params.root);
+        if (row.status === 'initializing') throw new Error('Finish project setup before using agenda controls.');
+        return await applyGlobalAction(params.action, row);
     }
     if (method === 'app-connect') {
         const row = await target(params.root);
