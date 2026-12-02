@@ -6,12 +6,14 @@ import { isDirectory } from '../common/fs.js';
 import { openInBrowser } from '../common/open-url.js';
 import { clockTime, formatShortTime } from '../common/time.js';
 import type { AppConnectionView } from '../engine/snapshot.js';
-import { projectAt } from '../project/workspace.js';
+import type { DraftStep } from '../onboarding/draft.js';
+import { projectAt, runtimePaths } from '../project/workspace.js';
 import { checkForEngineUpdate } from '../project/self-update.js';
 import { lookupService, type ControlClient } from '../service/control.js';
 import { discoveryDirectory, readRegistry, verifyEngine, type DiscoveredEngine, type EngineSummary } from '../service/discovery.js';
 import { applyGlobalAction, summarizeOutcomes, type GlobalAction, type GlobalTarget, type ProjectActionOutcome } from '../service/global-controls.js';
-import { knownProjectsDirectory, readKnownProjects, registerKnownProject, type KnownProject } from '../service/known-projects.js';
+import { readHostProjects } from '../service/host-projects.js';
+import { knownProjectsDirectory, registerKnownProject, type KnownProject } from '../service/known-projects.js';
 import { stringWidth, truncate, wrap } from './ansi.js';
 import { singleLineVisual } from './badges.js';
 import { fitLegend } from './dashboard-home.js';
@@ -19,7 +21,7 @@ import { KeyboardSession, type KeyEvent } from './keys.js';
 import { renderPanel } from './panels.js';
 import { FullScreen } from './screen.js';
 import { symbols, type TerminalProfile } from './terminal.js';
-import { TitleAnimation } from './terminal-title.js';
+import { sanitizeTitleText, TitleAnimation } from './terminal-title.js';
 
 /**
  * How often the host-wide table refreshes.
@@ -54,12 +56,14 @@ export type EngineIdentity = Required<Pick<GlobalTarget, 'engine'>>['engine'] & 
  * @private global dashboard
  */
 export type GlobalRow = {
-    /** Canonical project root (stable selection key across engine instances). */
+    /** Stable across publication and restarts: the onboarding engine ID when known, otherwise the canonical root. */
     readonly key: string;
     readonly projectRoot: string;
     readonly projectName: string;
     /** `live`: verified owner; `unreachable`: an owner is recorded but cannot be verified; `stopped`: verified absence; `missing`: the directory is gone. */
-    readonly status: 'live' | 'unreachable' | 'stopped' | 'missing';
+    readonly status: 'initializing' | 'live' | 'unreachable' | 'stopped' | 'missing';
+    /** The saved setup step, independent of whether the initializer is currently running. */
+    readonly setupStep?: DraftStep;
     readonly engine?: EngineIdentity;
     readonly state?: string;
     readonly work?: string;
@@ -100,7 +104,7 @@ function identityOf(owner: EngineIdentity): EngineIdentity {
  * @private global dashboard
  */
 export async function observeHost(env: NodeJS.ProcessEnv = process.env): Promise<HostObservation> {
-    const [registry, known] = await Promise.all([readRegistry(env), readKnownProjects(env)]);
+    const [registry, projects] = await Promise.all([readRegistry(env), readHostProjects(env)]);
     const observedAt = new Date().toISOString();
     const verified = await Promise.all(registry.entries.map((entry) => verifyEngine(entry, env).catch((error: unknown): DiscoveredEngine => ({ status: 'unreachable', entry, reason: errorMessage(error) }))));
     // One row per canonical project: a verified live owner wins over an unverifiable registration.
@@ -110,7 +114,7 @@ export async function observeHost(env: NodeJS.ProcessEnv = process.env): Promise
         const current = owners.get(engine.entry.projectRoot);
         if (!current || (current.status !== 'live' && engine.status === 'live')) owners.set(engine.entry.projectRoot, engine);
     }
-    const knownByRoot = new Map(known.entries.map((entry) => [entry.projectRoot, entry]));
+    const knownByRoot = new Map(projects.known.map((entry) => [entry.projectRoot, entry]));
     for (const [root, engine] of owners) {
         if (engine.status !== 'live' || knownByRoot.has(root)) continue;
         // An engine started by another client or installation is a known project of this host from now on.
@@ -123,7 +127,7 @@ export async function observeHost(env: NodeJS.ProcessEnv = process.env): Promise
         roots.map(async (root): Promise<GlobalRow> => {
             const knownEntry = knownByRoot.get(root);
             const engine = owners.get(root);
-            const base = { key: root, projectRoot: root, projectName: engine?.entry.projectName ?? knownEntry?.projectName ?? basename(root), known: knownEntry, observedAt };
+            const base = { key: projects.publishedIds.get(root) ?? root, projectRoot: root, projectName: engine?.entry.projectName ?? knownEntry?.projectName ?? basename(root), known: knownEntry, observedAt };
             const live = async (owner: EngineIdentity, client: ControlClient, summary: EngineSummary): Promise<GlobalRow> => {
                 // Older engines may not expose App status. The address lookup must not change the observed engine state.
                 const app = await client.request<AppConnectionView | undefined>('app-status', {}, 1000).catch(() => undefined);
@@ -159,8 +163,21 @@ export async function observeHost(env: NodeJS.ProcessEnv = process.env): Promise
             return { ...base, status: 'stopped', appUrl: app.url };
         }),
     );
+    const initializing = await Promise.all(projects.initializing.map(async (setup): Promise<GlobalRow> => {
+        const app = await storedAppView(runtimePaths(setup.stagingRoot).app, env);
+        return {
+            key: setup.engineId,
+            projectRoot: setup.stagingRoot,
+            projectName: sanitizeTitleText(setup.projectName, 80),
+            status: 'initializing',
+            setupStep: setup.step,
+            appUrl: app.engineId === setup.engineId ? app.url : undefined,
+            observedAt,
+        };
+    }));
+    rows.push(...initializing);
     rows.sort((a, b) => a.projectName.localeCompare(b.projectName) || a.projectRoot.localeCompare(b.projectRoot));
-    return { rows, problem: [registry.problem, known.problem].filter(Boolean).join(' ') || undefined, observedAt };
+    return { rows, problem: [registry.problem, projects.problem].filter(Boolean).join(' ') || undefined, observedAt };
 }
 
 /**
@@ -182,6 +199,7 @@ export function lastRunText(known: KnownProject | undefined): string | undefined
  */
 export function plainRow(row: GlobalRow): string {
     const app = row.appUrl ? ` · App: ${row.appUrl}` : '';
+    if (row.status === 'initializing') return `${row.projectName} [initializing] · ${row.setupStep} · ptbk onboarding --id ${row.key}${app}`;
     if (row.status === 'live' && row.engine) {
         return `${row.projectName} [${row.state}${row.intent ? ` (${row.intent})` : ''}] ptbk ${row.engine.engineVersion} · ${row.engine.mode} · PID ${row.engine.pid} · ${row.projectRoot}${app}${row.keepAwake ? ' · keeps this computer awake' : ''}${row.work ? ` · ${row.work}` : ''}`;
     }
@@ -201,7 +219,7 @@ function activeCount(observation: HostObservation): number {
  * The comparable state of a row (changes are reported as events).
  */
 function rowState(row: GlobalRow): string {
-    return `${row.status}|${row.state ?? ''}|${row.intent ?? ''}|${row.engine?.instanceId ?? ''}|${row.keepAwake ? 'awake' : ''}|${row.appUrl ?? ''}`;
+    return `${row.status}|${row.setupStep ?? ''}|${row.projectName}|${row.state ?? ''}|${row.intent ?? ''}|${row.engine?.instanceId ?? ''}|${row.keepAwake ? 'awake' : ''}|${row.appUrl ?? ''}`;
 }
 
 /**
@@ -213,7 +231,9 @@ function rowState(row: GlobalRow): string {
 export function plainHostDifference(previous: HostObservation | undefined, next: HostObservation): string[] {
     const lines: string[] = [];
     if (!previous) {
-        lines.push(`Watching the Promptbook projects of this OS user: ${next.rows.length} known, ${activeCount(next)} active engine${activeCount(next) === 1 ? '' : 's'} (registries ${knownProjectsDirectory()} and ${discoveryDirectory()}).`);
+        const initializing = next.rows.filter((row) => row.status === 'initializing').length;
+        const active = activeCount(next);
+        lines.push(`Watching the Promptbook projects of this OS user: ${next.rows.length} known, ${active} active ${initializing ? 'agenda ' : ''}engine${active === 1 ? '' : 's'}${initializing ? `, ${initializing} initializing` : ''} (registries ${knownProjectsDirectory()} and ${discoveryDirectory()}).`);
         if (next.problem) lines.push(`DISCOVERY PROBLEM: ${next.problem}`);
         for (const row of next.rows) lines.push(`  ${plainRow(row)}`);
         if (!next.rows.length) lines.push('  No known projects yet; still watching (`ptbk init` or `ptbk start` registers one).');
@@ -254,6 +274,7 @@ export function actionApplies(action: GlobalAction, row: GlobalRow): boolean {
  * Why an individual action does not apply to a row.
  */
 function notApplicable(action: GlobalAction, row: GlobalRow): string {
+    if (row.status === 'initializing') return `${row.projectName} is initializing. Continue setup with ptbk onboarding --id ${row.key}.`;
     const state = row.status === 'live' ? (row.state ?? 'running') : row.status === 'unreachable' ? 'not verifiable' : row.status;
     if (action === 'start' || action === 'start-paused') return `${row.projectName} is ${state}; ${action === 'start' ? 'Start' : 'Start paused'} only starts a stopped project (it never resumes, pauses or replaces an engine).`;
     if (action === 'remove') return `${row.projectName} is ${state}; only a stopped project can be removed. Stop it first (X, or F to force).`;
@@ -336,7 +357,7 @@ export async function runGlobalDashboard(
     env: NodeJS.ProcessEnv = process.env,
     options: {
         readonly create?: () => Promise<{ readonly message: string; readonly projectRoot?: string }>;
-        readonly onboarding?: () => Promise<{ readonly message: string; readonly projectRoot?: string }>;
+        readonly onboarding?: (engineId?: string) => Promise<{ readonly message: string; readonly projectRoot?: string }>;
     } = {},
 ): Promise<void> {
     if (!terminal.pretty || !terminal.interactive) {
@@ -381,12 +402,20 @@ export async function runGlobalDashboard(
 
     const rowLines = (row: GlobalRow, width: number): string[] => {
         const focused = row.key === selected;
+        const appLines = row.appUrl ? wrap(`App: ${row.appUrl}`, width - 8).map((line) => style.muted(`    ${line}`)) : [];
+        if (row.status === 'initializing') {
+            return [
+                `${focused ? style.accent(marks.pointer) : ' '} ${style.bold(truncate(row.projectName, MAX_NAME_WIDTH))}  ${style.warning('initializing')}  ${style.muted(row.setupStep ?? '')}`,
+                style.muted(`    ptbk onboarding --id ${row.key}`),
+                ...appLines,
+            ];
+        }
         const live = row.status === 'live';
         const stateText = busy.has(row.key) ? `${live ? row.state : row.status} ${marks.ellipsis}` : live ? `${row.state ?? '?'}${row.intent ? ` → ${row.intent}` : ''}` : row.status === 'unreachable' ? 'unknown' : row.status;
         const tone = !live ? (row.status === 'stopped' ? style.muted : style.error) : row.state === 'running' ? style.success : row.state === 'stopping' ? style.error : style.warning;
         const details = live && row.engine ? style.muted(`${row.engine.mode} · PID ${row.engine.pid} · ptbk ${row.engine.engineVersion}`) : row.status === 'unreachable' && row.engine ? style.muted(`PID ${row.engine.pid} · ptbk ${row.engine.engineVersion}`) : style.muted(lastRunText(row.known) ?? 'never started on this host');
         const lines = [`${focused ? style.accent(marks.pointer) : ' '} ${style.bold(truncate(row.projectName, MAX_NAME_WIDTH))}  ${tone(stateText)}  ${details}${row.waitingChats ? style.warning(`  ${marks.warn} ${row.waitingChats} waiting for you`) : ''}${live && row.keepAwake ? style.accent('  keeps this computer awake') : ''}`, style.muted(`    ${shortenPath(row.projectRoot, width - 8)}`)];
-        if (row.appUrl) lines.push(...wrap(`App: ${row.appUrl}`, Math.max(1, width - 8)).map((line) => style.muted(`    ${line}`)));
+        lines.push(...appLines);
         const detail = live ? row.work : row.reason;
         if (detail) lines.push(`    ${truncate(detail, width - 8)}`);
         const result = outcomes.get(row.key);
@@ -400,9 +429,10 @@ export async function runGlobalDashboard(
         const height = Math.max(8, terminal.rows());
         const rows = visible();
         const active = activeCount(observation);
+        const initializing = rows.filter((row) => row.status === 'initializing').length;
         const lines: string[] = [];
         const awake = rows.filter((row) => row.status === 'live' && row.keepAwake).length;
-        const known = `${style.bold(String(rows.length))} known project${rows.length === 1 ? '' : 's'} · ${style.bold(String(active))} active engine${active === 1 ? '' : 's'}${awake ? ` · ${style.bold(String(awake))} keep${awake === 1 ? 's' : ''} this computer awake` : ''}`;
+        const known = `${style.bold(String(rows.length))} known project${rows.length === 1 ? '' : 's'} · ${style.bold(String(active))} active ${initializing ? 'agenda ' : ''}engine${active === 1 ? '' : 's'}${initializing ? ` · ${initializing} initializing` : ''}${awake ? ` · ${style.bold(String(awake))} keep${awake === 1 ? 's' : ''} this computer awake` : ''}`;
         lines.push(
             ...renderPanel({
                 title: `${marks.bullet} Promptbook ${marks.dot} ptbk ${marks.dot} all projects on this computer`,
@@ -419,7 +449,7 @@ export async function runGlobalDashboard(
         let anchor = 0;
         if (!observed) table.push(style.muted('Looking for projects…'));
         else if (!rows.length) table.push(style.muted(`No known projects yet.${options.create ? ' N creates a new project.' : ''} Still watching — a project initialized or started later (ptbk init, ptbk start) appears here.`));
-        else if (!active) table.push(style.muted('No active engines. Stopped projects stay listed; S starts the selected one.'));
+        else if (!active && !initializing) table.push(style.muted('No active engines. Stopped projects stay listed; S starts the selected one.'));
         for (const row of rows) {
             if (row.key === selected) anchor = table.length;
             table.push(...rowLines(row, width));
@@ -437,7 +467,7 @@ export async function runGlobalDashboard(
             table.length = 0;
             table.push(...window);
         }
-        lines.push(...renderPanel({ title: 'Projects', titleRight: 'Enter opens a running project', lines: table, width, unicode: terminal.unicode, style }));
+        lines.push(...renderPanel({ title: 'Projects', titleRight: 'Enter opens a project or resumes setup', lines: table, width, unicode: terminal.unicode, style }));
         const legend =
             modal?.kind === 'bulk'
                 ? style.accent(fitLegend(['All projects:', 'S start stopped', 'Shift+S start stopped paused', 'X stop', 'F force stop', 'P pause', 'R resume', 'D remove stopped', 'Esc cancel'], width, '  '))
@@ -470,7 +500,7 @@ export async function runGlobalDashboard(
                 return result;
             });
             // A removed selected project hands the selection to its neighbour (no other row is ever picked silently).
-            const removed = new Set(results.filter((result) => result.action === 'remove' && result.status === 'completed').map((result) => result.projectRoot));
+            const removed = new Set(ready.filter((_, index) => results[index]?.action === 'remove' && results[index]?.status === 'completed').map((row) => row.key));
             if (selected && removed.has(selected)) {
                 const rows = visible();
                 const index = rows.findIndex((row) => row.key === selected);
@@ -545,6 +575,8 @@ export async function runGlobalDashboard(
             draw();
             return;
         }
+        const onboarding = options.onboarding;
+        if (row.status === 'initializing' && onboarding) return await create(() => onboarding(row.key));
         if (row.status !== 'live') {
             // Inspecting or selecting a stopped project never starts it.
             feedback = row.status === 'stopped' ? `${row.projectName} is stopped; S starts it explicitly (Shift+S starts it paused).` : `${row.projectName} cannot be opened: ${row.reason ?? row.status}.`;
@@ -687,6 +719,8 @@ export async function runGlobalDashboard(
                 observation = await observeHost(env);
                 observed = true;
                 const keys = new Set(observation.rows.map((row) => row.key));
+                // New-project workflows return a canonical path; a paired project keeps its original engine ID as key.
+                if (selected && !keys.has(selected)) selected = observation.rows.find((row) => row.projectRoot === selected)?.key ?? selected;
                 // The selected project stays selected through exits and starts; a forgotten one is never replaced silently.
                 if (selected && !keys.has(selected)) {
                     selected = undefined;

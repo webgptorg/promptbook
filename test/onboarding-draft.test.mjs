@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, readdir, rename, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadEngineIdentity } from '../dist/app/identity.js';
-import { createOnboarding, onboardingAt, onboardingRoot, onboardingTarget, onboardingTargetExists, readOnboarding, saveOnboarding, validOnboardingFolder } from '../dist/onboarding/draft.js';
+import { storeRegistration } from '../dist/app/registration.js';
+import { createOnboarding, ONBOARDING_RECEIPT, onboardingAt, onboardingRoot, onboardingTarget, onboardingTargetExists, readOnboarding, saveOnboarding, validOnboardingFolder } from '../dist/onboarding/draft.js';
 import { OnboardingSession } from '../dist/onboarding/session.js';
 import { OnboardingUploads } from '../dist/onboarding/uploads.js';
+import { forgetKnownProject, readKnownProjects, registerKnownProject } from '../dist/service/known-projects.js';
+import { actionApplies, observeHost, plainHostDifference } from '../dist/ui/global-dashboard.js';
 import { temporaryDirectory } from './helpers.mjs';
 
 /**
@@ -53,6 +56,80 @@ test('paired retries keep one identity and accepted draft, while distinct links 
     assert.equal(await readFile(join(target.root, 'keep.txt'), 'utf8'), 'User project, preserve verbatim.');
     assert.deepEqual(await readOnboarding(onboardingAt(other.engineId, env)), other);
     assert.equal(target.root.startsWith(home), true);
+});
+
+test('the console follows one identity from the installer reservation through publication and explicit removal', { skip: process.getuid?.() === 0 }, async (t) => {
+    const home = await sandbox(t);
+    const env = { ...process.env, PTBK_HOME: join(home, 'registry') };
+    const link = 'https://app.example.test/link#' + 'a'.repeat(26);
+    const draft = await createOnboarding(env, link);
+    const staging = onboardingAt(draft.engineId, env);
+    const before = await observeHost(env);
+    assert.equal(before.rows.length, 1, 'visible before any worker, pairing, passkey or folder');
+    const [row] = before.rows;
+    assert.equal(row.status, 'initializing');
+    assert.equal(row.key, draft.engineId);
+    assert.equal(row.engine, undefined);
+    assert.equal(row.appUrl, undefined, 'reserving an ID is not App registration');
+    assert.deepEqual((await readKnownProjects(env)).entries, [], 'inspection never registers the staging folder');
+    for (const action of ['start', 'start-paused', 'stop', 'force-stop', 'pause', 'resume', 'remove']) {
+        assert.equal(actionApplies(action, row), false, action);
+    }
+    assert.ok(plainHostDifference(undefined, before).some(line => line.includes('ptbk onboarding --id ' + draft.engineId)));
+    assert.equal((await createOnboarding(env, link)).engineId, row.key);
+    const saved = { ...draft, step: 'review', title: 'Editorial', folder: 'editorial', intent: 'Private brief.' };
+    await saveOnboarding(staging, saved);
+    const review = await observeHost(env);
+    assert.equal(review.rows.length, 1);
+    assert.match(plainHostDifference(before, review).join('\n'), /~ Editorial \[initializing\].*review/);
+    assert.doesNotMatch(JSON.stringify(review), /Private brief|linkDigest|promptId/);
+
+    const engineDomain = 'engines.example.test';
+    const hostname = `${draft.engineId}.${engineDomain}`;
+    const appUrl = `https://${hostname}/`;
+    await storeRegistration(staging.runtime.app, {
+        v: 1,
+        engineId: draft.engineId,
+        engineDomain,
+        hostname,
+        dashboardUrl: new URL(link).origin,
+        relays: ['relay.example.test'],
+        memberKey: null,
+        registeredAt: new Date().toISOString(),
+    });
+    const paired = await observeHost(env);
+    assert.equal(paired.rows[0].appUrl, appUrl);
+    assert.deepEqual(plainHostDifference(review, paired), [`~ Editorial [initializing] · review · ptbk onboarding --id ${draft.engineId} · App: ${appUrl}`]);
+
+    // A folder name can collide. Only its actual publication receipt joins the two registries.
+    const target = onboardingTarget(staging, saved.folder);
+    await mkdir(target.runtime.root, { recursive: true });
+    await registerKnownProject(target, {}, env);
+    assert.equal((await observeHost(env)).rows.length, 2);
+    await rename(staging.runtime.app, target.runtime.app);
+    await writeFile(join(target.runtime.root, ONBOARDING_RECEIPT), draft.engineId);
+    await saveOnboarding(staging, { ...saved, step: 'published' });
+    const published = await observeHost(env);
+    assert.deepEqual(published.rows.map(item => [item.key, item.status, item.projectRoot]), [[row.key, 'stopped', target.root]]);
+    assert.equal(published.rows[0].appUrl, appUrl);
+    assert.deepEqual(plainHostDifference(paired, published).map(line => line[0]), ['~']);
+    await saveOnboarding(staging, { ...saved, step: 'done' });
+    assert.equal((await observeHost(env)).rows[0].key, row.key);
+    await forgetKnownProject(target.root, env);
+    assert.deepEqual((await observeHost(env)).rows, [], 'the completed installer receipt never resurrects a forgotten project');
+});
+
+test('one unreadable setup leaves other initializing projects visible and installer retries strict', { skip: process.getuid?.() === 0 }, async (t) => {
+    const home = await sandbox(t);
+    const env = { ...process.env, PTBK_HOME: join(home, 'registry') };
+    const good = await createOnboarding(env);
+    const bad = await createOnboarding(env);
+    await writeFile(join(onboardingAt(bad.engineId, env).root, 'onboarding.json'), 'private damaged data');
+    const host = await observeHost(env);
+    assert.deepEqual(host.rows.map(row => row.key), [good.engineId]);
+    assert.match(host.problem, /initializations could not be read/);
+    assert.doesNotMatch(host.problem, /private damaged data/);
+    await assert.rejects(createOnboarding(env, 'https://app.example.test/link#' + 'a'.repeat(26)));
 });
 
 test('folder answers refuse occupied files and symlinks, unsafe names and inaccessible homes without changing data', { skip: process.getuid?.() === 0 || process.platform === 'win32' }, async (t) => {
