@@ -140,10 +140,10 @@ function passkeyFlow(webauthn, { base, optionsBody, ready, problem, ask, verify 
         }
         options = result.body.options;
         if (start === 'ready') show(ready);
-        else await confirm(start === 'automatic');
+        else await confirm(true);
     }
 
-    async function confirm(automatic = false) {
+    async function confirm(afterFetchingOptions = false) {
         if (options === null) return;
         if (!supportsPasskeys(webauthn)) {
             show('unsupported');
@@ -161,8 +161,8 @@ function passkeyFlow(webauthn, { base, optionsBody, ready, problem, ask, verify 
             if (pendingPrompt !== optionsJSON) return;
             pendingPrompt = null;
             const state = ceremonyState(error);
-            // A popup opened by the project can need a first click in its own window.
-            if (automatic && state === 'cancelled') await prepare();
+            // Some browsers require a fresh click after fetching options.
+            if (afterFetchingOptions && state === 'cancelled') await prepare();
             else show(state);
             return;
         }

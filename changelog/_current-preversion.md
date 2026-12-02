@@ -2,6 +2,7 @@
 
 # Unreleased
 
+- Give the paired App editor the current engine's Book keywords and MODEL vocabulary, without loading the CLI package in the browser.
 - The global console lists a project as `initializing` as soon as the App's install command starts engine setup. Enter resumes the saved setup, and the same row follows the project into its final folder.
 
 - Repair AI tool sign-in from the paired app after initialization. Owners can verify and replace project credentials without SSH; sign-ins belong to their gateway session, keep the previous credentials until verified, and resume chat replies once authentication works again.

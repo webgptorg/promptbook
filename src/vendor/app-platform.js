@@ -1,6 +1,6 @@
 // @ts-nocheck
 /* eslint-disable */
-// Vendored by scripts/vendor-app-platform.mjs from webgptorg/app 37f38f6cfb0d8a5fcfe3e1ea6eaf65e290b88afd. Do not edit; regenerate.
+// Vendored by scripts/vendor-app-platform.mjs from webgptorg/app 92d334b1eb75ab65fa9c5ee68a2633787ddd256c. Do not edit; regenerate.
 // Licenses: see THIRD_PARTY_LICENSES.md next to this file.
 import { createRequire } from "node:module";
 var __create = Object.create;
@@ -21012,6 +21012,7 @@ __export(exports_src, {
   Cursor: () => Cursor,
   DEFAULT_PAGE_LIMIT: () => DEFAULT_PAGE_LIMIT,
   DIAGNOSTIC_SEVERITIES: () => DIAGNOSTIC_SEVERITIES,
+  DashboardAttention: () => DashboardAttention,
   DashboardRemovals: () => DashboardRemovals,
   DashboardUserId: () => DashboardUserId,
   Diagnostic: () => Diagnostic,
@@ -21140,6 +21141,9 @@ __export(exports_src, {
   MAX_MESSAGE_CHOICES: () => MAX_MESSAGE_CHOICES,
   MAX_MESSAGE_CHOICE_LENGTH: () => MAX_MESSAGE_CHOICE_LENGTH,
   MAX_MESSAGE_LENGTH: () => MAX_MESSAGE_LENGTH,
+  MAX_NOTIFICATIONS_PER_SEEN: () => MAX_NOTIFICATIONS_PER_SEEN,
+  MAX_NOTIFICATION_DETAIL_LENGTH: () => MAX_NOTIFICATION_DETAIL_LENGTH,
+  MAX_NOTIFICATION_TITLE_LENGTH: () => MAX_NOTIFICATION_TITLE_LENGTH,
   MAX_ONBOARDING_ACTIVITY: () => MAX_ONBOARDING_ACTIVITY,
   MAX_ONBOARDING_ALTERNATIVES: () => MAX_ONBOARDING_ALTERNATIVES,
   MAX_ONBOARDING_CHOICES: () => MAX_ONBOARDING_CHOICES,
@@ -21181,6 +21185,7 @@ __export(exports_src, {
   MESSAGE_STATUSES: () => MESSAGE_STATUSES,
   ME_ROUTES: () => ME_ROUTES,
   MIN_INTERVAL_SECONDS: () => MIN_INTERVAL_SECONDS,
+  MarkNotificationsSeenBody: () => MarkNotificationsSeenBody,
   MarkSeenBody: () => MarkSeenBody,
   McpServerUrl: () => McpServerUrl,
   Me: () => Me,
@@ -21191,6 +21196,17 @@ __export(exports_src, {
   Message: () => Message,
   MessageId: () => MessageId,
   Money: () => Money,
+  NOTIFICATION_AUDIENCES: () => NOTIFICATION_AUDIENCES,
+  NOTIFICATION_KINDS: () => NOTIFICATION_KINDS,
+  NOTIFICATION_ROUTES: () => NOTIFICATION_ROUTES,
+  Notification: () => Notification,
+  NotificationCounts: () => NotificationCounts,
+  NotificationId: () => NotificationId,
+  NotificationKind: () => NotificationKind,
+  NotificationPage: () => NotificationPage,
+  NotificationPageReader: () => NotificationPageReader,
+  NotificationReader: () => NotificationReader,
+  NotificationTarget: () => NotificationTarget,
   OCCURRENCE_REASONS: () => OCCURRENCE_REASONS,
   OCCURRENCE_STATES: () => OCCURRENCE_STATES,
   ONBOARDING_ACTIVITY_STATUSES: () => ONBOARDING_ACTIVITY_STATUSES,
@@ -21503,11 +21519,13 @@ var exports_src2 = {};
 __export(exports_src2, {
   ACCESS_TICKET_MAX_LIFETIME_MS: () => ACCESS_TICKET_MAX_LIFETIME_MS,
   ACCESS_TICKET_MAX_SKEW_MS: () => ACCESS_TICKET_MAX_SKEW_MS,
+  ATTENTION_KINDS: () => ATTENTION_KINDS,
   AUTH_TIMEOUT_MS: () => AUTH_TIMEOUT_MS,
   AccessTicket: () => AccessTicket,
   AnyHeartbeat: () => AnyHeartbeat,
   Artifact: () => Artifact,
   ArtifactName: () => ArtifactName,
+  AttentionKind: () => AttentionKind,
   BundlePath: () => BundlePath,
   CLOSE_CODE: () => CLOSE_CODE,
   CONFORMANCE_TRUST_FILE_ENV: () => CONFORMANCE_TRUST_FILE_ENV,
@@ -21545,6 +21563,7 @@ __export(exports_src2, {
   HEARTBEAT_SIGNATURE_HEADER: () => HEARTBEAT_SIGNATURE_HEADER,
   Heartbeat: () => Heartbeat,
   HeartbeatAck: () => HeartbeatAck,
+  HeartbeatAttention: () => HeartbeatAttention,
   HeartbeatReply: () => HeartbeatReply,
   HeartbeatV2: () => HeartbeatV2,
   Hostname: () => Hostname2,
@@ -21558,6 +21577,7 @@ __export(exports_src2, {
   MAX_FRAME_PAYLOAD_BYTES: () => MAX_FRAME_PAYLOAD_BYTES,
   MAX_HANDSHAKE_MESSAGE_BYTES: () => MAX_HANDSHAKE_MESSAGE_BYTES,
   MAX_HEARTBEAT_ACKS: () => MAX_HEARTBEAT_ACKS,
+  MAX_HEARTBEAT_ATTENTION: () => MAX_HEARTBEAT_ATTENTION,
   MAX_HEARTBEAT_COUNT: () => MAX_HEARTBEAT_COUNT,
   MAX_HEARTBEAT_REVOCATIONS: () => MAX_HEARTBEAT_REVOCATIONS,
   MAX_PROTOCOL_VERSION: () => MAX_PROTOCOL_VERSION,
@@ -21617,6 +21637,7 @@ __export(exports_src2, {
   SignedRelease: () => SignedRelease,
   StagingTrustPolicy: () => StagingTrustPolicy,
   StreamId: () => StreamId,
+  SuspensionReason: () => SuspensionReason,
   TUNNEL_CLOSE_CODE: () => TUNNEL_CLOSE_CODE,
   TUNNEL_FEATURES: () => TUNNEL_FEATURES,
   TUNNEL_PATH: () => TUNNEL_PATH,
@@ -21627,6 +21648,7 @@ __export(exports_src2, {
   TolerantProblemDetails: () => TolerantProblemDetails,
   TolerantRegisterEngineResponse: () => TolerantRegisterEngineResponse,
   TolerantRegistryEntry: () => TolerantRegistryEntry,
+  TolerantUnlinkResponse: () => TolerantUnlinkResponse,
   TrustPolicy: () => TrustPolicy,
   TunnelAuth: () => TunnelAuth,
   TunnelChallenge: () => TunnelChallenge,
@@ -21636,12 +21658,23 @@ __export(exports_src2, {
   TunnelReject: () => TunnelReject,
   TunnelRejectReason: () => TunnelRejectReason,
   UI_BUNDLE_ENTRY: () => UI_BUNDLE_ENTRY,
+  UNLINK_ERROR_CODE: () => UNLINK_ERROR_CODE,
+  UNLINK_MAX_SKEW_MS: () => UNLINK_MAX_SKEW_MS,
+  UNLINK_NONCE_BYTES: () => UNLINK_NONCE_BYTES,
+  UNLINK_NONCE_LIFETIME_MS: () => UNLINK_NONCE_LIFETIME_MS,
+  UNLINK_REQUEST_MAX_BYTES: () => UNLINK_REQUEST_MAX_BYTES,
+  UNLINK_RESPONSE_MAX_BYTES: () => UNLINK_RESPONSE_MAX_BYTES,
+  UNLINK_SIGNATURE_HEADER: () => UNLINK_SIGNATURE_HEADER,
   UiBundleFile: () => UiBundleFile,
   UiBundleManifest: () => UiBundleManifest,
+  UnlinkNonce: () => UnlinkNonce,
+  UnlinkRequest: () => UnlinkRequest,
+  UnlinkResponse: () => UnlinkResponse,
   UpdateState: () => UpdateState,
   WorkflowIdentity: () => WorkflowIdentity,
   buildHeartbeat: () => buildHeartbeat,
   buildHeartbeatV2: () => buildHeartbeatV2,
+  buildUnlinkRequest: () => buildUnlinkRequest,
   bytesEqual: () => bytesEqual,
   checkCertificateClaims: () => checkCertificateClaims,
   checkRegistrationResponse: () => checkRegistrationResponse,
@@ -21683,6 +21716,7 @@ __export(exports_src2, {
   isStagingPolicy: () => isStagingPolicy,
   negotiateTunnel: () => negotiateTunnel,
   newOwnerSetupSecret: () => newOwnerSetupSecret,
+  newUnlinkNonce: () => newUnlinkNonce,
   ownerSetupCommitment: () => ownerSetupCommitment,
   ownerSetupCommitmentDigest: () => ownerSetupCommitmentDigest,
   pae: () => pae,
@@ -21706,8 +21740,10 @@ __export(exports_src2, {
   signMemberRevocation: () => signMemberRevocation,
   signRegistration: () => signRegistration,
   signTunnelAuth: () => signTunnelAuth,
+  signUnlink: () => signUnlink,
   signingInput: () => signingInput,
   tunnelAuthInput: () => tunnelAuthInput,
+  unlinkPath: () => unlinkPath,
   utf8Encode: () => utf8Encode,
   verifyAccessTicket: () => verifyAccessTicket,
   verifyArtifact: () => verifyArtifact,
@@ -21719,7 +21755,8 @@ __export(exports_src2, {
   verifyMemberRevocation: () => verifyMemberRevocation,
   verifyRegistration: () => verifyRegistration,
   verifyRelease: () => verifyRelease,
-  verifyTunnelAuth: () => verifyTunnelAuth
+  verifyTunnelAuth: () => verifyTunnelAuth,
+  verifyUnlink: () => verifyUnlink
 });
 
 // ../../../packages/release-tools/src/index.ts
@@ -28643,7 +28680,8 @@ var KNOWN_CAPABILITIES = {
   voiceInput: { id: "voice-input", version: 1 },
   voiceOutput: { id: "voice-output", version: 1 },
   aiTools: { id: "ai-tools", version: 1 },
-  updates: { id: "updates", version: 1 }
+  updates: { id: "updates", version: 1 },
+  notifications: { id: "notifications", version: 1 }
 };
 var RESERVED_CAPABILITIES = {
   liveAudio: { id: "live-audio", version: 1 },
@@ -29036,6 +29074,7 @@ var AUDIT_ACTIONS = [
   "settings.update",
   "settings.update-policy",
   "settings.dashboard-removals",
+  "settings.dashboard-attention",
   "updates.ui-check",
   "wallet.record.save",
   "wallet.record.update",
@@ -29126,7 +29165,7 @@ function withinAuditDetailsLimits(value) {
 }
 var AuditDetailsValue = json();
 var AuditDetails = unknown().refine(withinAuditDetailsLimits, {
-  message: `at most ${String(MAX_AUDIT_DETAILS_BYTES)} bytes as JSON and ${String(MAX_AUDIT_DETAILS_DEPTH)} levels deep`
+  error: `at most ${String(MAX_AUDIT_DETAILS_BYTES)} bytes as JSON and ${String(MAX_AUDIT_DETAILS_DEPTH)} levels deep`
 }).pipe(record(string2(), AuditDetailsValue));
 var AuditTarget = strictObject({
   kind: AuditTargetKind,
@@ -29425,7 +29464,7 @@ var Run = strictObject({
 });
 var RunPage = pageOf(Run);
 var RunText = string2().max(MAX_RUN_TEXT_BYTES).refine((text) => new TextEncoder().encode(text).byteLength <= MAX_RUN_TEXT_BYTES, {
-  message: `At most ${String(MAX_RUN_TEXT_BYTES)} bytes of UTF-8.`
+  error: `At most ${String(MAX_RUN_TEXT_BYTES)} bytes of UTF-8.`
 });
 var TOOL_CALL_STATES = ["pending", "partial", "complete", "error"];
 var ToolCall = strictObject({
@@ -29454,7 +29493,7 @@ var RunOutputs = strictObject({
   fileNames: array(FileName).max(1000),
   projectChanges: array(ProjectChange).max(1000)
 }).refine((outputs) => outputs.fileNames.length === outputs.files.length, {
-  message: "fileNames must name each entry of files, in the same order.",
+  error: "fileNames must name each entry of files, in the same order.",
   path: ["fileNames"]
 });
 var RunDetail = Run.extend({
@@ -29916,12 +29955,12 @@ var toolFields = {
   name: ShortText2,
   version: string2().min(1).max(64).nullable(),
   auth: AiToolAuth.nullable(),
-  signInMethods: array(AiToolAuthMethod).max(AI_TOOL_AUTH_METHODS.length).refine((methods) => new Set(methods).size === methods.length, { message: "Each method may appear once" }),
+  signInMethods: array(AiToolAuthMethod).max(AI_TOOL_AUTH_METHODS.length).refine((methods) => new Set(methods).size === methods.length, { error: "Each method may appear once" }),
   checkedAt: Timestamp.nullable(),
   checking: boolean2()
 };
 var AiTool = strictObject({ ...toolFields, status: _enum(AI_TOOL_STATUSES), problem: AiToolProblem.nullable() }).refine((tool) => tool.problem === null === (tool.status === "signed-in"), {
-  message: "A tool has a problem exactly when it is not signed in",
+  error: "A tool has a problem exactly when it is not signed in",
   path: ["problem"]
 });
 var AiToolReader = toTolerant(object({
@@ -30718,7 +30757,7 @@ function isCanonicalWebOrigin(value) {
   return (url.protocol === "https:" || url.protocol === "http:") && url.origin === value;
 }
 var TabOrigin = string2().max(300).refine(isCanonicalWebOrigin, {
-  message: "Expected a canonical web origin: scheme and host, no path"
+  error: "Expected a canonical web origin: scheme and host, no path"
 });
 var LIVE_NAMED_KEYS = [
   "Enter",
@@ -30738,7 +30777,7 @@ var LIVE_NAMED_KEYS = [
 var NAMED_KEYS = new Set(LIVE_NAMED_KEYS);
 var PRINTABLE_CHARACTER = /^[^\p{C}]$/u;
 var LiveKey = string2().max(16).refine((key) => NAMED_KEYS.has(key) || PRINTABLE_CHARACTER.test(key), {
-  message: "Expected a named key or one printable character"
+  error: "Expected a named key or one printable character"
 });
 var POINTER_ACTIONS = ["move", "down", "up"];
 var POINTER_BUTTONS = ["none", "left", "middle", "right"];
@@ -30772,7 +30811,7 @@ var Viewport = strictObject({
 var LiveClientMessage = discriminatedUnion("type", [
   strictObject({
     type: literal("hello"),
-    versions: array(int().min(1).max(255)).min(1).max(8).refine((versions) => new Set(versions).size === versions.length, { message: "Each version once" })
+    versions: array(int().min(1).max(255)).min(1).max(8).refine((versions) => new Set(versions).size === versions.length, { error: "Each version once" })
   }),
   strictObject({
     type: literal("view"),
@@ -30900,7 +30939,7 @@ var LIVE_AUDIO_FORMATS = ["opus-48k-mono", "pcm16-24k-mono"];
 var LiveAudioFormat = _enum(LIVE_AUDIO_FORMATS);
 var LiveAudioParams = strictObject({ chatId: ChatId });
 var OpenLiveAudioBody = strictObject({
-  formats: array(LiveAudioFormat).min(1).max(LIVE_AUDIO_FORMATS.length).refine((formats) => new Set(formats).size === formats.length, { message: "Each format may appear once" })
+  formats: array(LiveAudioFormat).min(1).max(LIVE_AUDIO_FORMATS.length).refine((formats) => new Set(formats).size === formats.length, { error: "Each format may appear once" })
 });
 var LiveAudioSession = strictObject({
   id: LiveSessionId,
@@ -30919,7 +30958,7 @@ function isCanonicalHttpsOrigin(value) {
   return url.protocol === "https:" && url.origin === value && !url.hostname.endsWith(".");
 }
 var BrowserOrigin = string2().max(300).refine(isCanonicalHttpsOrigin, {
-  message: "Expected a canonical https origin: scheme and host, no path"
+  error: "Expected a canonical https origin: scheme and host, no path"
 });
 var OpenBrowserSignInBody = strictObject({
   browser: BrowserToolName.nullable(),
@@ -30994,7 +31033,7 @@ var BrowserHelpRequest = strictObject({
   reason: BrowserHelpReason,
   origin: TabOrigin.nullable(),
   message: string2().max(MAX_BROWSER_HELP_MESSAGE_LENGTH).refine((text) => !HELP_MESSAGE_REFUSED.test(text), {
-    message: "No control characters, line breaks or bidi controls"
+    error: "No control characters, line breaks or bidi controls"
   }),
   status: BrowserHelpStatus,
   resolution: BrowserHelpResolution.nullable(),
@@ -31199,8 +31238,8 @@ function transcriptLength(turns) {
 }
 var TestChatBody = strictObject({
   book: BookSource,
-  messages: array(TestChatTurn).min(1).max(MAX_TEST_CHAT_MESSAGES).refine((turns) => turns.at(-1)?.role === "user", { message: "The last message must be the member’s" }).refine((turns) => transcriptLength(turns) <= MAX_TEST_CHAT_TRANSCRIPT_LENGTH, {
-    message: `The messages may hold at most ${String(MAX_TEST_CHAT_TRANSCRIPT_LENGTH)} characters together`
+  messages: array(TestChatTurn).min(1).max(MAX_TEST_CHAT_MESSAGES).refine((turns) => turns.at(-1)?.role === "user", { error: "The last message must be the member’s" }).refine((turns) => transcriptLength(turns) <= MAX_TEST_CHAT_TRANSCRIPT_LENGTH, {
+    error: `The messages may hold at most ${String(MAX_TEST_CHAT_TRANSCRIPT_LENGTH)} characters together`
   })
 });
 var TestChatEvent = discriminatedUnion("type", [
@@ -31498,7 +31537,8 @@ var Settings = strictObject({
   name: string2().trim().min(1).max(128),
   defaultAgentVisibility: AgentVisibility,
   updatePolicy: UpdatePolicy,
-  dashboardRemovals: boolean2().nullable().default(null)
+  dashboardRemovals: boolean2().nullable().default(null),
+  dashboardAttention: boolean2().nullable().default(null)
 });
 var UpdateSettingsBody = strictObject({
   name: string2().trim().min(1).max(128).optional(),
@@ -31675,6 +31715,101 @@ var UPDATES_ROUTES = {
   })
 };
 
+// ../../../packages/engine-api/src/capabilities/notifications.ts
+var NOTIFICATION_KINDS = ["agent-waiting", "task-failed", "tool-sign-in"];
+var NotificationKind = _enum(NOTIFICATION_KINDS);
+var NOTIFICATION_AUDIENCES = ["personal", "project"];
+var MAX_NOTIFICATION_TITLE_LENGTH = 200;
+var MAX_NOTIFICATION_DETAIL_LENGTH = 2000;
+var MAX_NOTIFICATIONS_PER_SEEN = 100;
+var NotificationId = string2().regex(/^[A-Za-z0-9_-]{1,64}$/).brand();
+var NotificationTarget = discriminatedUnion("kind", [
+  strictObject({ kind: literal("chat"), agentId: AgentId, chatId: ChatId }),
+  strictObject({ kind: literal("run"), runId: RunId }),
+  strictObject({ kind: literal("task"), taskId: TaskId }),
+  strictObject({ kind: literal("ai-tool"), aiToolId: AiToolId })
+]);
+var notificationShape = {
+  id: NotificationId,
+  kind: NotificationKind,
+  audience: _enum(NOTIFICATION_AUDIENCES),
+  title: string2().trim().min(1).max(MAX_NOTIFICATION_TITLE_LENGTH),
+  detail: string2().trim().min(1).max(MAX_NOTIFICATION_DETAIL_LENGTH).nullable(),
+  target: NotificationTarget.nullable(),
+  createdAt: Timestamp,
+  seenAt: Timestamp.nullable()
+};
+var Notification = strictObject(notificationShape);
+var NotificationPage = pageOf(Notification);
+var tolerantTarget = toTolerant(NotificationTarget);
+var NotificationReader = object({
+  ...notificationShape,
+  kind: openEnum(NOTIFICATION_KINDS),
+  audience: openEnum(NOTIFICATION_AUDIENCES),
+  target: unknown().transform((raw) => {
+    const parsed = tolerantTarget.safeParse(raw);
+    return parsed.success ? parsed.data : null;
+  })
+});
+var NotificationPageReader = object({ items: array(NotificationReader), nextCursor: Cursor.nullable() });
+var Count = int().min(0).max(1e6);
+var NotificationCounts = strictObject({
+  total: Count,
+  byKind: strictObject({ "agent-waiting": Count, "task-failed": Count, "tool-sign-in": Count })
+});
+var MarkNotificationsSeenBody = strictObject({
+  ids: array(NotificationId).min(1).max(MAX_NOTIFICATIONS_PER_SEEN)
+});
+var DashboardAttention = strictObject({ enabled: boolean2() });
+var capability10 = KNOWN_CAPABILITIES.notifications;
+var OWN_ITEMS = "Only the caller’s own items and, for members holding `settings.manage`, the project-wide ones; nobody sees " + "anyone else’s.";
+var NOTIFICATION_ROUTES = {
+  listMyNotifications: defineRoute({
+    id: "listMyNotifications",
+    method: "GET",
+    path: "/me/notifications",
+    summary: "List the caller’s open notifications with their content, newest first",
+    description: OWN_ITEMS,
+    permission: null,
+    capability: capability10,
+    query: PageQuery,
+    responses: { 200: { kind: "json", schema: NotificationPage, read: NotificationPageReader } }
+  }),
+  getMyNotificationCounts: defineRoute({
+    id: "getMyNotificationCounts",
+    method: "GET",
+    path: "/me/notifications/unseen",
+    summary: "Count the caller’s unseen open notifications, per kind",
+    description: `${OWN_ITEMS} These are the numbers the heartbeat’s \`attention\` carries for the caller, while the owner ` + "shares them and the caller joined with a dashboard ticket.",
+    permission: null,
+    capability: capability10,
+    responses: { 200: { kind: "json", schema: NotificationCounts } }
+  }),
+  markMyNotificationsSeen: defineRoute({
+    id: "markMyNotificationsSeen",
+    method: "POST",
+    path: "/me/notifications/seen",
+    summary: "Mark notifications seen; answers the caller’s unseen counts afterwards",
+    description: "All or nothing: an ID that is unknown, closed or not the caller’s to see is 404 `not-found` and marks " + "none, never 403, so IDs cannot be probed. Marking a seen item again keeps its first `seenAt`.",
+    permission: null,
+    capability: capability10,
+    body: { kind: "json", schema: MarkNotificationsSeenBody },
+    responses: { 200: { kind: "json", schema: NotificationCounts } }
+  }),
+  setDashboardAttention: defineRoute({
+    id: "setDashboardAttention",
+    method: "PUT",
+    path: "/settings/dashboard-attention",
+    summary: "Let the heartbeat carry unseen notification counts per person, or stop it",
+    description: "On, every heartbeat carries `attention` (an empty list when nothing waits); off, the field is left out " + "from the next heartbeat on, and notifications stay inside the engine. On by default, off by default in " + "strict mode. Audited as `settings.dashboard-attention`.",
+    permission: "settings.manage",
+    capability: capability10,
+    body: { kind: "json", schema: DashboardAttention },
+    responses: { 200: { kind: "json", schema: DashboardAttention } },
+    stepUp: true
+  })
+};
+
 // ../../../packages/engine-api/src/chats.ts
 var MAX_PARTICIPANT_NAME_LENGTH = 256;
 var MAX_MESSAGE_CHOICES = 50;
@@ -31689,7 +31824,7 @@ var participantFields = {
 function keyFitsKind(participant) {
   return participant.kind === "user" ? participant.key === USER_PARTICIPANT_KEY : AgentId.safeParse(participant.key).success;
 }
-var KEY_MISMATCH = { message: "an agent's key is its AgentId and the User's is `user`", path: ["key"] };
+var KEY_MISMATCH = { error: "an agent's key is its AgentId and the User's is `user`", path: ["key"] };
 var ParticipantRef = strictObject(participantFields).refine(keyFitsKind, KEY_MISMATCH);
 var Participant = strictObject({ ...participantFields, name: string2().min(1).max(MAX_PARTICIPANT_NAME_LENGTH) }).refine(keyFitsKind, KEY_MISMATCH);
 var ParticipantRefReader = object({ kind: openEnum(PARTICIPANT_KINDS), key: participantFields.key });
@@ -31712,7 +31847,7 @@ var replyStepFields = {
   text: string2().max(MAX_REPLY_STEP_TEXT_LENGTH)
 };
 var ReplyStep = strictObject({ kind: _enum(REPLY_STEP_KINDS), ...replyStepFields, level: _enum(REPLY_STEP_LEVELS) }).refine((step) => step.kind === "tool" === (step.tool !== null), {
-  message: "a tool step names its tool and no other step does",
+  error: "a tool step names its tool and no other step does",
   path: ["tool"]
 });
 var ReplyStepReader = object({
@@ -32022,7 +32157,7 @@ var SPEECH_FORMATS = ["audio/mpeg", "audio/ogg;codecs=opus", "audio/wav"];
 var SpeechFormat = _enum(SPEECH_FORMATS);
 var MAX_SPEECH_TEXT_LENGTH = 4000;
 var SpeakMessageBody = strictObject({
-  formats: array(SpeechFormat).min(1).max(SPEECH_FORMATS.length).refine((formats) => new Set(formats).size === formats.length, { message: "Each format may appear once" })
+  formats: array(SpeechFormat).min(1).max(SPEECH_FORMATS.length).refine((formats) => new Set(formats).size === formats.length, { error: "Each format may appear once" })
 });
 var VOICE_ROUTES = {
   transcribeVoiceClip: defineRoute({
@@ -32160,7 +32295,7 @@ var ReadWalletSaved = toTolerant(WalletSaved.extend({ record: ReadWalletRecord }
 var WalletRecordParams = strictObject({ recordId: WalletRecordId });
 var WalletRequestParams = strictObject({ requestId: WalletRequestId });
 var WalletRequestStepBody = strictObject({ step: int().min(0) });
-var capability10 = KNOWN_CAPABILITIES.wallet;
+var capability11 = KNOWN_CAPABILITIES.wallet;
 var WALLET_ROUTES = {
   getWallet: defineRoute({
     id: "getWallet",
@@ -32168,7 +32303,7 @@ var WALLET_ROUTES = {
     path: "/wallet",
     summary: "The Wallet's state, saved logins without secrets and pending agent requests",
     permission: "wallet.read",
-    capability: capability10,
+    capability: capability11,
     responses: { 200: { kind: "json", schema: WalletOverview, read: ReadWalletOverview } }
   }),
   addWalletRecord: defineRoute({
@@ -32178,7 +32313,7 @@ var WALLET_ROUTES = {
     summary: "Save a login; its password and field values can never be read back",
     description: "A login for the same origin and username is updated rather than duplicated. The save resolves the " + "pending requests for that origin (and `requestId`), except one-time code requests. A new or changed " + "login stays unverified until the engine tests it. 409 `wallet-not-ready` unless the Wallet is `ready`.",
     permission: "wallet.manage",
-    capability: capability10,
+    capability: capability11,
     body: { kind: "json", schema: AddWalletRecordBody },
     responses: { 200: { kind: "json", schema: WalletSaved, read: ReadWalletSaved } },
     problems: ["wallet-not-ready"],
@@ -32190,7 +32325,7 @@ var WALLET_ROUTES = {
     path: "/wallet/records/{recordId}",
     summary: "Replace one login’s username and password, and change its label or fields",
     permission: "wallet.manage",
-    capability: capability10,
+    capability: capability11,
     params: WalletRecordParams,
     body: { kind: "json", schema: UpdateWalletRecordBody },
     responses: { 200: { kind: "json", schema: WalletSaved, read: ReadWalletSaved } },
@@ -32203,7 +32338,7 @@ var WALLET_ROUTES = {
     path: "/wallet/records/{recordId}",
     summary: "Remove one saved login; other logins are untouched",
     permission: "wallet.manage",
-    capability: capability10,
+    capability: capability11,
     params: WalletRecordParams,
     responses: { 204: { kind: "empty" } },
     problems: ["wallet-not-ready"],
@@ -32216,7 +32351,7 @@ var WALLET_ROUTES = {
     summary: "Mark as seen: the request keeps waiting, but stops asking for attention in every client",
     description: "Neither an answer nor a refusal. Idempotent for the same step; 409 `wallet-request-moved` when the " + "request moved to another step since it was shown, 404 once it is no longer pending.",
     permission: "wallet.manage",
-    capability: capability10,
+    capability: capability11,
     params: WalletRequestParams,
     body: { kind: "json", schema: WalletRequestStepBody },
     responses: { 200: { kind: "json", schema: WalletRequest, read: ReadWalletRequestSchema } },
@@ -32229,7 +32364,7 @@ var WALLET_ROUTES = {
     summary: "Reject request: end it; the waiting work learns that nothing was provided",
     description: "The work is never told it signed in, and the same request is not raised again for it. 409 " + "`wallet-request-moved` for a stale step, 404 once it is no longer pending.",
     permission: "wallet.manage",
-    capability: capability10,
+    capability: capability11,
     params: WalletRequestParams,
     body: { kind: "json", schema: WalletRequestStepBody },
     responses: { 204: { kind: "empty" } },
@@ -32239,13 +32374,24 @@ var WALLET_ROUTES = {
 
 // ../../../packages/engine-api/src/engine.ts
 var ENGINE_MODES = ["tunnel", "direct", "local"];
+var BookKeyword = string2().max(96).regex(/^[A-Z][A-Z0-9_]*(?: [A-Z][A-Z0-9_]*)*$/);
+var ModelField = string2().max(32).regex(/^[a-z][a-z0-9-]*$/);
+var ModelOption = string2().max(64).regex(/^[A-Za-z0-9_-]+$/);
+var BookLanguageInfo = strictObject({
+  keywords: array(BookKeyword).min(1).max(512),
+  modelAliases: array(BookKeyword).max(16),
+  modelFields: array(ModelField).min(1).max(32),
+  harnesses: array(ModelOption).max(64),
+  thinkingLevels: array(ModelOption).max(32)
+});
 var EngineInfo = strictObject({
   name: string2().min(1).max(128),
   engineId: EngineId.nullable().default(null),
   hostname: Hostname,
   dashboardUrl: url({ protocol: /^https$/ }).max(2048).nullable(),
   mode: _enum(ENGINE_MODES),
-  capabilities: array(CapabilityRef).max(64).default([])
+  capabilities: array(CapabilityRef).max(64).default([]),
+  bookLanguage: BookLanguageInfo.optional()
 });
 var ENGINE_ROUTES = {
   getEngine: defineRoute({
@@ -32538,7 +32684,8 @@ var ENGINE_API_ROUTES = {
   ...WALLET_ROUTES,
   ...VOICE_ROUTES,
   ...AI_TOOL_ROUTES,
-  ...UPDATES_ROUTES
+  ...UPDATES_ROUTES,
+  ...NOTIFICATION_ROUTES
 };
 var ENGINE_API_ROUTE_LIST = Object.values(ENGINE_API_ROUTES);
 function commonProblems(route) {
@@ -32637,7 +32784,8 @@ function createEngineApiClient(transport) {
       get: (signal) => call(ENGINE_API_ROUTES.getSettings, {}, signal),
       update: (body, signal) => call(ENGINE_API_ROUTES.updateSettings, { body }, signal),
       setUpdatePolicy: (body, signal) => call(ENGINE_API_ROUTES.setUpdatePolicy, { body }, signal),
-      setDashboardRemovals: (body, signal) => call(ENGINE_API_ROUTES.setDashboardRemovals, { body }, signal)
+      setDashboardRemovals: (body, signal) => call(ENGINE_API_ROUTES.setDashboardRemovals, { body }, signal),
+      setDashboardAttention: (body, signal) => call(ENGINE_API_ROUTES.setDashboardAttention, { body }, signal)
     },
     passkeys: {
       list: (query, signal) => call(ENGINE_API_ROUTES.listPasskeys, { query }, signal),
@@ -32740,6 +32888,11 @@ function createEngineApiClient(transport) {
     },
     security: { get: (signal) => call(ENGINE_API_ROUTES.getSecurityOverview, {}, signal) },
     updates: { checkUi: (signal) => call(ENGINE_API_ROUTES.checkForUiUpdate, {}, signal) },
+    notifications: {
+      list: (query, signal) => call(ENGINE_API_ROUTES.listMyNotifications, { query }, signal),
+      counts: (signal) => call(ENGINE_API_ROUTES.getMyNotificationCounts, {}, signal),
+      markSeen: (body, signal) => call(ENGINE_API_ROUTES.markMyNotificationsSeen, { body }, signal)
+    },
     audit: {
       list: (query, signal) => call(ENGINE_API_ROUTES.listAuditEntries, { query }, signal),
       verify: (signal) => call(ENGINE_API_ROUTES.verifyAuditLog, {}, signal)
@@ -36468,6 +36621,7 @@ var SIGNING_CONTEXT = Object.freeze({
   hostname: "ptbk-hostname-v1",
   register: "ptbk-register-v1",
   heartbeat: "ptbk-heartbeat-v1",
+  unlink: "ptbk-unlink-v1",
   accessTicket: "ptbk-access-ticket-v1",
   memberRevocation: "ptbk-member-revocation-v1"
 });
@@ -36509,7 +36663,7 @@ var AccessTicket = strictObject({
 }).refine(({ issuedAt, expiresAt }) => {
   const lifetime = Date.parse(expiresAt) - Date.parse(issuedAt);
   return lifetime > 0 && lifetime <= ACCESS_TICKET_MAX_LIFETIME_MS;
-}, { message: "expiresAt must follow issuedAt by at most 15 minutes" });
+}, { error: "expiresAt must follow issuedAt by at most 15 minutes" });
 var MemberRevocation = strictObject({
   v: literal(1),
   engineId: EngineId2,
@@ -36609,12 +36763,12 @@ function ownerSetupCommitmentDigest(commitment) {
 
 // ../../../packages/protocol/src/heartbeat.ts
 var HEARTBEAT_SIGNATURE_HEADER = "Ptbk-Signature";
-var HEARTBEAT_MAX_BODY_BYTES = 4096;
+var HEARTBEAT_MAX_BODY_BYTES = 12 * 1024;
 var HEARTBEAT_MAX_SKEW_MS = 120000;
 var MAX_HEARTBEAT_COUNT = 1e6;
 var SIGNATURE_HEADER_PREFIX = "ed25519=";
 var Percent = int().min(0).max(100).multipleOf(10);
-var Count = int().min(0).max(MAX_HEARTBEAT_COUNT);
+var Count2 = int().min(0).max(MAX_HEARTBEAT_COUNT);
 var CpuLoad = _enum(["low", "medium", "high"]);
 var UpdateState = _enum(["none", "available", "pending", "installing"]);
 var SetupState = _enum(["pending", "done"]);
@@ -36628,8 +36782,8 @@ var heartbeatShape = {
   ramPct: Percent,
   cpuLoad: CpuLoad,
   update: UpdateState,
-  agents: Count,
-  members: Count,
+  agents: Count2,
+  members: Count2,
   setup: SetupState.optional(),
   ownerHandoff: OwnerHandoff.optional()
 };
@@ -36645,11 +36799,24 @@ var HEARTBEAT_ACK_OUTCOMES = [
   "not-found"
 ];
 var HeartbeatAck = strictObject({ id: DashboardIssuedId, outcome: _enum(HEARTBEAT_ACK_OUTCOMES) });
+var MAX_HEARTBEAT_ATTENTION = 64;
+var ATTENTION_KINDS = ["agent-waiting", "task-failed", "tool-sign-in"];
+var AttentionKind = _enum(ATTENTION_KINDS);
+var HeartbeatAttention = strictObject({
+  to: DashboardUserId2.optional(),
+  kind: AttentionKind,
+  count: int().min(1).max(MAX_HEARTBEAT_COUNT)
+});
+var attentionKey = ({ to, kind }) => `${to ?? ""}\x00${kind}`;
+var Attention = array(HeartbeatAttention).max(MAX_HEARTBEAT_ATTENTION).refine((entries) => new Set(entries.map(attentionKey)).size === entries.length, {
+  error: "one entry per person and kind"
+});
 var HeartbeatV2 = strictObject({
   v: literal(2),
   ...heartbeatShape,
-  accessRequests: Count,
-  acks: array(HeartbeatAck).max(MAX_HEARTBEAT_ACKS)
+  accessRequests: Count2,
+  acks: array(HeartbeatAck).max(MAX_HEARTBEAT_ACKS),
+  attention: Attention.optional()
 });
 var AnyHeartbeat = discriminatedUnion("v", [Heartbeat, HeartbeatV2]);
 var MAX_HEARTBEAT_REVOCATIONS = 32;
@@ -36677,9 +36844,13 @@ function buildHeartbeatV2(input) {
     v: 2,
     ...heartbeatFields(input),
     accessRequests: input.accessRequests,
-    acks: input.acks
+    acks: input.acks,
+    ...input.attention === undefined ? {} : { attention: input.attention.map(attentionFields) }
   });
   return utf8Encode(JSON.stringify(heartbeat));
+}
+function attentionFields({ to, kind, count }) {
+  return { ...to === undefined ? {} : { to }, kind, count };
 }
 function heartbeatFields(input) {
   return {
@@ -36802,16 +36973,18 @@ function formatLinkUrl(dashboardOrigin, linkCode) {
 }
 // ../../../packages/protocol/src/problem.ts
 var PROBLEM_DETAILS_MAX_BYTES = 8192;
+var SuspensionReason = _enum(["removed", "suspended"]);
 var shape = {
   type: string2().min(1).max(2048),
   title: string2().min(1).max(256),
   status: int().min(400).max(599),
   detail: string2().max(4096).optional(),
   code: string2().max(64).regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/),
-  serverTime: Timestamp2.optional()
+  serverTime: Timestamp2.optional(),
+  reason: SuspensionReason.optional()
 };
 var ProblemDetails2 = strictObject(shape);
-var TolerantProblemDetails = object(shape);
+var TolerantProblemDetails = object({ ...shape, reason: SuspensionReason.optional().catch(undefined) });
 var REGISTRATION_ERROR_CODE = Object.freeze({
   invalidLinkCode: "invalid-link-code",
   engineExists: "engine-exists",
@@ -36931,6 +37104,96 @@ function countOf(values) {
   for (const value of values)
     counts.set(value, (counts.get(value) ?? 0) + 1);
   return counts;
+}
+// ../../../packages/protocol/src/unlink.ts
+var UNLINK_SIGNATURE_HEADER = HEARTBEAT_SIGNATURE_HEADER;
+var UNLINK_REQUEST_MAX_BYTES = 1024;
+var UNLINK_RESPONSE_MAX_BYTES = 1024;
+var UNLINK_MAX_SKEW_MS = 120000;
+var UNLINK_NONCE_BYTES = 16;
+var UNLINK_NONCE_LIFETIME_MS = 5 * 60000;
+var UnlinkNonce = base64UrlOfLength(UNLINK_NONCE_BYTES).brand();
+var UnlinkRequest = strictObject({
+  v: literal(1),
+  engineId: EngineId2,
+  ts: Timestamp2,
+  nonce: UnlinkNonce
+});
+var responseShape2 = { v: literal(1), removed: literal(true) };
+var UnlinkResponse = strictObject(responseShape2);
+var TolerantUnlinkResponse = object(responseShape2);
+var UNLINK_ERROR_CODE = Object.freeze({
+  badSignature: "bad-signature",
+  invalidBody: "invalid-body",
+  staleTimestamp: "stale-timestamp",
+  replayedNonce: "replayed-nonce",
+  notFound: "not-found"
+});
+function unlinkPath(engineId) {
+  return `/v1/engines/${engineId}/unlink`;
+}
+function newUnlinkNonce(random) {
+  return UnlinkNonce.parse(encodeBase64Url(random.bytes(UNLINK_NONCE_BYTES)));
+}
+function buildUnlinkRequest(input) {
+  const request = UnlinkRequest.parse({
+    v: 1,
+    engineId: input.engineId,
+    ts: input.ts,
+    nonce: input.nonce
+  });
+  return utf8Encode(JSON.stringify(request));
+}
+function assertOrigin(origin) {
+  let parsed;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    throw new RangeError("dashboard origin must be an absolute URL origin");
+  }
+  if (parsed.origin !== origin || parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new RangeError("dashboard origin must be a serialized http(s) origin");
+  }
+}
+async function unlinkInput(origin, body) {
+  assertOrigin(origin);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
+  return signingInput(SIGNING_CONTEXT.unlink, origin, digest);
+}
+async function signUnlink(signer, origin, body, signal) {
+  const signature = await signer.sign(await unlinkInput(origin, body), signal);
+  return `ed25519=${ed25519SignatureFromBytes(signature)}`;
+}
+var utf83 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+async function verifyUnlink(input) {
+  if (input.rawBody.length > UNLINK_REQUEST_MAX_BYTES)
+    return { kind: "invalid-body" };
+  const header = parseSignatureHeader(input.signatureHeader);
+  if (header.kind === "invalid")
+    return { kind: "bad-signature-header" };
+  const signed = await unlinkInput(input.origin, input.rawBody);
+  if (!verifyEd25519(input.publicKey, signed, ed25519SignatureToBytes(header.signature))) {
+    return { kind: "bad-signature" };
+  }
+  const request = parseBody2(input.rawBody);
+  if (request === undefined)
+    return { kind: "invalid-body" };
+  if (request.engineId !== input.engineId)
+    return { kind: "engine-mismatch" };
+  if (!(Math.abs(Date.parse(input.now) - Date.parse(request.ts)) <= UNLINK_MAX_SKEW_MS)) {
+    return { kind: "stale-ts", serverTime: input.now };
+  }
+  return { kind: "accepted", request };
+}
+function parseBody2(rawBody) {
+  let json;
+  try {
+    json = JSON.parse(utf83.decode(rawBody));
+  } catch {
+    return;
+  }
+  const parsed = UnlinkRequest.safeParse(json);
+  return parsed.success ? parsed.data : undefined;
 }
 // ../../../packages/protocol/src/tunnel/constants.ts
 var TUNNEL_PATH = "/v1/tunnel";
@@ -37406,11 +37669,11 @@ function decodeString(literal) {
 }
 
 // ../../../packages/protocol/src/release/json-payload.ts
-var utf83 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+var utf84 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function parseJsonPayload(payload, schema) {
   let json;
   try {
-    const text = utf83.decode(payload);
+    const text = utf84.decode(payload);
     if (hasDuplicateJsonKeys(text))
       return;
     json = JSON.parse(text);
@@ -37445,11 +37708,11 @@ var ReleaseEntry = strictObject({
   advisory: url({ protocol: /^https$/ }).max(MAX_ADVISORY_URL_LENGTH).nullable(),
   publishedAt: Timestamp2
 }).refine((entry) => new Set(entry.artifacts.map(({ name }) => name)).size === entry.artifacts.length, "artifact names must be unique").refine((entry) => entry.kind !== "security" || entry.advisory !== null, "a security release needs an advisory").refine((entry) => entry.artifacts.filter(({ kind }) => kind === "ui").length <= 1, "at most one ui artifact");
-var utf84 = new TextEncoder;
+var utf85 = new TextEncoder;
 var SignedRelease = strictObject({
   v: literal(1),
   envelope: DsseEnvelope,
-  provenance: string2().min(1).max(MAX_PROVENANCE_BYTES).refine((bundle) => utf84.encode(bundle).length <= MAX_PROVENANCE_BYTES, "provenance over 64 KiB")
+  provenance: string2().min(1).max(MAX_PROVENANCE_BYTES).refine((bundle) => utf85.encode(bundle).length <= MAX_PROVENANCE_BYTES, "provenance over 64 KiB")
 });
 function parseReleaseEntry(payload) {
   return parseJsonPayload(payload, ReleaseEntry);
@@ -37556,9 +37819,9 @@ var UiBundleManifest = strictObject({
   files: array(UiBundleFile).min(1).max(MAX_UI_BUNDLE_FILES),
   csp: string2().max(MAX_CSP_LENGTH)
 }).refine((manifest) => new Set(manifest.files.map(({ path }) => path)).size === manifest.files.length, {
-  message: "file paths must be unique"
+  error: "file paths must be unique"
 }).refine((manifest) => manifest.files.some(({ path }) => path === manifest.entry), {
-  message: "the entry must be one of the files"
+  error: "the entry must be one of the files"
 });
 function core2(major, minor, patch) {
   return [Number(major), Number(minor), Number(patch)];
@@ -37891,7 +38154,7 @@ var import_protobuf_specs = __toESM(require_dist(), 1);
 var import_verify2 = __toESM(require_dist4(), 1);
 var FULCIO_ISSUER_V2_OID = "1.3.6.1.4.1.57264.1.8";
 var UTF8_STRING_TAG = 12;
-var utf85 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+var utf86 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function decodeDerUtf8String(der) {
   if (der.length < 2 || der[0] !== UTF8_STRING_TAG)
     return;
@@ -37912,7 +38175,7 @@ function decodeDerUtf8String(der) {
   if (der.length !== offset + length)
     return;
   try {
-    return utf85.decode(der.subarray(offset));
+    return utf86.decode(der.subarray(offset));
   } catch {
     return;
   }
