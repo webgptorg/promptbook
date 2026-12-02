@@ -393,7 +393,10 @@ export class ServiceHost {
         }, origin => {
             const url = new URL(origin);
             return url.protocol !== 'https:' || url.hostname === view()?.hostname || url.hostname === 'passwords.google.com' || origin === (view()?.dashboardUrl ? new URL(view()!.dashboardUrl!).origin : undefined);
-        }, new Set((env.PTBK_WALLET_IDP_ORIGINS ?? '').split(',').map(value => value.trim()).filter(value => URL.canParse(value) && new URL(value).origin === value && value.startsWith('https://'))));
+        }, new Set((env.PTBK_WALLET_IDP_ORIGINS ?? '').split(',').map(value => value.trim()).filter(value => URL.canParse(value) && new URL(value).origin === value && value.startsWith('https://'))), {
+            computer: this.computer,
+            current: (origin, target) => this.agenda.wallet.manualSignInTargetMatches(origin, target),
+        });
         const api = new EngineApi({
             walletLive, hasBrowser:()=>Boolean(this.browsers.enabledNames().length),
             recovery, aiTools, agenda: this.agenda,

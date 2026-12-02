@@ -1,6 +1,6 @@
 // @ts-nocheck
 /* eslint-disable */
-// Vendored by scripts/vendor-app-platform.mjs from webgptorg/app cb42362a676ad8e1b4d53e460c65340e4b4d3b57. Do not edit; regenerate.
+// Vendored by scripts/vendor-app-platform.mjs from webgptorg/app 3433a19370fe0233786050c6ef93a40c3850c362. Do not edit; regenerate.
 // Licenses: see THIRD_PARTY_LICENSES.md next to this file.
 import { createRequire } from "node:module";
 var __create = Object.create;
@@ -60,7 +60,7 @@ var __exportCjs = (target, getters, setters) => {
 };
 var __require = /* @__PURE__ */ createRequire(import.meta.url);
 
-// ../../../node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/envelope.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/envelope.js
 var require_envelope = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Signature = exports.Envelope = undefined;
@@ -115,7 +115,7 @@ var require_envelope = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/google/protobuf/timestamp.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/google/protobuf/timestamp.js
 var require_timestamp = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Timestamp = undefined;
@@ -142,7 +142,7 @@ var require_timestamp = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/sigstore_common.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/sigstore_common.js
 var require_sigstore_common = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.TimeRange = exports.X509CertificateChain = exports.SubjectAlternativeName = exports.X509Certificate = exports.DistinguishedName = exports.ObjectIdentifierValuePair = exports.ObjectIdentifier = exports.PublicKeyIdentifier = exports.PublicKey = exports.RFC3161SignedTimestamp = exports.LogId = exports.MessageSignature = exports.HashOutput = exports.SubjectAlternativeNameType = exports.PublicKeyDetails = exports.HashAlgorithm = undefined;
@@ -635,7 +635,7 @@ var require_sigstore_common = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/sigstore_rekor.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/sigstore_rekor.js
 var require_sigstore_rekor = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.TransparencyLogEntry = exports.InclusionPromise = exports.InclusionProof = exports.Checkpoint = exports.KindVersion = undefined;
@@ -763,7 +763,7 @@ var require_sigstore_rekor = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/sigstore_bundle.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/sigstore_bundle.js
 var require_sigstore_bundle = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Bundle = exports.VerificationMaterial = exports.TimestampVerificationData = undefined;
@@ -842,7 +842,7 @@ var require_sigstore_bundle = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/sigstore_trustroot.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/sigstore_trustroot.js
 var require_sigstore_trustroot = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.ClientTrustConfig = exports.ServiceConfiguration = exports.Service = exports.SigningConfig = exports.TrustedRoot = exports.CertificateAuthority = exports.TransparencyLogInstance = exports.ServiceSelector = undefined;
@@ -1091,7 +1091,7 @@ var require_sigstore_trustroot = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/sigstore_verification.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/sigstore_verification.js
 var require_sigstore_verification = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Input = exports.Artifact = exports.ArtifactVerificationOptions_ObserverTimestampOptions = exports.ArtifactVerificationOptions_TlogIntegratedTimestampOptions = exports.ArtifactVerificationOptions_TimestampAuthorityOptions = exports.ArtifactVerificationOptions_CtlogOptions = exports.ArtifactVerificationOptions_TlogOptions = exports.ArtifactVerificationOptions = exports.PublicKeyIdentities = exports.CertificateIdentities = exports.CertificateIdentity = undefined;
@@ -1336,7 +1336,7 @@ var require_sigstore_verification = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/index.js
 var require_dist = __commonJS(function(exports) {
   var __createBinding = exports && exports.__createBinding || (Object.create ? function(o, m, k, k2) {
     if (k2 === undefined)
@@ -1367,7 +1367,7 @@ var require_dist = __commonJS(function(exports) {
   __exportStar(require_sigstore_verification(), exports);
 });
 
-// ../../../node_modules/.bun/@sigstore+bundle@5.0.0/node_modules/@sigstore/bundle/dist/bundle.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+bundle@5.0.0/node_modules/@sigstore/bundle/dist/bundle.js
 var require_bundle = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.BUNDLE_V03_MEDIA_TYPE = exports.BUNDLE_V03_LEGACY_MEDIA_TYPE = exports.BUNDLE_V02_MEDIA_TYPE = exports.BUNDLE_V01_MEDIA_TYPE = undefined;
@@ -1393,7 +1393,7 @@ var require_bundle = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+bundle@5.0.0/node_modules/@sigstore/bundle/dist/build.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+bundle@5.0.0/node_modules/@sigstore/bundle/dist/build.js
 var require_build = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.toMessageSignatureBundle = toMessageSignatureBundle;
@@ -1472,7 +1472,7 @@ var require_build = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+bundle@5.0.0/node_modules/@sigstore/bundle/dist/error.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+bundle@5.0.0/node_modules/@sigstore/bundle/dist/error.js
 var require_error = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.ValidationError = undefined;
@@ -1487,7 +1487,7 @@ var require_error = __commonJS(function(exports) {
   exports.ValidationError = ValidationError;
 });
 
-// ../../../node_modules/.bun/@sigstore+bundle@5.0.0/node_modules/@sigstore/bundle/dist/validate.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+bundle@5.0.0/node_modules/@sigstore/bundle/dist/validate.js
 var require_validate = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.assertBundle = assertBundle;
@@ -1646,7 +1646,7 @@ var require_validate = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+bundle@5.0.0/node_modules/@sigstore/bundle/dist/serialized.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+bundle@5.0.0/node_modules/@sigstore/bundle/dist/serialized.js
 var require_serialized = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.envelopeToJSON = exports.envelopeFromJSON = exports.bundleToJSON = exports.bundleFromJSON = undefined;
@@ -1683,7 +1683,7 @@ var require_serialized = __commonJS(function(exports) {
   exports.envelopeToJSON = envelopeToJSON;
 });
 
-// ../../../node_modules/.bun/@sigstore+bundle@5.0.0/node_modules/@sigstore/bundle/dist/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+bundle@5.0.0/node_modules/@sigstore/bundle/dist/index.js
 var require_dist2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.isBundleV01 = exports.assertBundleV02 = exports.assertBundleV01 = exports.assertBundleLatest = exports.assertBundle = exports.envelopeToJSON = exports.envelopeFromJSON = exports.bundleToJSON = exports.bundleFromJSON = exports.ValidationError = exports.isBundleWithPublicKey = exports.isBundleWithMessageSignature = exports.isBundleWithDsseEnvelope = exports.isBundleWithCertificateChain = exports.BUNDLE_V03_MEDIA_TYPE = exports.BUNDLE_V03_LEGACY_MEDIA_TYPE = exports.BUNDLE_V02_MEDIA_TYPE = exports.BUNDLE_V01_MEDIA_TYPE = exports.toMessageSignatureBundle = exports.toDSSEBundle = undefined;
@@ -1754,7 +1754,7 @@ var require_dist2 = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/stream.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/stream.js
 var require_stream = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.ByteStream = undefined;
@@ -1857,7 +1857,7 @@ var require_stream = __commonJS(function(exports) {
   exports.ByteStream = ByteStream;
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/asn1/error.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/asn1/error.js
 var require_error2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.ASN1TypeError = exports.ASN1ParseError = undefined;
@@ -1871,7 +1871,7 @@ var require_error2 = __commonJS(function(exports) {
   exports.ASN1TypeError = ASN1TypeError;
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/asn1/length.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/asn1/length.js
 var require_length = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.decodeLength = decodeLength;
@@ -1916,7 +1916,7 @@ var require_length = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/asn1/parse.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/asn1/parse.js
 var require_parse = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.parseInteger = parseInteger;
@@ -2013,7 +2013,7 @@ var require_parse = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/asn1/tag.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/asn1/tag.js
 var require_tag = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.ASN1Tag = undefined;
@@ -2087,7 +2087,7 @@ var require_tag = __commonJS(function(exports) {
   exports.ASN1Tag = ASN1Tag;
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/asn1/obj.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/asn1/obj.js
 var require_obj = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.ASN1Obj = undefined;
@@ -2204,7 +2204,7 @@ var require_obj = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/asn1/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/asn1/index.js
 var require_asn1 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.ASN1Obj = undefined;
@@ -2214,7 +2214,7 @@ var require_asn1 = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/crypto.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/crypto.js
 var require_crypto = __commonJS(function(exports) {
   var __importDefault = exports && exports.__importDefault || function(mod) {
     return mod && mod.__esModule ? mod : { default: mod };
@@ -2263,7 +2263,7 @@ var require_crypto = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/dsse.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/dsse.js
 var require_dsse = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.preAuthEncoding = preAuthEncoding;
@@ -2279,7 +2279,7 @@ var require_dsse = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/encoding.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/encoding.js
 var require_encoding = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.base64Encode = base64Encode;
@@ -2294,7 +2294,7 @@ var require_encoding = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/json.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/json.js
 var require_json = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.canonicalize = canonicalize;
@@ -2331,7 +2331,7 @@ var require_json = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/pem.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/pem.js
 var require_pem = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.toDER = toDER;
@@ -2358,7 +2358,7 @@ var require_pem = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/oid.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/oid.js
 var require_oid = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.SHA2_HASH_ALGOS = exports.RSA_SIGNATURE_ALGOS = exports.ECDSA_SIGNATURE_ALGOS = undefined;
@@ -2381,7 +2381,7 @@ var require_oid = __commonJS(function(exports) {
   };
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/rfc3161/error.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/rfc3161/error.js
 var require_error3 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.RFC3161TimestampVerificationError = undefined;
@@ -2391,7 +2391,7 @@ var require_error3 = __commonJS(function(exports) {
   exports.RFC3161TimestampVerificationError = RFC3161TimestampVerificationError;
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/rfc3161/tstinfo.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/rfc3161/tstinfo.js
 var require_tstinfo = __commonJS(function(exports) {
   var __createBinding = exports && exports.__createBinding || (Object.create ? function(o, m, k, k2) {
     if (k2 === undefined)
@@ -2477,7 +2477,7 @@ var require_tstinfo = __commonJS(function(exports) {
   exports.TSTInfo = TSTInfo;
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/rfc3161/timestamp.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/rfc3161/timestamp.js
 var require_timestamp2 = __commonJS(function(exports) {
   var __createBinding = exports && exports.__createBinding || (Object.create ? function(o, m, k, k2) {
     if (k2 === undefined)
@@ -2657,7 +2657,7 @@ var require_timestamp2 = __commonJS(function(exports) {
   exports.RFC3161Timestamp = RFC3161Timestamp;
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/rfc3161/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/rfc3161/index.js
 var require_rfc3161 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.RFC3161Timestamp = undefined;
@@ -2667,7 +2667,7 @@ var require_rfc3161 = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/x509/sct.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/x509/sct.js
 var require_sct = __commonJS(function(exports) {
   var __createBinding = exports && exports.__createBinding || (Object.create ? function(o, m, k, k2) {
     if (k2 === undefined)
@@ -2799,7 +2799,7 @@ var require_sct = __commonJS(function(exports) {
   exports.SignedCertificateTimestamp = SignedCertificateTimestamp;
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/x509/ext.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/x509/ext.js
 var require_ext = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.X509SCTExtension = exports.X509SubjectKeyIDExtension = exports.X509AuthorityKeyIDExtension = exports.X509SubjectAlternativeNameExtension = exports.X509KeyUsageExtension = exports.X509BasicConstraintsExtension = exports.X509Extension = undefined;
@@ -2929,7 +2929,7 @@ var require_ext = __commonJS(function(exports) {
   exports.X509SCTExtension = X509SCTExtension;
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/x509/cert.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/x509/cert.js
 var require_cert = __commonJS(function(exports) {
   var __createBinding = exports && exports.__createBinding || (Object.create ? function(o, m, k, k2) {
     if (k2 === undefined)
@@ -3131,7 +3131,7 @@ var require_cert = __commonJS(function(exports) {
   exports.X509Certificate = X509Certificate;
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/x509/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/x509/index.js
 var require_x509 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.X509SCTExtension = exports.X509Certificate = exports.EXTENSION_OID_SCT = undefined;
@@ -3148,7 +3148,7 @@ var require_x509 = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+core@4.0.1/node_modules/@sigstore/core/dist/index.js
 var require_dist3 = __commonJS(function(exports) {
   var __createBinding = exports && exports.__createBinding || (Object.create ? function(o, m, k, k2) {
     if (k2 === undefined)
@@ -3225,7 +3225,7 @@ var require_dist3 = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/bundle/dsse.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/bundle/dsse.js
 var require_dsse2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.DSSESignatureContent = undefined;
@@ -3258,7 +3258,7 @@ var require_dsse2 = __commonJS(function(exports) {
   exports.DSSESignatureContent = DSSESignatureContent;
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/bundle/message.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/bundle/message.js
 var require_message = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.MessageSignatureContent = undefined;
@@ -3300,7 +3300,7 @@ var require_message = __commonJS(function(exports) {
   exports.MessageSignatureContent = MessageSignatureContent;
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/bundle/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/bundle/index.js
 var require_bundle2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.toSignedEntity = toSignedEntity;
@@ -3361,7 +3361,7 @@ var require_bundle2 = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/error.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/error.js
 var require_error4 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.PolicyError = exports.VerificationError = undefined;
@@ -3386,7 +3386,7 @@ var require_error4 = __commonJS(function(exports) {
   exports.PolicyError = PolicyError;
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/trust/filter.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/trust/filter.js
 var require_filter = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.filterCertAuthorities = filterCertAuthorities;
@@ -3406,7 +3406,7 @@ var require_filter = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/trust/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/trust/index.js
 var require_trust = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.filterTLogAuthorities = exports.filterCertAuthorities = undefined;
@@ -3476,7 +3476,7 @@ var require_trust = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/key/certificate.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/key/certificate.js
 var require_certificate = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.CertificateChainVerifier = undefined;
@@ -3649,7 +3649,7 @@ var require_certificate = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/key/sct.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/key/sct.js
 var require_sct2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.verifySCTs = verifySCTs;
@@ -3696,7 +3696,7 @@ var require_sct2 = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/key/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/key/index.js
 var require_key = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.verifyPublicKey = verifyPublicKey;
@@ -3756,7 +3756,7 @@ var require_key = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/policy.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/policy.js
 var require_policy = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.verifySubjectAlternativeName = verifySubjectAlternativeName;
@@ -3802,7 +3802,7 @@ var require_policy = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/timestamp/tsa.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/timestamp/tsa.js
 var require_tsa = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.verifyRFC3161Timestamp = verifyRFC3161Timestamp;
@@ -3855,7 +3855,7 @@ var require_tsa = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/timestamp/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/timestamp/index.js
 var require_timestamp3 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.getTSATimestamp = getTSATimestamp;
@@ -3881,7 +3881,7 @@ var require_timestamp3 = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/rekor/v2/verifier.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/rekor/v2/verifier.js
 var require_verifier = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Signature = exports.Verifier = exports.PublicKey = undefined;
@@ -3947,7 +3947,7 @@ var require_verifier = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/rekor/v2/dsse.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/rekor/v2/dsse.js
 var require_dsse3 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.DSSELogEntryV002 = exports.DSSERequestV002 = undefined;
@@ -3995,7 +3995,7 @@ var require_dsse3 = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/rekor/v2/hashedrekord.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/rekor/v2/hashedrekord.js
 var require_hashedrekord = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.HashedRekordLogEntryV002 = exports.HashedRekordRequestV002 = undefined;
@@ -4048,7 +4048,7 @@ var require_hashedrekord = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/rekor/v2/entry.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/__generated__/rekor/v2/entry.js
 var require_entry = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.CreateEntryRequest = exports.Spec = exports.Entry = undefined;
@@ -4116,7 +4116,7 @@ var require_entry = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/rekor/v2/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+protobuf-specs@0.5.2/node_modules/@sigstore/protobuf-specs/dist/rekor/v2/index.js
 var require_v2 = __commonJS(function(exports) {
   var __createBinding = exports && exports.__createBinding || (Object.create ? function(o, m, k, k2) {
     if (k2 === undefined)
@@ -4145,7 +4145,7 @@ var require_v2 = __commonJS(function(exports) {
   __exportStar(require_verifier(), exports);
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/tlog/dsse.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/tlog/dsse.js
 var require_dsse4 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.DSSE_API_VERSION_V1 = undefined;
@@ -4226,7 +4226,7 @@ var require_dsse4 = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/tlog/hashedrekord.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/tlog/hashedrekord.js
 var require_hashedrekord2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.HASHEDREKORD_API_VERSION_V1 = undefined;
@@ -4297,7 +4297,7 @@ var require_hashedrekord2 = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/tlog/intoto.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/tlog/intoto.js
 var require_intoto = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.verifyIntotoTLogBody = verifyIntotoTLogBody;
@@ -4340,7 +4340,7 @@ var require_intoto = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/tlog/checkpoint.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/tlog/checkpoint.js
 var require_checkpoint = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.LogCheckpoint = undefined;
@@ -4455,7 +4455,7 @@ var require_checkpoint = __commonJS(function(exports) {
   exports.LogCheckpoint = LogCheckpoint;
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/tlog/merkle.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/tlog/merkle.js
 var require_merkle = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.verifyMerkleInclusion = verifyMerkleInclusion;
@@ -4536,7 +4536,7 @@ var require_merkle = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/tlog/set.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/tlog/set.js
 var require_set = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.verifyTLogSET = verifyTLogSET;
@@ -4572,7 +4572,7 @@ var require_set = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/tlog/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/tlog/index.js
 var require_tlog = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.verifyTLogBody = verifyTLogBody;
@@ -4653,7 +4653,7 @@ var require_tlog = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/verifier.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/verifier.js
 var require_verifier2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Verifier = undefined;
@@ -4792,7 +4792,7 @@ var require_verifier2 = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@sigstore+verify@4.1.2/node_modules/@sigstore/verify/dist/index.js
 var require_dist4 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Verifier = exports.toTrustMaterial = exports.VerificationError = exports.PolicyError = exports.toSignedEntity = undefined;
@@ -4817,7 +4817,7 @@ var require_dist4 = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/tslib@2.8.1/node_modules/tslib/tslib.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tslib@2.8.1/node_modules/tslib/tslib.js
 var require_tslib = __commonJS(function(exports, module) {
   var __extends;
   var __assign;
@@ -5422,7 +5422,7 @@ var require_tslib = __commonJS(function(exports, module) {
   });
 });
 
-// ../../../node_modules/.bun/pvtsutils@1.3.6/node_modules/pvtsutils/build/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/pvtsutils@1.3.6/node_modules/pvtsutils/build/index.js
 var require_build2 = __commonJS(function(exports) {
   /*!
    * MIT License
@@ -5811,7 +5811,7 @@ var require_build2 = __commonJS(function(exports) {
   exports.isEqual = isEqual;
 });
 
-// ../../../node_modules/.bun/pvutils@1.2.0/node_modules/pvutils/build/utils.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/pvutils@1.2.0/node_modules/pvutils/build/utils.js
 var require_utils = __commonJS(function(exports) {
   /*!
    Copyright (c) Peculiar Ventures, LLC
@@ -6164,7 +6164,7 @@ var require_utils = __commonJS(function(exports) {
   exports.utilToBase = utilToBase;
 });
 
-// ../../../node_modules/.bun/asn1js@3.0.10/node_modules/asn1js/build/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/asn1js@3.0.10/node_modules/asn1js/build/index.js
 var require_build3 = __commonJS(function(exports) {
   /*!
    * Copyright (c) 2014, GMO GlobalSign
@@ -9370,7 +9370,7 @@ ${values.join(`
   exports.verifySchema = verifySchema;
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/bytes/buffer-source.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/bytes/buffer-source.js
 var require_buffer_source = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.isArrayBuffer = isArrayBuffer;
@@ -9486,7 +9486,7 @@ var require_buffer_source = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/bytes/concat.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/bytes/concat.js
 var require_concat = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.concatToUint8Array = concatToUint8Array;
@@ -9528,7 +9528,7 @@ var require_concat = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/bytes/equal.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/bytes/equal.js
 var require_equal = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.equal = equal;
@@ -9548,7 +9548,7 @@ var require_equal = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/bytes/sequence.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/bytes/sequence.js
 var require_sequence = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.indexOf = indexOf;
@@ -9712,7 +9712,7 @@ var require_sequence = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/bytes/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/bytes/index.js
 var require_bytes = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.tail = exports.startsWith = exports.slice = exports.lastIndexOf = exports.indexOf = exports.includes = exports.endsWith = exports.copy = exports.compare = exports.equal = exports.concatToUint8Array = exports.concat = exports.toViewCopy = exports.toView = exports.toUint8ArrayCopy = exports.toUint8Array = exports.toArrayBufferLike = exports.toArrayBuffer = exports.isSharedArrayBuffer = exports.isBufferSource = exports.isArrayBufferView = exports.isArrayBufferLike = exports.isArrayBuffer = exports.assertBufferSource = undefined;
@@ -9794,7 +9794,7 @@ var require_bytes = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/encoding/binary.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/encoding/binary.js
 var require_binary = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.binary = undefined;
@@ -9823,7 +9823,7 @@ var require_binary = __commonJS(function(exports) {
   exports.binary = { encode, decode, is };
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/encoding/hex.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/encoding/hex.js
 var require_hex = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.hex = exports.formats = undefined;
@@ -10058,7 +10058,7 @@ var require_hex = __commonJS(function(exports) {
   exports.hex = { encode, decode, format, formats: exports.formats, is, normalize, parse };
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/encoding/utf8.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/encoding/utf8.js
 var require_utf8 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.utf8 = undefined;
@@ -10074,7 +10074,7 @@ var require_utf8 = __commonJS(function(exports) {
   exports.utf8 = { encode, decode };
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/encoding/utf16.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/encoding/utf16.js
 var require_utf16 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.utf16 = undefined;
@@ -10101,7 +10101,7 @@ var require_utf16 = __commonJS(function(exports) {
   exports.utf16 = { encode, decode };
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/encoding/base64.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/encoding/base64.js
 var require_base64 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.base64 = undefined;
@@ -10152,7 +10152,7 @@ var require_base64 = __commonJS(function(exports) {
   exports.base64 = { encode, decode, is, normalize, pad };
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/encoding/base64url.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/encoding/base64url.js
 var require_base64url = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.base64url = undefined;
@@ -10181,7 +10181,7 @@ var require_base64url = __commonJS(function(exports) {
   exports.base64url = { encode, decode, is, normalize };
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/encoding/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/encoding/index.js
 var require_encoding2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.base64url = exports.base64 = exports.utf16 = exports.utf8 = exports.hex = exports.binary = undefined;
@@ -10194,7 +10194,7 @@ var require_encoding2 = __commonJS(function(exports) {
   exports.base64url = tslib_1.__importStar(require_base64url());
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/pem/pem.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/pem/pem.js
 var require_pem2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.pemConverter = exports.pem = undefined;
@@ -10340,7 +10340,7 @@ var require_pem2 = __commonJS(function(exports) {
   };
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/pem/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/pem/index.js
 var require_pem3 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.pemConverter = exports.pem = exports.parse = exports.format = exports.findAll = exports.find = exports.encodeMany = exports.encode = exports.decodeFirst = exports.decode = undefined;
@@ -10377,7 +10377,7 @@ var require_pem3 = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/converters/registry.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/converters/registry.js
 var require_registry = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.createConverterRegistry = createConverterRegistry;
@@ -10562,7 +10562,7 @@ var require_registry = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/converters/defaults.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/converters/defaults.js
 var require_defaults = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.defaultConverterRegistry = exports.defaultConverters = exports.utf16leConverter = exports.utf16beConverter = exports.utf8Converter = exports.base64urlConverter = exports.base64Converter = exports.hexConverter = exports.binaryConverter = exports.pemConverter = undefined;
@@ -10639,7 +10639,7 @@ var require_defaults = __commonJS(function(exports) {
   exports.defaultConverterRegistry = (0, registry_js_1.createConverterRegistry)(exports.defaultConverters);
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/converters/convert.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/converters/convert.js
 var require_convert = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.convert = undefined;
@@ -10716,7 +10716,7 @@ var require_convert = __commonJS(function(exports) {
   };
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/converters/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/converters/index.js
 var require_converters = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.convert = exports.utf8Converter = exports.utf16leConverter = exports.utf16beConverter = exports.pemConverter = exports.hexConverter = exports.defaultConverters = exports.defaultConverterRegistry = exports.binaryConverter = exports.base64urlConverter = exports.base64Converter = exports.createConverterRegistry = undefined;
@@ -10761,7 +10761,7 @@ var require_converters = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/legacy/buffer-source-converter.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/legacy/buffer-source-converter.js
 var require_buffer_source_converter = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.BufferSourceConverter = undefined;
@@ -10800,7 +10800,7 @@ var require_buffer_source_converter = __commonJS(function(exports) {
   exports.BufferSourceConverter = BufferSourceConverter;
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/legacy/convert.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/legacy/convert.js
 var require_convert2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Convert = undefined;
@@ -10876,7 +10876,7 @@ var require_convert2 = __commonJS(function(exports) {
   exports.Convert = Convert;
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/legacy/functions.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/legacy/functions.js
 var require_functions = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.assign = assign;
@@ -10902,7 +10902,7 @@ var require_functions = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/legacy/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/legacy/index.js
 var require_legacy = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.isEqual = exports.combine = exports.assign = exports.Convert = exports.BufferSourceConverter = undefined;
@@ -10926,7 +10926,7 @@ var require_legacy = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+utils@2.0.3/node_modules/@peculiar/utils/build/cjs/index.js
 var require_cjs = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.bytes = undefined;
@@ -10939,7 +10939,7 @@ var require_cjs = __commonJS(function(exports) {
   tslib_1.__exportStar(require_legacy(), exports);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/enums.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/enums.js
 var require_enums = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AsnPropTypes = exports.AsnTypeTypes = undefined;
@@ -10982,7 +10982,7 @@ var require_enums = __commonJS(function(exports) {
   })(AsnPropTypes || (exports.AsnPropTypes = AsnPropTypes = {}));
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/types/bit_string.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/types/bit_string.js
 var require_bit_string = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.BitString = undefined;
@@ -11051,7 +11051,7 @@ var require_bit_string = __commonJS(function(exports) {
   exports.BitString = BitString;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/types/octet_string.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/types/octet_string.js
 var require_octet_string = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.OctetString = undefined;
@@ -11097,7 +11097,7 @@ var require_octet_string = __commonJS(function(exports) {
   exports.OctetString = OctetString;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/types/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/types/index.js
 var require_types = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib();
@@ -11105,7 +11105,7 @@ var require_types = __commonJS(function(exports) {
   tslib_1.__exportStar(require_octet_string(), exports);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/converters.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/converters.js
 var require_converters2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AsnNullConverter = exports.AsnGeneralizedTimeConverter = exports.AsnUTCTimeConverter = exports.AsnCharacterStringConverter = exports.AsnGeneralStringConverter = exports.AsnVisibleStringConverter = exports.AsnGraphicStringConverter = exports.AsnIA5StringConverter = exports.AsnVideotexStringConverter = exports.AsnTeletexStringConverter = exports.AsnPrintableStringConverter = exports.AsnNumericStringConverter = exports.AsnUniversalStringConverter = exports.AsnBmpStringConverter = exports.AsnUtf8StringConverter = exports.AsnConstructedOctetStringConverter = exports.AsnOctetStringConverter = exports.AsnBooleanConverter = exports.AsnRelativeObjectIdentifierConverter = exports.AsnObjectIdentifierConverter = exports.AsnBitStringConverter = exports.AsnIntegerBigIntConverter = exports.AsnIntegerArrayBufferConverter = exports.AsnEnumeratedConverter = exports.AsnIntegerConverter = exports.AsnAnyConverter = undefined;
@@ -11254,7 +11254,7 @@ var require_converters2 = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/helper.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/helper.js
 var require_helper = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.isConvertible = isConvertible;
@@ -11299,7 +11299,7 @@ var require_helper = __commonJS(function(exports) {
   }
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/schema.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/schema.js
 var require_schema = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AsnSchemaStorage = undefined;
@@ -11461,7 +11461,7 @@ var require_schema = __commonJS(function(exports) {
   exports.AsnSchemaStorage = AsnSchemaStorage;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/storage.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/storage.js
 var require_storage = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.schemaStorage = undefined;
@@ -11469,7 +11469,7 @@ var require_storage = __commonJS(function(exports) {
   exports.schemaStorage = new schema_1.AsnSchemaStorage;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/decorators.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/decorators.js
 var require_decorators = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AsnProp = exports.AsnSequenceType = exports.AsnSetType = exports.AsnChoiceType = exports.AsnType = undefined;
@@ -11522,7 +11522,7 @@ var require_decorators = __commonJS(function(exports) {
   exports.AsnProp = AsnProp;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/errors/schema_validation.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/errors/schema_validation.js
 var require_schema_validation = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AsnSchemaValidationError = undefined;
@@ -11533,14 +11533,14 @@ var require_schema_validation = __commonJS(function(exports) {
   exports.AsnSchemaValidationError = AsnSchemaValidationError;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/errors/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/errors/index.js
 var require_errors = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib();
   tslib_1.__exportStar(require_schema_validation(), exports);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/parser.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/parser.js
 var require_parser = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AsnParser = undefined;
@@ -11831,7 +11831,7 @@ var require_parser = __commonJS(function(exports) {
   exports.AsnParser = AsnParser;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/serializer.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/serializer.js
 var require_serializer = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AsnSerializer = undefined;
@@ -11974,7 +11974,7 @@ var require_serializer = __commonJS(function(exports) {
   exports.AsnSerializer = AsnSerializer;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/objects.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/objects.js
 var require_objects = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AsnArray = undefined;
@@ -11994,7 +11994,7 @@ var require_objects = __commonJS(function(exports) {
   exports.AsnArray = AsnArray;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/convert.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/convert.js
 var require_convert3 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AsnConvert = undefined;
@@ -12023,7 +12023,7 @@ var require_convert3 = __commonJS(function(exports) {
   exports.AsnConvert = AsnConvert;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-schema@2.11.1/node_modules/@peculiar/asn1-schema/build/cjs/index.js
 var require_cjs2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AsnSerializer = exports.AsnParser = exports.AsnPropTypes = exports.AsnTypeTypes = exports.AsnSetType = exports.AsnSequenceType = exports.AsnChoiceType = exports.AsnType = exports.AsnProp = undefined;
@@ -12066,7 +12066,7 @@ var require_cjs2 = __commonJS(function(exports) {
   tslib_1.__exportStar(require_convert3(), exports);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/ip_converter.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/ip_converter.js
 var require_ip_converter = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.IpConverter = undefined;
@@ -12240,7 +12240,7 @@ var require_ip_converter = __commonJS(function(exports) {
   exports.IpConverter = IpConverter;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/name.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/name.js
 var require_name = __commonJS(function(exports) {
   var RelativeDistinguishedName_1;
   var RDNSequence_1;
@@ -12356,7 +12356,7 @@ var require_name = __commonJS(function(exports) {
   ], Name);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/general_name.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/general_name.js
 var require_general_name = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.GeneralName = exports.EDIPartyName = exports.OtherName = exports.AsnIpConverter = undefined;
@@ -12493,7 +12493,7 @@ var require_general_name = __commonJS(function(exports) {
   ], GeneralName);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/object_identifiers.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/object_identifiers.js
 var require_object_identifiers = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.id_alg_unsigned = exports.id_ce = exports.id_ad_caRepository = exports.id_ad_timeStamping = exports.id_ad_caIssuers = exports.id_ad_ocsp = exports.id_qt_unotice = exports.id_qt_csp = exports.id_ad = exports.id_kp = exports.id_qt = exports.id_pe = exports.id_pkix = undefined;
@@ -12512,7 +12512,7 @@ var require_object_identifiers = __commonJS(function(exports) {
   exports.id_alg_unsigned = "1.3.6.1.5.5.7.6.36";
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/authority_information_access.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/authority_information_access.js
 var require_authority_information_access = __commonJS(function(exports) {
   var AuthorityInfoAccessSyntax_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -12552,7 +12552,7 @@ var require_authority_information_access = __commonJS(function(exports) {
   ], AuthorityInfoAccessSyntax);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/authority_key_identifier.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/authority_key_identifier.js
 var require_authority_key_identifier = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AuthorityKeyIdentifier = exports.KeyIdentifier = exports.id_ce_authorityKeyIdentifier = undefined;
@@ -12605,7 +12605,7 @@ var require_authority_key_identifier = __commonJS(function(exports) {
   ], AuthorityKeyIdentifier.prototype, "authorityCertSerialNumber", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/basic_constraints.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/basic_constraints.js
 var require_basic_constraints = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.BasicConstraints = exports.id_ce_basicConstraints = undefined;
@@ -12636,7 +12636,7 @@ var require_basic_constraints = __commonJS(function(exports) {
   ], BasicConstraints.prototype, "pathLenConstraint", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/general_names.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/general_names.js
 var require_general_names = __commonJS(function(exports) {
   var GeneralNames_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -12659,7 +12659,7 @@ var require_general_names = __commonJS(function(exports) {
   ], GeneralNames);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/certificate_issuer.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/certificate_issuer.js
 var require_certificate_issuer = __commonJS(function(exports) {
   var CertificateIssuer_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -12681,7 +12681,7 @@ var require_certificate_issuer = __commonJS(function(exports) {
   ], CertificateIssuer);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/certificate_policies.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/certificate_policies.js
 var require_certificate_policies = __commonJS(function(exports) {
   var CertificatePolicies_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -12824,7 +12824,7 @@ var require_certificate_policies = __commonJS(function(exports) {
   ], CertificatePolicies);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/crl_number.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/crl_number.js
 var require_crl_number = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.CRLNumber = exports.id_ce_cRLNumber = undefined;
@@ -12847,7 +12847,7 @@ var require_crl_number = __commonJS(function(exports) {
   ], CRLNumber);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/crl_delta_indicator.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/crl_delta_indicator.js
 var require_crl_delta_indicator = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.BaseCRLNumber = exports.id_ce_deltaCRLIndicator = undefined;
@@ -12864,7 +12864,7 @@ var require_crl_delta_indicator = __commonJS(function(exports) {
   ], BaseCRLNumber);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/crl_distribution_points.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/crl_distribution_points.js
 var require_crl_distribution_points = __commonJS(function(exports) {
   var CRLDistributionPoints_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -13001,7 +13001,7 @@ var require_crl_distribution_points = __commonJS(function(exports) {
   ], CRLDistributionPoints);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/crl_freshest.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/crl_freshest.js
 var require_crl_freshest = __commonJS(function(exports) {
   var FreshestCRL_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -13026,7 +13026,7 @@ var require_crl_freshest = __commonJS(function(exports) {
   ], FreshestCRL);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/crl_issuing_distribution_point.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/crl_issuing_distribution_point.js
 var require_crl_issuing_distribution_point = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.IssuingDistributionPoint = exports.id_ce_issuingDistributionPoint = undefined;
@@ -13098,7 +13098,7 @@ var require_crl_issuing_distribution_point = __commonJS(function(exports) {
   ], IssuingDistributionPoint.prototype, "onlyContainsAttributeCerts", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/crl_reason.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/crl_reason.js
 var require_crl_reason = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.CRLReason = exports.CRLReasons = exports.id_ce_cRLReasons = undefined;
@@ -13140,7 +13140,7 @@ var require_crl_reason = __commonJS(function(exports) {
   ], CRLReason);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/extended_key_usage.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/extended_key_usage.js
 var require_extended_key_usage = __commonJS(function(exports) {
   var ExtendedKeyUsage_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -13171,7 +13171,7 @@ var require_extended_key_usage = __commonJS(function(exports) {
   exports.id_kp_OCSPSigning = `${object_identifiers_1.id_kp}.9`;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/inhibit_any_policy.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/inhibit_any_policy.js
 var require_inhibit_any_policy = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.InhibitAnyPolicy = exports.id_ce_inhibitAnyPolicy = undefined;
@@ -13197,7 +13197,7 @@ var require_inhibit_any_policy = __commonJS(function(exports) {
   ], InhibitAnyPolicy);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/invalidity_date.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/invalidity_date.js
 var require_invalidity_date = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.InvalidityDate = exports.id_ce_invalidityDate = undefined;
@@ -13222,7 +13222,7 @@ var require_invalidity_date = __commonJS(function(exports) {
   ], InvalidityDate);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/issuer_alternative_name.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/issuer_alternative_name.js
 var require_issuer_alternative_name = __commonJS(function(exports) {
   var IssueAlternativeName_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -13244,7 +13244,7 @@ var require_issuer_alternative_name = __commonJS(function(exports) {
   ], IssueAlternativeName);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/key_usage.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/key_usage.js
 var require_key_usage = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.KeyUsage = exports.KeyUsageFlags = exports.id_ce_keyUsage = undefined;
@@ -13304,7 +13304,7 @@ var require_key_usage = __commonJS(function(exports) {
   exports.KeyUsage = KeyUsage;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/name_constraints.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/name_constraints.js
 var require_name_constraints = __commonJS(function(exports) {
   var GeneralSubtrees_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -13383,7 +13383,7 @@ var require_name_constraints = __commonJS(function(exports) {
   ], NameConstraints.prototype, "excludedSubtrees", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/policy_constraints.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/policy_constraints.js
 var require_policy_constraints = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.PolicyConstraints = exports.id_ce_policyConstraints = undefined;
@@ -13420,7 +13420,7 @@ var require_policy_constraints = __commonJS(function(exports) {
   ], PolicyConstraints.prototype, "inhibitPolicyMapping", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/policy_mappings.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/policy_mappings.js
 var require_policy_mappings = __commonJS(function(exports) {
   var PolicyMappings_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -13459,7 +13459,7 @@ var require_policy_mappings = __commonJS(function(exports) {
   ], PolicyMappings);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/subject_alternative_name.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/subject_alternative_name.js
 var require_subject_alternative_name = __commonJS(function(exports) {
   var SubjectAlternativeName_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -13481,7 +13481,7 @@ var require_subject_alternative_name = __commonJS(function(exports) {
   ], SubjectAlternativeName);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/attribute.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/attribute.js
 var require_attribute = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Attribute = undefined;
@@ -13507,7 +13507,7 @@ var require_attribute = __commonJS(function(exports) {
   ], Attribute.prototype, "values", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/subject_directory_attributes.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/subject_directory_attributes.js
 var require_subject_directory_attributes = __commonJS(function(exports) {
   var SubjectDirectoryAttributes_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -13532,7 +13532,7 @@ var require_subject_directory_attributes = __commonJS(function(exports) {
   ], SubjectDirectoryAttributes);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/subject_key_identifier.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/subject_key_identifier.js
 var require_subject_key_identifier = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.SubjectKeyIdentifier = exports.id_ce_subjectKeyIdentifier = undefined;
@@ -13545,7 +13545,7 @@ var require_subject_key_identifier = __commonJS(function(exports) {
   exports.SubjectKeyIdentifier = SubjectKeyIdentifier;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/private_key_usage_period.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/private_key_usage_period.js
 var require_private_key_usage_period = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.PrivateKeyUsagePeriod = exports.id_ce_privateKeyUsagePeriod = undefined;
@@ -13580,7 +13580,7 @@ var require_private_key_usage_period = __commonJS(function(exports) {
   ], PrivateKeyUsagePeriod.prototype, "notAfter", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/entrust_version_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/entrust_version_info.js
 var require_entrust_version_info = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.EntrustVersionInfo = exports.EntrustInfo = exports.EntrustInfoFlags = exports.id_entrust_entrustVersInfo = undefined;
@@ -13631,7 +13631,7 @@ var require_entrust_version_info = __commonJS(function(exports) {
   ], EntrustVersionInfo.prototype, "entrustInfoFlags", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/subject_info_access.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/subject_info_access.js
 var require_subject_info_access = __commonJS(function(exports) {
   var SubjectInfoAccessSyntax_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -13656,7 +13656,7 @@ var require_subject_info_access = __commonJS(function(exports) {
   ], SubjectInfoAccessSyntax);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extensions/index.js
 var require_extensions = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib();
@@ -13687,7 +13687,7 @@ var require_extensions = __commonJS(function(exports) {
   tslib_1.__exportStar(require_subject_info_access(), exports);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/algorithm_identifier.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/algorithm_identifier.js
 var require_algorithm_identifier = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AlgorithmIdentifier = undefined;
@@ -13717,7 +13717,7 @@ var require_algorithm_identifier = __commonJS(function(exports) {
   ], AlgorithmIdentifier.prototype, "parameters", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/subject_public_key_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/subject_public_key_info.js
 var require_subject_public_key_info = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.SubjectPublicKeyInfo = undefined;
@@ -13741,7 +13741,7 @@ var require_subject_public_key_info = __commonJS(function(exports) {
   ], SubjectPublicKeyInfo.prototype, "subjectPublicKey", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/time.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/time.js
 var require_time = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Time = undefined;
@@ -13785,7 +13785,7 @@ var require_time = __commonJS(function(exports) {
   ], Time);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/validity.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/validity.js
 var require_validity = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Validity = undefined;
@@ -13812,7 +13812,7 @@ var require_validity = __commonJS(function(exports) {
   ], Validity.prototype, "notAfter", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extension.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/extension.js
 var require_extension = __commonJS(function(exports) {
   var Extensions_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -13857,7 +13857,7 @@ var require_extension = __commonJS(function(exports) {
   ], Extensions);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/types.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/types.js
 var require_types2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Version = undefined;
@@ -13869,7 +13869,7 @@ var require_types2 = __commonJS(function(exports) {
   })(Version || (exports.Version = Version = {}));
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/tbs_certificate.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/tbs_certificate.js
 var require_tbs_certificate = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.TBSCertificate = undefined;
@@ -13951,7 +13951,7 @@ var require_tbs_certificate = __commonJS(function(exports) {
   ], TBSCertificate.prototype, "extensions", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/certificate.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/certificate.js
 var require_certificate2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Certificate = undefined;
@@ -13984,7 +13984,7 @@ var require_certificate2 = __commonJS(function(exports) {
   ], Certificate.prototype, "signatureValue", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/tbs_cert_list.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/tbs_cert_list.js
 var require_tbs_cert_list = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.TBSCertList = exports.RevokedCertificate = undefined;
@@ -14072,7 +14072,7 @@ var require_tbs_cert_list = __commonJS(function(exports) {
   ], TBSCertList.prototype, "crlExtensions", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/certificate_list.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/certificate_list.js
 var require_certificate_list = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.CertificateList = undefined;
@@ -14105,7 +14105,7 @@ var require_certificate_list = __commonJS(function(exports) {
   ], CertificateList.prototype, "signature", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509@2.11.1/node_modules/@peculiar/asn1-x509/build/cjs/index.js
 var require_cjs3 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib();
@@ -14127,7 +14127,7 @@ var require_cjs3 = __commonJS(function(exports) {
   tslib_1.__exportStar(require_validity(), exports);
 });
 
-// ../../../node_modules/.bun/reflect-metadata@0.2.2/node_modules/reflect-metadata/Reflect.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/reflect-metadata@0.2.2/node_modules/reflect-metadata/Reflect.js
 var require_Reflect = __commonJS(function() {
   /*! *****************************************************************************
   Copyright (C) Microsoft. All rights reserved.
@@ -15123,7 +15123,7 @@ var require_Reflect = __commonJS(function() {
   })(Reflect2 || (Reflect2 = {}));
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/issuer_and_serial_number.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/issuer_and_serial_number.js
 var require_issuer_and_serial_number = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.IssuerAndSerialNumber = undefined;
@@ -15150,7 +15150,7 @@ var require_issuer_and_serial_number = __commonJS(function(exports) {
   ], IssuerAndSerialNumber.prototype, "serialNumber", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/signer_identifier.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/signer_identifier.js
 var require_signer_identifier = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.SignerIdentifier = undefined;
@@ -15181,7 +15181,7 @@ var require_signer_identifier = __commonJS(function(exports) {
   ], SignerIdentifier);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/types.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/types.js
 var require_types3 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.KeyDerivationAlgorithmIdentifier = exports.MessageAuthenticationCodeAlgorithm = exports.ContentEncryptionAlgorithmIdentifier = exports.KeyEncryptionAlgorithmIdentifier = exports.SignatureAlgorithmIdentifier = exports.DigestAlgorithmIdentifier = exports.CMSVersion = undefined;
@@ -15235,7 +15235,7 @@ var require_types3 = __commonJS(function(exports) {
   ], KeyDerivationAlgorithmIdentifier);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/attribute.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/attribute.js
 var require_attribute2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Attribute = undefined;
@@ -15261,7 +15261,7 @@ var require_attribute2 = __commonJS(function(exports) {
   ], Attribute.prototype, "attrValues", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/signer_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/signer_info.js
 var require_signer_info = __commonJS(function(exports) {
   var SignerInfos_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -15335,7 +15335,7 @@ var require_signer_info = __commonJS(function(exports) {
   ], SignerInfos);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/attributes/counter_signature.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/attributes/counter_signature.js
 var require_counter_signature = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.CounterSignature = exports.id_counterSignature = undefined;
@@ -15351,7 +15351,7 @@ var require_counter_signature = __commonJS(function(exports) {
   ], CounterSignature);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/attributes/message_digest.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/attributes/message_digest.js
 var require_message_digest = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.MessageDigest = exports.id_messageDigest = undefined;
@@ -15363,7 +15363,7 @@ var require_message_digest = __commonJS(function(exports) {
   exports.MessageDigest = MessageDigest;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/attributes/signing_time.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/attributes/signing_time.js
 var require_signing_time = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.SigningTime = exports.id_signingTime = undefined;
@@ -15379,7 +15379,7 @@ var require_signing_time = __commonJS(function(exports) {
   ], SigningTime);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/attributes/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/attributes/index.js
 var require_attributes = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.id_contentType = undefined;
@@ -15390,7 +15390,7 @@ var require_attributes = __commonJS(function(exports) {
   exports.id_contentType = "1.2.840.113549.1.9.3";
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/aa_clear_attrs.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/aa_clear_attrs.js
 var require_aa_clear_attrs = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.ACClearAttrs = undefined;
@@ -15421,7 +15421,7 @@ var require_aa_clear_attrs = __commonJS(function(exports) {
   ], ACClearAttrs.prototype, "attrs", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/attr_spec.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/attr_spec.js
 var require_attr_spec = __commonJS(function(exports) {
   var AttrSpec_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -15443,7 +15443,7 @@ var require_attr_spec = __commonJS(function(exports) {
   ], AttrSpec);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/aa_controls.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/aa_controls.js
 var require_aa_controls = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AAControls = undefined;
@@ -15491,7 +15491,7 @@ var require_aa_controls = __commonJS(function(exports) {
   ], AAControls.prototype, "permitUnSpecified", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/issuer_serial.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/issuer_serial.js
 var require_issuer_serial = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.IssuerSerial = undefined;
@@ -15525,7 +15525,7 @@ var require_issuer_serial = __commonJS(function(exports) {
   ], IssuerSerial.prototype, "issuerUID", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/object_digest_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/object_digest_info.js
 var require_object_digest_info = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.ObjectDigestInfo = exports.DigestedObjectType = undefined;
@@ -15566,7 +15566,7 @@ var require_object_digest_info = __commonJS(function(exports) {
   ], ObjectDigestInfo.prototype, "objectDigest", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/v2_form.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/v2_form.js
 var require_v2_form = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.V2Form = undefined;
@@ -15609,7 +15609,7 @@ var require_v2_form = __commonJS(function(exports) {
   ], V2Form.prototype, "objectDigestInfo", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/attr_cert_issuer.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/attr_cert_issuer.js
 var require_attr_cert_issuer = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AttCertIssuer = undefined;
@@ -15643,7 +15643,7 @@ var require_attr_cert_issuer = __commonJS(function(exports) {
   ], AttCertIssuer);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/attr_cert_validity_period.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/attr_cert_validity_period.js
 var require_attr_cert_validity_period = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AttCertValidityPeriod = undefined;
@@ -15666,7 +15666,7 @@ var require_attr_cert_validity_period = __commonJS(function(exports) {
   ], AttCertValidityPeriod.prototype, "notAfterTime", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/holder.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/holder.js
 var require_holder = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Holder = undefined;
@@ -15711,7 +15711,7 @@ var require_holder = __commonJS(function(exports) {
   ], Holder.prototype, "objectDigestInfo", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/attribute_certificate_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/attribute_certificate_info.js
 var require_attribute_certificate_info = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AttributeCertificateInfo = exports.AttCertVersion = undefined;
@@ -15782,7 +15782,7 @@ var require_attribute_certificate_info = __commonJS(function(exports) {
   ], AttributeCertificateInfo.prototype, "extensions", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/attribute_certificate.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/attribute_certificate.js
 var require_attribute_certificate = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AttributeCertificate = undefined;
@@ -15811,7 +15811,7 @@ var require_attribute_certificate = __commonJS(function(exports) {
   ], AttributeCertificate.prototype, "signatureValue", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/class_list.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/class_list.js
 var require_class_list = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.ClassList = exports.ClassListFlags = undefined;
@@ -15831,7 +15831,7 @@ var require_class_list = __commonJS(function(exports) {
   exports.ClassList = ClassList;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/security_category.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/security_category.js
 var require_security_category = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.SecurityCategory = undefined;
@@ -15862,7 +15862,7 @@ var require_security_category = __commonJS(function(exports) {
   ], SecurityCategory.prototype, "value", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/clearance.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/clearance.js
 var require_clearance = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.Clearance = undefined;
@@ -15897,7 +15897,7 @@ var require_clearance = __commonJS(function(exports) {
   ], Clearance.prototype, "securityCategories", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/ietf_attr_syntax.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/ietf_attr_syntax.js
 var require_ietf_attr_syntax = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.IetfAttrSyntax = exports.IetfAttrSyntaxValueChoices = undefined;
@@ -15948,7 +15948,7 @@ var require_ietf_attr_syntax = __commonJS(function(exports) {
   ], IetfAttrSyntax.prototype, "values", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/object_identifiers.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/object_identifiers.js
 var require_object_identifiers2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.id_at_clearance = exports.id_at_role = exports.id_at = exports.id_aca_encAttrs = exports.id_aca_group = exports.id_aca_chargingIdentity = exports.id_aca_accessIdentity = exports.id_aca_authenticationInfo = exports.id_aca = exports.id_ce_targetInformation = exports.id_pe_ac_proxying = exports.id_pe_aaControls = exports.id_pe_ac_auditIdentity = undefined;
@@ -15968,7 +15968,7 @@ var require_object_identifiers2 = __commonJS(function(exports) {
   exports.id_at_clearance = "2.5.1.5.55";
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/target.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/target.js
 var require_target = __commonJS(function(exports) {
   var Targets_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -16051,7 +16051,7 @@ var require_target = __commonJS(function(exports) {
   ], Targets);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/proxy_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/proxy_info.js
 var require_proxy_info = __commonJS(function(exports) {
   var ProxyInfo_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -16074,7 +16074,7 @@ var require_proxy_info = __commonJS(function(exports) {
   ], ProxyInfo);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/role_syntax.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/role_syntax.js
 var require_role_syntax = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.RoleSyntax = undefined;
@@ -16107,7 +16107,7 @@ var require_role_syntax = __commonJS(function(exports) {
   ], RoleSyntax.prototype, "roleName", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/svce_auth_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/svce_auth_info.js
 var require_svce_auth_info = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.SvceAuthInfo = undefined;
@@ -16138,7 +16138,7 @@ var require_svce_auth_info = __commonJS(function(exports) {
   ], SvceAuthInfo.prototype, "authInfo", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-attr@2.11.1/node_modules/@peculiar/asn1-x509-attr/build/cjs/index.js
 var require_cjs4 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib();
@@ -16164,7 +16164,7 @@ var require_cjs4 = __commonJS(function(exports) {
   tslib_1.__exportStar(require_v2_form(), exports);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/certificate_choices.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/certificate_choices.js
 var require_certificate_choices = __commonJS(function(exports) {
   var CertificateSet_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -16232,7 +16232,7 @@ var require_certificate_choices = __commonJS(function(exports) {
   ], CertificateSet);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/content_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/content_info.js
 var require_content_info = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.ContentInfo = undefined;
@@ -16258,7 +16258,7 @@ var require_content_info = __commonJS(function(exports) {
   ], ContentInfo.prototype, "content", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/encapsulated_content_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/encapsulated_content_info.js
 var require_encapsulated_content_info = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.EncapsulatedContentInfo = exports.EncapsulatedContent = undefined;
@@ -16302,7 +16302,7 @@ var require_encapsulated_content_info = __commonJS(function(exports) {
   ], EncapsulatedContentInfo.prototype, "eContent", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/encrypted_content_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/encrypted_content_info.js
 var require_encrypted_content_info = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.EncryptedContentInfo = exports.EncryptedContent = undefined;
@@ -16362,7 +16362,7 @@ var require_encrypted_content_info = __commonJS(function(exports) {
   ], EncryptedContentInfo.prototype, "encryptedContent", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/other_key_attribute.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/other_key_attribute.js
 var require_other_key_attribute = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.OtherKeyAttribute = undefined;
@@ -16388,7 +16388,7 @@ var require_other_key_attribute = __commonJS(function(exports) {
   ], OtherKeyAttribute.prototype, "keyAttr", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/key_agree_recipient_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/key_agree_recipient_info.js
 var require_key_agree_recipient_info = __commonJS(function(exports) {
   var RecipientEncryptedKeys_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -16562,7 +16562,7 @@ var require_key_agree_recipient_info = __commonJS(function(exports) {
   ], KeyAgreeRecipientInfo.prototype, "recipientEncryptedKeys", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/key_trans_recipient_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/key_trans_recipient_info.js
 var require_key_trans_recipient_info = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.KeyTransRecipientInfo = exports.RecipientIdentifier = undefined;
@@ -16617,7 +16617,7 @@ var require_key_trans_recipient_info = __commonJS(function(exports) {
   ], KeyTransRecipientInfo.prototype, "encryptedKey", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/kek_recipient_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/kek_recipient_info.js
 var require_kek_recipient_info = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.KEKRecipientInfo = exports.KEKIdentifier = undefined;
@@ -16675,7 +16675,7 @@ var require_kek_recipient_info = __commonJS(function(exports) {
   ], KEKRecipientInfo.prototype, "encryptedKey", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/password_recipient_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/password_recipient_info.js
 var require_password_recipient_info = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.PasswordRecipientInfo = undefined;
@@ -16711,7 +16711,7 @@ var require_password_recipient_info = __commonJS(function(exports) {
   ], PasswordRecipientInfo.prototype, "encryptedKey", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/recipient_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/recipient_info.js
 var require_recipient_info = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.RecipientInfo = exports.OtherRecipientInfo = undefined;
@@ -16790,7 +16790,7 @@ var require_recipient_info = __commonJS(function(exports) {
   ], RecipientInfo);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/recipient_infos.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/recipient_infos.js
 var require_recipient_infos = __commonJS(function(exports) {
   var RecipientInfos_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -16813,7 +16813,7 @@ var require_recipient_infos = __commonJS(function(exports) {
   ], RecipientInfos);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/revocation_info_choice.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/revocation_info_choice.js
 var require_revocation_info_choice = __commonJS(function(exports) {
   var RevocationInfoChoices_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -16871,7 +16871,7 @@ var require_revocation_info_choice = __commonJS(function(exports) {
   ], RevocationInfoChoices);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/originator_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/originator_info.js
 var require_originator_info = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.OriginatorInfo = undefined;
@@ -16906,7 +16906,7 @@ var require_originator_info = __commonJS(function(exports) {
   ], OriginatorInfo.prototype, "crls", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/enveloped_data.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/enveloped_data.js
 var require_enveloped_data = __commonJS(function(exports) {
   var UnprotectedAttributes_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -16970,7 +16970,7 @@ var require_enveloped_data = __commonJS(function(exports) {
   ], EnvelopedData.prototype, "unprotectedAttrs", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/object_identifiers.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/object_identifiers.js
 var require_object_identifiers3 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.id_authData = exports.id_encryptedData = exports.id_digestedData = exports.id_envelopedData = exports.id_signedData = exports.id_data = exports.id_ct_contentInfo = undefined;
@@ -16983,7 +16983,7 @@ var require_object_identifiers3 = __commonJS(function(exports) {
   exports.id_authData = "1.2.840.113549.1.9.16.1.2";
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/signed_data.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/signed_data.js
 var require_signed_data = __commonJS(function(exports) {
   var DigestAlgorithmIdentifiers_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -17051,7 +17051,7 @@ var require_signed_data = __commonJS(function(exports) {
   ], SignedData.prototype, "signerInfos", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-cms@2.11.1/node_modules/@peculiar/asn1-cms/build/cjs/index.js
 var require_cjs5 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib();
@@ -17078,7 +17078,7 @@ var require_cjs5 = __commonJS(function(exports) {
   tslib_1.__exportStar(require_types3(), exports);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-ecc@2.11.1/node_modules/@peculiar/asn1-ecc/build/cjs/object_identifiers.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-ecc@2.11.1/node_modules/@peculiar/asn1-ecc/build/cjs/object_identifiers.js
 var require_object_identifiers4 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.id_sect571r1 = exports.id_sect571k1 = exports.id_secp521r1 = exports.id_sect409r1 = exports.id_sect409k1 = exports.id_secp384r1 = exports.id_sect283r1 = exports.id_sect283k1 = exports.id_secp256r1 = exports.id_sect233r1 = exports.id_sect233k1 = exports.id_secp224r1 = exports.id_sect163r2 = exports.id_sect163k1 = exports.id_secp192r1 = exports.id_ecdsaWithSHA512 = exports.id_ecdsaWithSHA384 = exports.id_ecdsaWithSHA256 = exports.id_ecdsaWithSHA224 = exports.id_ecdsaWithSHA1 = exports.id_ecMQV = exports.id_ecDH = exports.id_ecPublicKey = undefined;
@@ -17107,7 +17107,7 @@ var require_object_identifiers4 = __commonJS(function(exports) {
   exports.id_sect571r1 = "1.3.132.0.39";
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-ecc@2.11.1/node_modules/@peculiar/asn1-ecc/build/cjs/algorithms.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-ecc@2.11.1/node_modules/@peculiar/asn1-ecc/build/cjs/algorithms.js
 var require_algorithms = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.ecdsaWithSHA512 = exports.ecdsaWithSHA384 = exports.ecdsaWithSHA256 = exports.ecdsaWithSHA224 = exports.ecdsaWithSHA1 = undefined;
@@ -17124,7 +17124,7 @@ var require_algorithms = __commonJS(function(exports) {
   exports.ecdsaWithSHA512 = create(oid.id_ecdsaWithSHA512);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-ecc@2.11.1/node_modules/@peculiar/asn1-ecc/build/cjs/rfc3279.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-ecc@2.11.1/node_modules/@peculiar/asn1-ecc/build/cjs/rfc3279.js
 var require_rfc3279 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.SpecifiedECDomain = exports.ECPVer = exports.Curve = exports.FieldElement = exports.ECPoint = exports.FieldID = undefined;
@@ -17224,7 +17224,7 @@ var require_rfc3279 = __commonJS(function(exports) {
   ], SpecifiedECDomain);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-ecc@2.11.1/node_modules/@peculiar/asn1-ecc/build/cjs/ec_parameters.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-ecc@2.11.1/node_modules/@peculiar/asn1-ecc/build/cjs/ec_parameters.js
 var require_ec_parameters = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.ECParameters = undefined;
@@ -17254,7 +17254,7 @@ var require_ec_parameters = __commonJS(function(exports) {
   ], ECParameters);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-ecc@2.11.1/node_modules/@peculiar/asn1-ecc/build/cjs/ec_private_key.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-ecc@2.11.1/node_modules/@peculiar/asn1-ecc/build/cjs/ec_private_key.js
 var require_ec_private_key = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.ECPrivateKey = undefined;
@@ -17294,7 +17294,7 @@ var require_ec_private_key = __commonJS(function(exports) {
   ], ECPrivateKey.prototype, "publicKey", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-ecc@2.11.1/node_modules/@peculiar/asn1-ecc/build/cjs/ec_signature_value.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-ecc@2.11.1/node_modules/@peculiar/asn1-ecc/build/cjs/ec_signature_value.js
 var require_ec_signature_value = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.ECDSASigValue = undefined;
@@ -17323,7 +17323,7 @@ var require_ec_signature_value = __commonJS(function(exports) {
   ], ECDSASigValue.prototype, "s", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-ecc@2.11.1/node_modules/@peculiar/asn1-ecc/build/cjs/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-ecc@2.11.1/node_modules/@peculiar/asn1-ecc/build/cjs/index.js
 var require_cjs6 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib();
@@ -17335,7 +17335,7 @@ var require_cjs6 = __commonJS(function(exports) {
   tslib_1.__exportStar(require_rfc3279(), exports);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/object_identifiers.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/object_identifiers.js
 var require_object_identifiers5 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.id_mgf1 = exports.id_md5 = exports.id_md2 = exports.id_sha512_256 = exports.id_sha512_224 = exports.id_sha512 = exports.id_sha384 = exports.id_sha256 = exports.id_sha224 = exports.id_sha1 = exports.id_sha512_256WithRSAEncryption = exports.id_sha512_224WithRSAEncryption = exports.id_sha512WithRSAEncryption = exports.id_sha384WithRSAEncryption = exports.id_sha256WithRSAEncryption = exports.id_ssha224WithRSAEncryption = exports.id_sha224WithRSAEncryption = exports.id_sha1WithRSAEncryption = exports.id_md5WithRSAEncryption = exports.id_md2WithRSAEncryption = exports.id_RSASSA_PSS = exports.id_pSpecified = exports.id_RSAES_OAEP = exports.id_rsaEncryption = exports.id_pkcs_1 = undefined;
@@ -17366,7 +17366,7 @@ var require_object_identifiers5 = __commonJS(function(exports) {
   exports.id_mgf1 = `${exports.id_pkcs_1}.8`;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/algorithms.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/algorithms.js
 var require_algorithms2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.sha512_256WithRSAEncryption = exports.sha512_224WithRSAEncryption = exports.sha512WithRSAEncryption = exports.sha384WithRSAEncryption = exports.sha256WithRSAEncryption = exports.sha224WithRSAEncryption = exports.sha1WithRSAEncryption = exports.md5WithRSAEncryption = exports.md2WithRSAEncryption = exports.rsaEncryption = exports.pSpecifiedEmpty = exports.mgf1SHA1 = exports.sha512_256 = exports.sha512_224 = exports.sha512 = exports.sha384 = exports.sha256 = exports.sha224 = exports.sha1 = exports.md4 = exports.md2 = undefined;
@@ -17409,7 +17409,7 @@ var require_algorithms2 = __commonJS(function(exports) {
   exports.sha512_256WithRSAEncryption = create(oid.id_sha512_256WithRSAEncryption);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/parameters/rsaes_oaep.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/parameters/rsaes_oaep.js
 var require_rsaes_oaep = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.RSAES_OAEP = exports.RsaEsOaepParams = undefined;
@@ -17458,7 +17458,7 @@ var require_rsaes_oaep = __commonJS(function(exports) {
   });
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/parameters/rsassa_pss.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/parameters/rsassa_pss.js
 var require_rsassa_pss = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.RSASSA_PSS = exports.RsaSaPssParams = undefined;
@@ -17515,7 +17515,7 @@ var require_rsassa_pss = __commonJS(function(exports) {
   });
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/parameters/rsassa_pkcs1_v1_5.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/parameters/rsassa_pkcs1_v1_5.js
 var require_rsassa_pkcs1_v1_5 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.DigestInfo = undefined;
@@ -17539,7 +17539,7 @@ var require_rsassa_pkcs1_v1_5 = __commonJS(function(exports) {
   ], DigestInfo.prototype, "digest", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/parameters/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/parameters/index.js
 var require_parameters = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib();
@@ -17548,7 +17548,7 @@ var require_parameters = __commonJS(function(exports) {
   tslib_1.__exportStar(require_rsassa_pkcs1_v1_5(), exports);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/other_prime_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/other_prime_info.js
 var require_other_prime_info = __commonJS(function(exports) {
   var OtherPrimeInfos_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -17598,7 +17598,7 @@ var require_other_prime_info = __commonJS(function(exports) {
   ], OtherPrimeInfos);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/rsa_private_key.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/rsa_private_key.js
 var require_rsa_private_key = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.RSAPrivateKey = undefined;
@@ -17681,7 +17681,7 @@ var require_rsa_private_key = __commonJS(function(exports) {
   ], RSAPrivateKey.prototype, "otherPrimeInfos", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/rsa_public_key.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/rsa_public_key.js
 var require_rsa_public_key = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.RSAPublicKey = undefined;
@@ -17710,7 +17710,7 @@ var require_rsa_public_key = __commonJS(function(exports) {
   ], RSAPublicKey.prototype, "publicExponent", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-rsa@2.11.1/node_modules/@peculiar/asn1-rsa/build/cjs/index.js
 var require_cjs7 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib();
@@ -17722,7 +17722,7 @@ var require_cjs7 = __commonJS(function(exports) {
   tslib_1.__exportStar(require_rsa_public_key(), exports);
 });
 
-// ../../../node_modules/.bun/tslib@1.14.1/node_modules/tslib/tslib.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tslib@1.14.1/node_modules/tslib/tslib.js
 var require_tslib2 = __commonJS(function(exports, module) {
   /*! *****************************************************************************
   Copyright (c) Microsoft Corporation.
@@ -18134,7 +18134,7 @@ var require_tslib2 = __commonJS(function(exports, module) {
   });
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/types/lifecycle.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/types/lifecycle.js
 var require_lifecycle = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var Lifecycle;
@@ -18147,7 +18147,7 @@ var require_lifecycle = __commonJS(function(exports) {
   exports.default = Lifecycle;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/types/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/types/index.js
 var require_types4 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var lifecycle_1 = require_lifecycle();
@@ -18156,7 +18156,7 @@ var require_types4 = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/reflection-helpers.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/reflection-helpers.js
 var require_reflection_helpers = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.defineInjectionTokenMetadata = exports.getParamInfo = exports.INJECTION_TOKEN_METADATA_KEY = undefined;
@@ -18184,7 +18184,7 @@ var require_reflection_helpers = __commonJS(function(exports) {
   exports.defineInjectionTokenMetadata = defineInjectionTokenMetadata;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/providers/class-provider.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/providers/class-provider.js
 var require_class_provider = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.isClassProvider = undefined;
@@ -18194,7 +18194,7 @@ var require_class_provider = __commonJS(function(exports) {
   exports.isClassProvider = isClassProvider;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/providers/factory-provider.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/providers/factory-provider.js
 var require_factory_provider = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.isFactoryProvider = undefined;
@@ -18204,7 +18204,7 @@ var require_factory_provider = __commonJS(function(exports) {
   exports.isFactoryProvider = isFactoryProvider;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/lazy-helpers.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/lazy-helpers.js
 var require_lazy_helpers = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.delay = exports.DelayedConstructor = undefined;
@@ -18262,7 +18262,7 @@ var require_lazy_helpers = __commonJS(function(exports) {
   exports.delay = delay;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/providers/injection-token.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/providers/injection-token.js
 var require_injection_token = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.isConstructorToken = exports.isTransformDescriptor = exports.isTokenDescriptor = exports.isNormalToken = undefined;
@@ -18285,7 +18285,7 @@ var require_injection_token = __commonJS(function(exports) {
   exports.isConstructorToken = isConstructorToken;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/providers/token-provider.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/providers/token-provider.js
 var require_token_provider = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.isTokenProvider = undefined;
@@ -18295,7 +18295,7 @@ var require_token_provider = __commonJS(function(exports) {
   exports.isTokenProvider = isTokenProvider;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/providers/value-provider.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/providers/value-provider.js
 var require_value_provider = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.isValueProvider = undefined;
@@ -18305,7 +18305,7 @@ var require_value_provider = __commonJS(function(exports) {
   exports.isValueProvider = isValueProvider;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/providers/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/providers/index.js
 var require_providers = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var class_provider_1 = require_class_provider();
@@ -18330,7 +18330,7 @@ var require_providers = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/providers/provider.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/providers/provider.js
 var require_provider = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.isProvider = undefined;
@@ -18344,7 +18344,7 @@ var require_provider = __commonJS(function(exports) {
   exports.isProvider = isProvider;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/registry-base.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/registry-base.js
 var require_registry_base = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -18387,7 +18387,7 @@ var require_registry_base = __commonJS(function(exports) {
   exports.default = RegistryBase;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/registry.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/registry.js
 var require_registry2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var registry_base_1 = require_registry_base();
@@ -18397,7 +18397,7 @@ var require_registry2 = __commonJS(function(exports) {
   exports.default = Registry;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/resolution-context.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/resolution-context.js
 var require_resolution_context = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -18409,7 +18409,7 @@ var require_resolution_context = __commonJS(function(exports) {
   exports.default = ResolutionContext;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/error-helpers.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/error-helpers.js
 var require_error_helpers = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.formatErrorCtor = undefined;
@@ -18433,7 +18433,7 @@ var require_error_helpers = __commonJS(function(exports) {
   exports.formatErrorCtor = formatErrorCtor;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/types/disposable.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/types/disposable.js
 var require_disposable = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.isDisposable = undefined;
@@ -18449,7 +18449,7 @@ var require_disposable = __commonJS(function(exports) {
   exports.isDisposable = isDisposable;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/interceptors.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/interceptors.js
 var require_interceptors = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.PostResolutionInterceptors = exports.PreResolutionInterceptors = undefined;
@@ -18472,7 +18472,7 @@ var require_interceptors = __commonJS(function(exports) {
   exports.default = Interceptors;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/dependency-container.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/dependency-container.js
 var require_dependency_container = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.instance = exports.typeInfo = undefined;
@@ -18788,7 +18788,7 @@ var require_dependency_container = __commonJS(function(exports) {
   exports.default = exports.instance;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/auto-injectable.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/auto-injectable.js
 var require_auto_injectable = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var reflection_helpers_1 = require_reflection_helpers();
@@ -18824,7 +18824,7 @@ var require_auto_injectable = __commonJS(function(exports) {
   exports.default = autoInjectable;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/inject.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/inject.js
 var require_inject = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var reflection_helpers_1 = require_reflection_helpers();
@@ -18839,7 +18839,7 @@ var require_inject = __commonJS(function(exports) {
   exports.default = inject;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/injectable.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/injectable.js
 var require_injectable = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var reflection_helpers_1 = require_reflection_helpers();
@@ -18862,7 +18862,7 @@ var require_injectable = __commonJS(function(exports) {
   exports.default = injectable;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/registry.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/registry.js
 var require_registry3 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib2();
@@ -18879,7 +18879,7 @@ var require_registry3 = __commonJS(function(exports) {
   exports.default = registry;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/singleton.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/singleton.js
 var require_singleton = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var injectable_1 = require_injectable();
@@ -18893,7 +18893,7 @@ var require_singleton = __commonJS(function(exports) {
   exports.default = singleton;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/inject-all.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/inject-all.js
 var require_inject_all = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var reflection_helpers_1 = require_reflection_helpers();
@@ -18908,7 +18908,7 @@ var require_inject_all = __commonJS(function(exports) {
   exports.default = injectAll;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/inject-all-with-transform.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/inject-all-with-transform.js
 var require_inject_all_with_transform = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var reflection_helpers_1 = require_reflection_helpers();
@@ -18924,7 +18924,7 @@ var require_inject_all_with_transform = __commonJS(function(exports) {
   exports.default = injectAllWithTransform;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/inject-with-transform.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/inject-with-transform.js
 var require_inject_with_transform = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var reflection_helpers_1 = require_reflection_helpers();
@@ -18937,7 +18937,7 @@ var require_inject_with_transform = __commonJS(function(exports) {
   exports.default = injectWithTransform;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/scoped.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/scoped.js
 var require_scoped = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var injectable_1 = require_injectable();
@@ -18953,7 +18953,7 @@ var require_scoped = __commonJS(function(exports) {
   exports.default = scoped;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/decorators/index.js
 var require_decorators2 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var auto_injectable_1 = require_auto_injectable();
@@ -18994,7 +18994,7 @@ var require_decorators2 = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/factories/instance-caching-factory.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/factories/instance-caching-factory.js
 var require_instance_caching_factory = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   function instanceCachingFactory(factoryFunc) {
@@ -19009,7 +19009,7 @@ var require_instance_caching_factory = __commonJS(function(exports) {
   exports.default = instanceCachingFactory;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/factories/instance-per-container-caching-factory.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/factories/instance-per-container-caching-factory.js
 var require_instance_per_container_caching_factory = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   function instancePerContainerCachingFactory(factoryFunc) {
@@ -19026,7 +19026,7 @@ var require_instance_per_container_caching_factory = __commonJS(function(exports
   exports.default = instancePerContainerCachingFactory;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/factories/predicate-aware-class-factory.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/factories/predicate-aware-class-factory.js
 var require_predicate_aware_class_factory = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   function predicateAwareClassFactory(predicate, trueConstructor, falseConstructor, useCaching = true) {
@@ -19047,7 +19047,7 @@ var require_predicate_aware_class_factory = __commonJS(function(exports) {
   exports.default = predicateAwareClassFactory;
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/factories/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/factories/index.js
 var require_factories = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var instance_caching_factory_1 = require_instance_caching_factory();
@@ -19064,7 +19064,7 @@ var require_factories = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/tsyringe@4.10.0/node_modules/tsyringe/dist/cjs/index.js
 var require_cjs8 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib2();
@@ -19088,7 +19088,7 @@ var require_cjs8 = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/attribute.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/attribute.js
 var require_attribute3 = __commonJS(function(exports) {
   var PKCS12AttrSet_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -19128,7 +19128,7 @@ var require_attribute3 = __commonJS(function(exports) {
   ], PKCS12AttrSet);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/authenticated_safe.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/authenticated_safe.js
 var require_authenticated_safe = __commonJS(function(exports) {
   var AuthenticatedSafe_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -19151,7 +19151,7 @@ var require_authenticated_safe = __commonJS(function(exports) {
   ], AuthenticatedSafe);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/object_identifiers.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/object_identifiers.js
 var require_object_identifiers6 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.id_bagtypes = exports.id_pbewithSHAAnd40BitRC2_CBC = exports.id_pbeWithSHAAnd128BitRC2_CBC = exports.id_pbeWithSHAAnd2_KeyTripleDES_CBC = exports.id_pbeWithSHAAnd3_KeyTripleDES_CBC = exports.id_pbeWithSHAAnd40BitRC4 = exports.id_pbeWithSHAAnd128BitRC4 = exports.id_pkcs_12PbeIds = exports.id_pkcs_12 = exports.id_pkcs = exports.id_rsadsi = undefined;
@@ -19168,7 +19168,7 @@ var require_object_identifiers6 = __commonJS(function(exports) {
   exports.id_bagtypes = `${exports.id_pkcs_12}.10.1`;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/bags/types.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/bags/types.js
 var require_types5 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.id_pkcs_9 = exports.id_SafeContents = exports.id_SecretBag = exports.id_CRLBag = exports.id_certBag = exports.id_pkcs8ShroudedKeyBag = exports.id_keyBag = undefined;
@@ -19182,7 +19182,7 @@ var require_types5 = __commonJS(function(exports) {
   exports.id_pkcs_9 = "1.2.840.113549.1.9";
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/bags/cert_bag.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/bags/cert_bag.js
 var require_cert_bag = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.id_sdsiCertificate = exports.id_x509Certificate = exports.id_certTypes = exports.CertBag = undefined;
@@ -19212,7 +19212,7 @@ var require_cert_bag = __commonJS(function(exports) {
   exports.id_sdsiCertificate = `${exports.id_certTypes}.2`;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/bags/crl_bag.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/bags/crl_bag.js
 var require_crl_bag = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.id_x509CRL = exports.id_crlTypes = exports.CRLBag = undefined;
@@ -19241,7 +19241,7 @@ var require_crl_bag = __commonJS(function(exports) {
   exports.id_x509CRL = `${exports.id_crlTypes}.1`;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pkcs8@2.11.1/node_modules/@peculiar/asn1-pkcs8/build/cjs/encrypted_private_key_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pkcs8@2.11.1/node_modules/@peculiar/asn1-pkcs8/build/cjs/encrypted_private_key_info.js
 var require_encrypted_private_key_info = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.EncryptedPrivateKeyInfo = exports.EncryptedData = undefined;
@@ -19269,7 +19269,7 @@ var require_encrypted_private_key_info = __commonJS(function(exports) {
   ], EncryptedPrivateKeyInfo.prototype, "encryptedData", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pkcs8@2.11.1/node_modules/@peculiar/asn1-pkcs8/build/cjs/private_key_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pkcs8@2.11.1/node_modules/@peculiar/asn1-pkcs8/build/cjs/private_key_info.js
 var require_private_key_info = __commonJS(function(exports) {
   var Attributes_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -19328,7 +19328,7 @@ var require_private_key_info = __commonJS(function(exports) {
   ], PrivateKeyInfo.prototype, "attributes", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pkcs8@2.11.1/node_modules/@peculiar/asn1-pkcs8/build/cjs/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pkcs8@2.11.1/node_modules/@peculiar/asn1-pkcs8/build/cjs/index.js
 var require_cjs9 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib();
@@ -19336,7 +19336,7 @@ var require_cjs9 = __commonJS(function(exports) {
   tslib_1.__exportStar(require_private_key_info(), exports);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/bags/key_bag.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/bags/key_bag.js
 var require_key_bag = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.KeyBag = undefined;
@@ -19351,7 +19351,7 @@ var require_key_bag = __commonJS(function(exports) {
   ], KeyBag);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/bags/pkcs8_shrouded_key_bag.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/bags/pkcs8_shrouded_key_bag.js
 var require_pkcs8_shrouded_key_bag = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.PKCS8ShroudedKeyBag = undefined;
@@ -19366,7 +19366,7 @@ var require_pkcs8_shrouded_key_bag = __commonJS(function(exports) {
   ], PKCS8ShroudedKeyBag);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/bags/secret_bag.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/bags/secret_bag.js
 var require_secret_bag = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.SecretBag = undefined;
@@ -19392,7 +19392,7 @@ var require_secret_bag = __commonJS(function(exports) {
   ], SecretBag.prototype, "secretValue", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/bags/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/bags/index.js
 var require_bags = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib();
@@ -19404,7 +19404,7 @@ var require_bags = __commonJS(function(exports) {
   tslib_1.__exportStar(require_types5(), exports);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/mac_data.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/mac_data.js
 var require_mac_data = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.MacData = undefined;
@@ -19435,7 +19435,7 @@ var require_mac_data = __commonJS(function(exports) {
   ], MacData.prototype, "iterations", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/pfx.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/pfx.js
 var require_pfx = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.PFX = undefined;
@@ -19467,7 +19467,7 @@ var require_pfx = __commonJS(function(exports) {
   ], PFX.prototype, "macData", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/safe_bag.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/safe_bag.js
 var require_safe_bag = __commonJS(function(exports) {
   var SafeContents_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -19516,7 +19516,7 @@ var require_safe_bag = __commonJS(function(exports) {
   ], SafeContents);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pfx@2.11.1/node_modules/@peculiar/asn1-pfx/build/cjs/index.js
 var require_cjs10 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib();
@@ -19529,7 +19529,7 @@ var require_cjs10 = __commonJS(function(exports) {
   tslib_1.__exportStar(require_safe_bag(), exports);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-pkcs9@2.11.1/node_modules/@peculiar/asn1-pkcs9/build/cjs/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-pkcs9@2.11.1/node_modules/@peculiar/asn1-pkcs9/build/cjs/index.js
 var require_cjs11 = __commonJS(function(exports) {
   var ExtensionRequest_1;
   var ExtendedCertificateAttributes_1;
@@ -19839,7 +19839,7 @@ var require_cjs11 = __commonJS(function(exports) {
   ], SMIMECapabilities);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-post-quantum@2.11.1/node_modules/@peculiar/asn1-x509-post-quantum/build/cjs/composite_signatures.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-post-quantum@2.11.1/node_modules/@peculiar/asn1-x509-post-quantum/build/cjs/composite_signatures.js
 var require_composite_signatures = __commonJS(function(exports) {
   var CompositeParams_1;
   var CompositeSignatureValue_1;
@@ -19877,7 +19877,7 @@ var require_composite_signatures = __commonJS(function(exports) {
   ], CompositeSignatureValue);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-asym-key@2.11.1/node_modules/@peculiar/asn1-asym-key/build/cjs/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-asym-key@2.11.1/node_modules/@peculiar/asn1-asym-key/build/cjs/index.js
 var require_cjs12 = __commonJS(function(exports) {
   var AsymmetricKeyPackage_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -19970,7 +19970,7 @@ var require_cjs12 = __commonJS(function(exports) {
   } });
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-post-quantum@2.11.1/node_modules/@peculiar/asn1-x509-post-quantum/build/cjs/composite_keys.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-post-quantum@2.11.1/node_modules/@peculiar/asn1-x509-post-quantum/build/cjs/composite_keys.js
 var require_composite_keys = __commonJS(function(exports) {
   var CompositePublicKey_1;
   var CompositePrivateKey_1;
@@ -20025,7 +20025,7 @@ var require_composite_keys = __commonJS(function(exports) {
   ], CompositePrivateKey);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-post-quantum@2.11.1/node_modules/@peculiar/asn1-x509-post-quantum/build/cjs/object_identifiers.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-post-quantum@2.11.1/node_modules/@peculiar/asn1-x509-post-quantum/build/cjs/object_identifiers.js
 var require_object_identifiers7 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.id_slh_dsa_shake_256f = exports.id_slh_dsa_shake_256s = exports.id_slh_dsa_shake_192f = exports.id_slh_dsa_shake_192s = exports.id_slh_dsa_shake_128f = exports.id_slh_dsa_shake_128s = exports.id_slh_dsa_sha2_256f = exports.id_slh_dsa_sha2_256s = exports.id_slh_dsa_sha2_192f = exports.id_slh_dsa_sha2_192s = exports.id_slh_dsa_sha2_128f = exports.id_slh_dsa_sha2_128s = exports.id_ml_dsa_87 = exports.id_ml_dsa_65 = exports.id_ml_dsa_44 = undefined;
@@ -20047,7 +20047,7 @@ var require_object_identifiers7 = __commonJS(function(exports) {
   exports.id_slh_dsa_shake_256f = `${id_sigAlgs}.31`;
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-x509-post-quantum@2.11.1/node_modules/@peculiar/asn1-x509-post-quantum/build/cjs/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-x509-post-quantum@2.11.1/node_modules/@peculiar/asn1-x509-post-quantum/build/cjs/index.js
 var require_cjs13 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib();
@@ -20056,7 +20056,7 @@ var require_cjs13 = __commonJS(function(exports) {
   tslib_1.__exportStar(require_object_identifiers7(), exports);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-csr@2.11.1/node_modules/@peculiar/asn1-csr/build/cjs/attributes.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-csr@2.11.1/node_modules/@peculiar/asn1-csr/build/cjs/attributes.js
 var require_attributes2 = __commonJS(function(exports) {
   var Attributes_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -20079,7 +20079,7 @@ var require_attributes2 = __commonJS(function(exports) {
   ], Attributes);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-csr@2.11.1/node_modules/@peculiar/asn1-csr/build/cjs/certification_request_info.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-csr@2.11.1/node_modules/@peculiar/asn1-csr/build/cjs/certification_request_info.js
 var require_certification_request_info = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.CertificationRequestInfo = undefined;
@@ -20117,7 +20117,7 @@ var require_certification_request_info = __commonJS(function(exports) {
   ], CertificationRequestInfo.prototype, "attributes", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-csr@2.11.1/node_modules/@peculiar/asn1-csr/build/cjs/certification_request.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-csr@2.11.1/node_modules/@peculiar/asn1-csr/build/cjs/certification_request.js
 var require_certification_request = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.CertificationRequest = undefined;
@@ -20150,7 +20150,7 @@ var require_certification_request = __commonJS(function(exports) {
   ], CertificationRequest.prototype, "signature", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-csr@2.11.1/node_modules/@peculiar/asn1-csr/build/cjs/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-csr@2.11.1/node_modules/@peculiar/asn1-csr/build/cjs/index.js
 var require_cjs14 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib();
@@ -20159,7 +20159,7 @@ var require_cjs14 = __commonJS(function(exports) {
   tslib_1.__exportStar(require_certification_request_info(), exports);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-android@2.11.1/node_modules/@peculiar/asn1-android/build/cjs/key_description.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-android@2.11.1/node_modules/@peculiar/asn1-android/build/cjs/key_description.js
 var require_key_description = __commonJS(function(exports) {
   var IntegerSet_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -20685,7 +20685,7 @@ var require_key_description = __commonJS(function(exports) {
   ], KeyMintKeyDescription.prototype, "hardwareEnforced", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-android@2.11.1/node_modules/@peculiar/asn1-android/build/cjs/nonstandard.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-android@2.11.1/node_modules/@peculiar/asn1-android/build/cjs/nonstandard.js
 var require_nonstandard = __commonJS(function(exports) {
   var NonStandardAuthorizationList_1;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -20796,7 +20796,7 @@ var require_nonstandard = __commonJS(function(exports) {
   ], NonStandardKeyMintKeyDescription);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-android@2.11.1/node_modules/@peculiar/asn1-android/build/cjs/attestation.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-android@2.11.1/node_modules/@peculiar/asn1-android/build/cjs/attestation.js
 var require_attestation = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   exports.AttestationApplicationId = exports.AttestationPackageInfo = undefined;
@@ -20840,7 +20840,7 @@ var require_attestation = __commonJS(function(exports) {
   ], AttestationApplicationId.prototype, "signatureDigests", undefined);
 });
 
-// ../../../node_modules/.bun/@peculiar+asn1-android@2.11.1/node_modules/@peculiar/asn1-android/build/cjs/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+asn1-android@2.11.1/node_modules/@peculiar/asn1-android/build/cjs/index.js
 var require_cjs15 = __commonJS(function(exports) {
   Object.defineProperty(exports, "__esModule", { value: true });
   var tslib_1 = require_tslib();
@@ -21012,6 +21012,7 @@ __export(exports_src, {
   Cursor: () => Cursor,
   DEFAULT_PAGE_LIMIT: () => DEFAULT_PAGE_LIMIT,
   DIAGNOSTIC_SEVERITIES: () => DIAGNOSTIC_SEVERITIES,
+  DashboardAttention: () => DashboardAttention,
   DashboardRemovals: () => DashboardRemovals,
   DashboardUserId: () => DashboardUserId,
   Diagnostic: () => Diagnostic,
@@ -21140,6 +21141,9 @@ __export(exports_src, {
   MAX_MESSAGE_CHOICES: () => MAX_MESSAGE_CHOICES,
   MAX_MESSAGE_CHOICE_LENGTH: () => MAX_MESSAGE_CHOICE_LENGTH,
   MAX_MESSAGE_LENGTH: () => MAX_MESSAGE_LENGTH,
+  MAX_NOTIFICATIONS_PER_SEEN: () => MAX_NOTIFICATIONS_PER_SEEN,
+  MAX_NOTIFICATION_DETAIL_LENGTH: () => MAX_NOTIFICATION_DETAIL_LENGTH,
+  MAX_NOTIFICATION_TITLE_LENGTH: () => MAX_NOTIFICATION_TITLE_LENGTH,
   MAX_ONBOARDING_ACTIVITY: () => MAX_ONBOARDING_ACTIVITY,
   MAX_ONBOARDING_ALTERNATIVES: () => MAX_ONBOARDING_ALTERNATIVES,
   MAX_ONBOARDING_CHOICES: () => MAX_ONBOARDING_CHOICES,
@@ -21165,6 +21169,10 @@ __export(exports_src, {
   MAX_USER_AGENT_LENGTH: () => MAX_USER_AGENT_LENGTH,
   MAX_VOICE_CLIP_BYTES: () => MAX_VOICE_CLIP_BYTES,
   MAX_VOICE_CLIP_MS: () => MAX_VOICE_CLIP_MS,
+  MAX_WALLET_DESKTOP_COORDINATE: () => MAX_WALLET_DESKTOP_COORDINATE,
+  MAX_WALLET_DESKTOP_FRAME_BASE64: () => MAX_WALLET_DESKTOP_FRAME_BASE64,
+  MAX_WALLET_DESKTOP_SCROLL: () => MAX_WALLET_DESKTOP_SCROLL,
+  MAX_WALLET_DESKTOP_TEXT: () => MAX_WALLET_DESKTOP_TEXT,
   MAX_WALLET_FIELDS: () => MAX_WALLET_FIELDS,
   MAX_WALLET_FIELD_LABEL_LENGTH: () => MAX_WALLET_FIELD_LABEL_LENGTH,
   MAX_WALLET_FIELD_VALUE_LENGTH: () => MAX_WALLET_FIELD_VALUE_LENGTH,
@@ -21181,6 +21189,7 @@ __export(exports_src, {
   MESSAGE_STATUSES: () => MESSAGE_STATUSES,
   ME_ROUTES: () => ME_ROUTES,
   MIN_INTERVAL_SECONDS: () => MIN_INTERVAL_SECONDS,
+  MarkNotificationsSeenBody: () => MarkNotificationsSeenBody,
   MarkSeenBody: () => MarkSeenBody,
   McpServerUrl: () => McpServerUrl,
   Me: () => Me,
@@ -21191,6 +21200,17 @@ __export(exports_src, {
   Message: () => Message,
   MessageId: () => MessageId,
   Money: () => Money,
+  NOTIFICATION_AUDIENCES: () => NOTIFICATION_AUDIENCES,
+  NOTIFICATION_KINDS: () => NOTIFICATION_KINDS,
+  NOTIFICATION_ROUTES: () => NOTIFICATION_ROUTES,
+  Notification: () => Notification,
+  NotificationCounts: () => NotificationCounts,
+  NotificationId: () => NotificationId,
+  NotificationKind: () => NotificationKind,
+  NotificationPage: () => NotificationPage,
+  NotificationPageReader: () => NotificationPageReader,
+  NotificationReader: () => NotificationReader,
+  NotificationTarget: () => NotificationTarget,
   OCCURRENCE_REASONS: () => OCCURRENCE_REASONS,
   OCCURRENCE_STATES: () => OCCURRENCE_STATES,
   ONBOARDING_ACTIVITY_STATUSES: () => ONBOARDING_ACTIVITY_STATUSES,
@@ -21307,6 +21327,7 @@ __export(exports_src, {
   SendMessageBody: () => SendMessageBody,
   SendMessageResult: () => SendMessageResult,
   SendMessageResultReader: () => SendMessageResultReader,
+  SendWalletDesktopInputBody: () => SendWalletDesktopInputBody,
   Session: () => Session,
   SessionId: () => SessionId,
   SessionListQuery: () => SessionListQuery,
@@ -21422,11 +21443,16 @@ __export(exports_src, {
   VOICE_ROUTES: () => VOICE_ROUTES,
   ValidateBookBody: () => ValidateBookBody,
   VoiceClip: () => VoiceClip,
+  WALLET_DESKTOP_ROUTES: () => WALLET_DESKTOP_ROUTES,
   WALLET_REQUEST_PROBLEMS: () => WALLET_REQUEST_PROBLEMS,
   WALLET_ROUTES: () => WALLET_ROUTES,
   WALLET_SIGN_IN_OUTCOMES: () => WALLET_SIGN_IN_OUTCOMES,
   WALLET_STATES: () => WALLET_STATES,
   WALLET_VERIFICATION_STATES: () => WALLET_VERIFICATION_STATES,
+  WalletDesktopFrame: () => WalletDesktopFrame,
+  WalletDesktopInput: () => WalletDesktopInput,
+  WalletDesktopStatus: () => WalletDesktopStatus,
+  WalletDesktopUnavailableReason: () => WalletDesktopUnavailableReason,
   WalletFieldInfo: () => WalletFieldInfo,
   WalletFieldInput: () => WalletFieldInput,
   WalletOrigin: () => WalletOrigin,
@@ -21477,7 +21503,7 @@ __export(exports_src, {
   valueSet: () => valueSet
 });
 
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/iso.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/iso.js
 var exports_iso = {};
 __export(exports_iso, {
   ZodISODate: () => ZodISODate,
@@ -21490,7 +21516,7 @@ __export(exports_iso, {
   time: () => time2
 });
 
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/coerce.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/coerce.js
 var exports_coerce = {};
 __export(exports_coerce, {
   bigint: () => bigint2,
@@ -21505,11 +21531,13 @@ var exports_src2 = {};
 __export(exports_src2, {
   ACCESS_TICKET_MAX_LIFETIME_MS: () => ACCESS_TICKET_MAX_LIFETIME_MS,
   ACCESS_TICKET_MAX_SKEW_MS: () => ACCESS_TICKET_MAX_SKEW_MS,
+  ATTENTION_KINDS: () => ATTENTION_KINDS,
   AUTH_TIMEOUT_MS: () => AUTH_TIMEOUT_MS,
   AccessTicket: () => AccessTicket,
   AnyHeartbeat: () => AnyHeartbeat,
   Artifact: () => Artifact,
   ArtifactName: () => ArtifactName,
+  AttentionKind: () => AttentionKind,
   BundlePath: () => BundlePath,
   CLOSE_CODE: () => CLOSE_CODE,
   CONFORMANCE_TRUST_FILE_ENV: () => CONFORMANCE_TRUST_FILE_ENV,
@@ -21547,6 +21575,7 @@ __export(exports_src2, {
   HEARTBEAT_SIGNATURE_HEADER: () => HEARTBEAT_SIGNATURE_HEADER,
   Heartbeat: () => Heartbeat,
   HeartbeatAck: () => HeartbeatAck,
+  HeartbeatAttention: () => HeartbeatAttention,
   HeartbeatReply: () => HeartbeatReply,
   HeartbeatV2: () => HeartbeatV2,
   Hostname: () => Hostname2,
@@ -21560,6 +21589,7 @@ __export(exports_src2, {
   MAX_FRAME_PAYLOAD_BYTES: () => MAX_FRAME_PAYLOAD_BYTES,
   MAX_HANDSHAKE_MESSAGE_BYTES: () => MAX_HANDSHAKE_MESSAGE_BYTES,
   MAX_HEARTBEAT_ACKS: () => MAX_HEARTBEAT_ACKS,
+  MAX_HEARTBEAT_ATTENTION: () => MAX_HEARTBEAT_ATTENTION,
   MAX_HEARTBEAT_COUNT: () => MAX_HEARTBEAT_COUNT,
   MAX_HEARTBEAT_REVOCATIONS: () => MAX_HEARTBEAT_REVOCATIONS,
   MAX_PROTOCOL_VERSION: () => MAX_PROTOCOL_VERSION,
@@ -21619,6 +21649,7 @@ __export(exports_src2, {
   SignedRelease: () => SignedRelease,
   StagingTrustPolicy: () => StagingTrustPolicy,
   StreamId: () => StreamId,
+  SuspensionReason: () => SuspensionReason,
   TUNNEL_CLOSE_CODE: () => TUNNEL_CLOSE_CODE,
   TUNNEL_FEATURES: () => TUNNEL_FEATURES,
   TUNNEL_PATH: () => TUNNEL_PATH,
@@ -21629,6 +21660,7 @@ __export(exports_src2, {
   TolerantProblemDetails: () => TolerantProblemDetails,
   TolerantRegisterEngineResponse: () => TolerantRegisterEngineResponse,
   TolerantRegistryEntry: () => TolerantRegistryEntry,
+  TolerantUnlinkResponse: () => TolerantUnlinkResponse,
   TrustPolicy: () => TrustPolicy,
   TunnelAuth: () => TunnelAuth,
   TunnelChallenge: () => TunnelChallenge,
@@ -21638,12 +21670,23 @@ __export(exports_src2, {
   TunnelReject: () => TunnelReject,
   TunnelRejectReason: () => TunnelRejectReason,
   UI_BUNDLE_ENTRY: () => UI_BUNDLE_ENTRY,
+  UNLINK_ERROR_CODE: () => UNLINK_ERROR_CODE,
+  UNLINK_MAX_SKEW_MS: () => UNLINK_MAX_SKEW_MS,
+  UNLINK_NONCE_BYTES: () => UNLINK_NONCE_BYTES,
+  UNLINK_NONCE_LIFETIME_MS: () => UNLINK_NONCE_LIFETIME_MS,
+  UNLINK_REQUEST_MAX_BYTES: () => UNLINK_REQUEST_MAX_BYTES,
+  UNLINK_RESPONSE_MAX_BYTES: () => UNLINK_RESPONSE_MAX_BYTES,
+  UNLINK_SIGNATURE_HEADER: () => UNLINK_SIGNATURE_HEADER,
   UiBundleFile: () => UiBundleFile,
   UiBundleManifest: () => UiBundleManifest,
+  UnlinkNonce: () => UnlinkNonce,
+  UnlinkRequest: () => UnlinkRequest,
+  UnlinkResponse: () => UnlinkResponse,
   UpdateState: () => UpdateState,
   WorkflowIdentity: () => WorkflowIdentity,
   buildHeartbeat: () => buildHeartbeat,
   buildHeartbeatV2: () => buildHeartbeatV2,
+  buildUnlinkRequest: () => buildUnlinkRequest,
   bytesEqual: () => bytesEqual,
   checkCertificateClaims: () => checkCertificateClaims,
   checkRegistrationResponse: () => checkRegistrationResponse,
@@ -21685,6 +21728,7 @@ __export(exports_src2, {
   isStagingPolicy: () => isStagingPolicy,
   negotiateTunnel: () => negotiateTunnel,
   newOwnerSetupSecret: () => newOwnerSetupSecret,
+  newUnlinkNonce: () => newUnlinkNonce,
   ownerSetupCommitment: () => ownerSetupCommitment,
   ownerSetupCommitmentDigest: () => ownerSetupCommitmentDigest,
   pae: () => pae,
@@ -21708,8 +21752,10 @@ __export(exports_src2, {
   signMemberRevocation: () => signMemberRevocation,
   signRegistration: () => signRegistration,
   signTunnelAuth: () => signTunnelAuth,
+  signUnlink: () => signUnlink,
   signingInput: () => signingInput,
   tunnelAuthInput: () => tunnelAuthInput,
+  unlinkPath: () => unlinkPath,
   utf8Encode: () => utf8Encode,
   verifyAccessTicket: () => verifyAccessTicket,
   verifyArtifact: () => verifyArtifact,
@@ -21721,7 +21767,8 @@ __export(exports_src2, {
   verifyMemberRevocation: () => verifyMemberRevocation,
   verifyRegistration: () => verifyRegistration,
   verifyRelease: () => verifyRelease,
-  verifyTunnelAuth: () => verifyTunnelAuth
+  verifyTunnelAuth: () => verifyTunnelAuth,
+  verifyUnlink: () => verifyUnlink
 });
 
 // ../../../packages/release-tools/src/index.ts
@@ -21749,7 +21796,7 @@ __export(exports_src3, {
   writeTar: () => writeTar
 });
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/index.js
 var exports_esm2 = {};
 __export(exports_esm2, {
   BaseMetadataService: () => BaseMetadataService,
@@ -21764,7 +21811,7 @@ __export(exports_esm2, {
   verifyRegistrationResponse: () => verifyRegistrationResponse
 });
 
-// ../../../node_modules/.bun/@peculiar+x509@2.2.0/node_modules/@peculiar/x509/build/x509.cjs.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+x509@2.2.0/node_modules/@peculiar/x509/build/x509.cjs.js
 var exports_x509_cjs = {};
 __exportCjs(exports_x509_cjs, {
   EcAlgorithm: () => $EcAlgorithm,
@@ -21938,7 +21985,7 @@ var MAX_USER_AGENT_LENGTH = 512;
 var MAX_AUDIT_DETAILS_BYTES = 16 * 1024;
 var MAX_AUDIT_DETAILS_DEPTH = 8;
 var MAX_AUDIT_TARGET_NAME_LENGTH = 256;
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
   const values = Object.entries(entries).filter(([k, _]) => numericValues.indexOf(+k) === -1).map(([_, v]) => v);
@@ -22515,7 +22562,7 @@ function constantCatch(value) {
   return fn;
 }
 
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/core.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/core.js
 var _a;
 var NEVER = /* @__PURE__ */ Object.freeze({
   status: "aborted"
@@ -22636,7 +22683,7 @@ function config(newConfig) {
     Object.assign(globalConfig, newConfig);
   return globalConfig;
 }
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/errors.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/errors.js
 function _getMessage() {
   const internals = this._zod;
   internals.message ?? (internals.message = JSON.stringify(internals.def, jsonStringifyReplacer, 2));
@@ -22751,7 +22798,7 @@ function formatError(error, mapper = (issue) => issue.message) {
   return fieldErrors;
 }
 
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/parse.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/parse.js
 function finalizeParams(callee, params) {
   return { callee: params?.callee ?? callee, Err: params?.Err };
 }
@@ -22898,7 +22945,7 @@ var _safeEncodeAsync = (_Err) => async (schema, value, _ctx) => {
 var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
   return _safeParseAsync(_Err)(schema, value, _ctx);
 };
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/regexes.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/regexes.js
 var cuid = /^[cC][0-9a-z]{6,}$/;
 var cuid2 = /^[0-9a-z]+$/;
 var ulid = /^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$/;
@@ -22958,7 +23005,7 @@ var _null = /^null$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/checks.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a;
   inst._zod ?? (inst._zod = {});
@@ -23309,7 +23356,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/doc.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/doc.js
 class Doc {
   constructor(args = [], closed = {}) {
     this.content = [];
@@ -23351,14 +23398,14 @@ ${content.join(`
   }
 }
 
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/versions.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 6,
   patch: 7
 };
 
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/schemas.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a;
   inst ?? (inst = {});
@@ -24600,6 +24647,129 @@ function handleIntersectionResults(result, left, right) {
   result.value = merged.data;
   return result;
 }
+var $ZodTuple = /* @__PURE__ */ $constructor("$ZodTuple", (inst, def) => {
+  $ZodType.init(inst, def);
+  const items = def.items;
+  const memo = globalConfig.memoizer;
+  memo?.attach(inst);
+  inst._zod.parse = (payload, ctx) => {
+    const input = payload.value;
+    if (!Array.isArray(input)) {
+      payload.issues.push({
+        input,
+        inst,
+        expected: "tuple",
+        code: "invalid_type"
+      });
+      return payload;
+    }
+    payload.value = memo ? memo.alloc(inst, payload, [], ctx) : [];
+    const proms = [];
+    const optinStart = getTupleOptStart(items, "optin");
+    const optoutStart = getTupleOptStart(items, "optout");
+    if (!def.rest) {
+      if (input.length < optinStart) {
+        payload.issues.push({
+          code: "too_small",
+          minimum: optinStart,
+          inclusive: true,
+          input,
+          inst,
+          origin: "array"
+        });
+        return payload;
+      }
+      if (input.length > items.length) {
+        payload.issues.push({
+          code: "too_big",
+          maximum: items.length,
+          inclusive: true,
+          input,
+          inst,
+          origin: "array"
+        });
+      }
+    }
+    const itemResults = new Array(items.length);
+    const abortEarly = def.rest ? ctx?.abortEarly : undefined;
+    let itemAborted = false;
+    for (let i = 0;i < items.length; i++) {
+      const r = items[i]._zod.run({ value: input[i], issues: [] }, ctx);
+      if (r instanceof Promise) {
+        proms.push(r.then((rr) => {
+          itemResults[i] = rr;
+        }));
+      } else {
+        itemResults[i] = r;
+        if (abortEarly && !itemAborted && r.issues.length)
+          itemAborted = aborted(r);
+      }
+    }
+    if (def.rest && !itemAborted) {
+      let i = items.length - 1;
+      const rest = input.slice(items.length);
+      let seen = payload.issues.length;
+      for (const el of rest) {
+        if (abortEarly && payload.issues.length !== seen) {
+          if (aborted(payload, seen))
+            break;
+          seen = payload.issues.length;
+        }
+        i++;
+        const result = def.rest._zod.run({ value: el, issues: [] }, ctx);
+        if (result instanceof Promise) {
+          proms.push(result.then((r) => handleTupleResult(r, payload, i)));
+        } else {
+          handleTupleResult(result, payload, i);
+        }
+      }
+    }
+    if (proms.length) {
+      return Promise.all(proms).then(() => handleTupleResults(itemResults, payload, items, input, optoutStart));
+    }
+    return handleTupleResults(itemResults, payload, items, input, optoutStart);
+  };
+});
+function getTupleOptStart(items, key) {
+  for (let i = items.length - 1;i >= 0; i--) {
+    const omittable = key === "optin" ? items[i]._zod.optin !== undefined : items[i]._zod.optout === "optional";
+    if (!omittable)
+      return i + 1;
+  }
+  return 0;
+}
+function handleTupleResult(result, final, index) {
+  if (result.issues.length) {
+    final.issues.push(...prefixIssues(index, result.issues));
+  }
+  final.value[index] = result.value;
+}
+function handleTupleResults(itemResults, final, items, input, optoutStart) {
+  for (let i = 0;i < items.length; i++) {
+    const r = itemResults[i];
+    const isPresent = i < input.length;
+    if (!isPresent && i >= optoutStart && items[i]._zod.optin === "optional") {
+      final.value.length = i;
+      break;
+    }
+    if (r.issues.length) {
+      if (!isPresent && i >= optoutStart) {
+        final.value.length = i;
+        break;
+      }
+      final.issues.push(...prefixIssues(i, r.issues));
+    }
+    final.value[i] = r.value;
+  }
+  for (let i = final.value.length - 1;i >= input.length; i--) {
+    if (items[i]._zod.optout === "optional" && final.value[i] === undefined) {
+      final.value.length = i;
+    } else {
+      break;
+    }
+  }
+  return final;
+}
 var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
   $ZodType.init(inst, def);
   const memo = globalConfig.memoizer;
@@ -25073,7 +25243,7 @@ function handleRefineResult(result, payload, input, inst) {
     payload.issues.push(issue(_iss));
   }
 }
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/memoizer.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/memoizer.js
 class $ZodCyclicError extends Error {
   constructor() {
     super(`Cannot parse a reference cycle that closes through a transform`);
@@ -25342,7 +25512,7 @@ function isBackEdge(ctx, value) {
   const backEdges = ctx[STATE]?.backEdges;
   return backEdges !== undefined && isRef(value) && backEdges.has(value);
 }
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/locales/en.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/locales/en.js
 var error = () => {
   const Sizable = {
     string: { unit: "characters", verb: "to have" },
@@ -25464,7 +25634,7 @@ function en_default() {
     localeError: error()
   };
 }
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/registries.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/registries.js
 var _a2;
 class $ZodRegistry {
   constructor() {
@@ -25511,7 +25681,7 @@ function registry() {
 }
 (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/api.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/api.js
 function snapshotChecks(def) {
   if (def.checks)
     def.checks = [...def.checks];
@@ -25999,7 +26169,7 @@ function _check(fn, params) {
   ch._zod.check = fn;
   return ch;
 }
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/to-json-schema.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/to-json-schema.js
 function assignProps(target, ...sources) {
   for (const source of sources) {
     for (const key of Reflect.ownKeys(source)) {
@@ -26522,7 +26692,7 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   extractDefs(ctx, schema);
   return finalize(ctx, schema);
 };
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/json-schema-processors.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/json-schema-processors.js
 var narrowMin = (agg, key, value) => {
   if (agg[key] === undefined || value > agg[key])
     agg[key] = value;
@@ -27265,7 +27435,7 @@ function toJSONSchema(input, params) {
   extractDefs(ctx, input);
   return finalize(ctx, input);
 }
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/errors.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/errors.js
 var _installedErrorProtos = /* @__PURE__ */ new WeakSet([Object.prototype, Error.prototype]);
 function _lazyMethod(proto, key, make) {
   Object.defineProperty(proto, key, {
@@ -27310,7 +27480,7 @@ var ZodRealError = /* @__PURE__ */ $constructor("ZodError", initializer2, undefi
   Parent: Error
 });
 
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/parse.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/parse.js
 var parse2 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -27324,7 +27494,7 @@ var safeDecode = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/schemas.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/schemas.js
 function _ensureDefaultLocale() {
   if (!globalConfig.localeError)
     config(en_default());
@@ -27741,6 +27911,9 @@ var ZodBase64 = /* @__PURE__ */ $constructor("ZodBase64", (inst, def) => {
   $ZodBase64.init(inst, def);
   ZodStringFormat.init(inst, def);
 });
+function base642(params) {
+  return _base64(ZodBase64, params);
+}
 var ZodBase64URL = /* @__PURE__ */ $constructor("ZodBase64URL", (inst, def) => {
   $ZodBase64URL.init(inst, def);
   ZodStringFormat.init(inst, def);
@@ -28047,6 +28220,39 @@ function intersection(left, right) {
     type: "intersection",
     left,
     right
+  });
+}
+var ZodTuple = /* @__PURE__ */ $constructor("ZodTuple", (inst, def) => {
+  _ensureDefaultMemoizer();
+  $ZodTuple.init(inst, def);
+  ZodType.init(inst, def);
+  inst._zod.processJSONSchema = (ctx, json, params) => tupleProcessor(inst, ctx, json, params);
+}, {
+  rest(rest) {
+    return this.clone({
+      ...this._zod.def,
+      rest
+    });
+  },
+  partial() {
+    const def = this._zod.def;
+    if (def.checks?.length)
+      throw new Error(".partial() cannot be used on tuple schemas containing refinements");
+    return this.clone({
+      ...def,
+      items: def.items.map((item) => new ZodOptional({ type: "optional", innerType: item }))
+    });
+  }
+});
+function tuple(items, _paramsOrRest, _params) {
+  const hasRest = _paramsOrRest instanceof $ZodType;
+  const params = hasRest ? _params : _paramsOrRest;
+  const rest = hasRest ? _paramsOrRest : null;
+  return new ZodTuple({
+    type: "tuple",
+    items,
+    rest,
+    ...normalizeParams(params)
   });
 }
 var ZodRecord = /* @__PURE__ */ $constructor("ZodRecord", (inst, def) => {
@@ -28369,7 +28575,7 @@ function preprocess(fn, schema) {
     out: schema
   });
 }
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/iso.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/iso.js
 function datetime2(params) {
   return _isoDateTime(ZodISODateTime, params);
 }
@@ -28382,7 +28588,7 @@ function time2(params) {
 function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
-// ../../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/coerce.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/coerce.js
 function string3(params) {
   return _coercedString(ZodString, params);
 }
@@ -28617,12 +28823,13 @@ var KNOWN_CAPABILITIES = {
   onboarding: { id: "onboarding", version: 1 },
   wallet: { id: "wallet", version: 1 },
   walletSignIn: { id: "wallet-sign-in", version: 1 },
-  computerControl: { id: "computer-control", version: 1 },
+  walletDesktop: { id: "wallet-desktop", version: 1 },
   browserTab: { id: "browser-tab", version: 1 },
   voiceInput: { id: "voice-input", version: 1 },
   voiceOutput: { id: "voice-output", version: 1 },
   aiTools: { id: "ai-tools", version: 1 },
-  updates: { id: "updates", version: 1 }
+  updates: { id: "updates", version: 1 },
+  notifications: { id: "notifications", version: 1 }
 };
 var RESERVED_CAPABILITIES = {
   liveAudio: { id: "live-audio", version: 1 },
@@ -29044,6 +29251,7 @@ var AUDIT_ACTIONS = [
   "settings.update",
   "settings.update-policy",
   "settings.dashboard-removals",
+  "settings.dashboard-attention",
   "updates.ui-check",
   "wallet.record.save",
   "wallet.record.update",
@@ -29134,7 +29342,7 @@ function withinAuditDetailsLimits(value) {
 }
 var AuditDetailsValue = json();
 var AuditDetails = unknown().refine(withinAuditDetailsLimits, {
-  message: `at most ${String(MAX_AUDIT_DETAILS_BYTES)} bytes as JSON and ${String(MAX_AUDIT_DETAILS_DEPTH)} levels deep`
+  error: `at most ${String(MAX_AUDIT_DETAILS_BYTES)} bytes as JSON and ${String(MAX_AUDIT_DETAILS_DEPTH)} levels deep`
 }).pipe(record(string2(), AuditDetailsValue));
 var AuditTarget = strictObject({
   kind: AuditTargetKind,
@@ -29433,7 +29641,7 @@ var Run = strictObject({
 });
 var RunPage = pageOf(Run);
 var RunText = string2().max(MAX_RUN_TEXT_BYTES).refine((text) => new TextEncoder().encode(text).byteLength <= MAX_RUN_TEXT_BYTES, {
-  message: `At most ${String(MAX_RUN_TEXT_BYTES)} bytes of UTF-8.`
+  error: `At most ${String(MAX_RUN_TEXT_BYTES)} bytes of UTF-8.`
 });
 var TOOL_CALL_STATES = ["pending", "partial", "complete", "error"];
 var ToolCall = strictObject({
@@ -29462,7 +29670,7 @@ var RunOutputs = strictObject({
   fileNames: array(FileName).max(1000),
   projectChanges: array(ProjectChange).max(1000)
 }).refine((outputs) => outputs.fileNames.length === outputs.files.length, {
-  message: "fileNames must name each entry of files, in the same order.",
+  error: "fileNames must name each entry of files, in the same order.",
   path: ["fileNames"]
 });
 var RunDetail = Run.extend({
@@ -29924,12 +30132,12 @@ var toolFields = {
   name: ShortText2,
   version: string2().min(1).max(64).nullable(),
   auth: AiToolAuth.nullable(),
-  signInMethods: array(AiToolAuthMethod).max(AI_TOOL_AUTH_METHODS.length).refine((methods) => new Set(methods).size === methods.length, { message: "Each method may appear once" }),
+  signInMethods: array(AiToolAuthMethod).max(AI_TOOL_AUTH_METHODS.length).refine((methods) => new Set(methods).size === methods.length, { error: "Each method may appear once" }),
   checkedAt: Timestamp.nullable(),
   checking: boolean2()
 };
 var AiTool = strictObject({ ...toolFields, status: _enum(AI_TOOL_STATUSES), problem: AiToolProblem.nullable() }).refine((tool) => tool.problem === null === (tool.status === "signed-in"), {
-  message: "A tool has a problem exactly when it is not signed in",
+  error: "A tool has a problem exactly when it is not signed in",
   path: ["problem"]
 });
 var AiToolReader = toTolerant(object({
@@ -30897,7 +31105,7 @@ function isCanonicalWebOrigin(value) {
   return (url.protocol === "https:" || url.protocol === "http:") && url.origin === value;
 }
 var TabOrigin = string2().max(300).refine(isCanonicalWebOrigin, {
-  message: "Expected a canonical web origin: scheme and host, no path"
+  error: "Expected a canonical web origin: scheme and host, no path"
 });
 var LIVE_NAMED_KEYS = [
   "Enter",
@@ -30917,7 +31125,7 @@ var LIVE_NAMED_KEYS = [
 var NAMED_KEYS = new Set(LIVE_NAMED_KEYS);
 var PRINTABLE_CHARACTER = /^[^\p{C}]$/u;
 var LiveKey = string2().max(16).refine((key) => NAMED_KEYS.has(key) || PRINTABLE_CHARACTER.test(key), {
-  message: "Expected a named key or one printable character"
+  error: "Expected a named key or one printable character"
 });
 var POINTER_ACTIONS = ["move", "down", "up"];
 var POINTER_BUTTONS = ["none", "left", "middle", "right"];
@@ -30951,7 +31159,7 @@ var Viewport = strictObject({
 var LiveClientMessage = discriminatedUnion("type", [
   strictObject({
     type: literal("hello"),
-    versions: array(int().min(1).max(255)).min(1).max(8).refine((versions) => new Set(versions).size === versions.length, { message: "Each version once" })
+    versions: array(int().min(1).max(255)).min(1).max(8).refine((versions) => new Set(versions).size === versions.length, { error: "Each version once" })
   }),
   strictObject({
     type: literal("view"),
@@ -31079,7 +31287,7 @@ var LIVE_AUDIO_FORMATS = ["opus-48k-mono", "pcm16-24k-mono"];
 var LiveAudioFormat = _enum(LIVE_AUDIO_FORMATS);
 var LiveAudioParams = strictObject({ chatId: ChatId });
 var OpenLiveAudioBody = strictObject({
-  formats: array(LiveAudioFormat).min(1).max(LIVE_AUDIO_FORMATS.length).refine((formats) => new Set(formats).size === formats.length, { message: "Each format may appear once" })
+  formats: array(LiveAudioFormat).min(1).max(LIVE_AUDIO_FORMATS.length).refine((formats) => new Set(formats).size === formats.length, { error: "Each format may appear once" })
 });
 var LiveAudioSession = strictObject({
   id: LiveSessionId,
@@ -31098,7 +31306,7 @@ function isCanonicalHttpsOrigin(value) {
   return url.protocol === "https:" && url.origin === value && !url.hostname.endsWith(".");
 }
 var BrowserOrigin = string2().max(300).refine(isCanonicalHttpsOrigin, {
-  message: "Expected a canonical https origin: scheme and host, no path"
+  error: "Expected a canonical https origin: scheme and host, no path"
 });
 var WalletSignInTarget = discriminatedUnion("kind", [
   strictObject({ kind: literal("record"), id: WalletRecordId }),
@@ -31178,7 +31386,7 @@ var BrowserHelpRequest = strictObject({
   reason: BrowserHelpReason,
   origin: TabOrigin.nullable(),
   message: string2().max(MAX_BROWSER_HELP_MESSAGE_LENGTH).refine((text) => !HELP_MESSAGE_REFUSED.test(text), {
-    message: "No control characters, line breaks or bidi controls"
+    error: "No control characters, line breaks or bidi controls"
   }),
   status: BrowserHelpStatus,
   resolution: BrowserHelpResolution.nullable(),
@@ -31387,8 +31595,8 @@ function transcriptLength(turns) {
 }
 var TestChatBody = strictObject({
   book: BookSource,
-  messages: array(TestChatTurn).min(1).max(MAX_TEST_CHAT_MESSAGES).refine((turns) => turns.at(-1)?.role === "user", { message: "The last message must be the member’s" }).refine((turns) => transcriptLength(turns) <= MAX_TEST_CHAT_TRANSCRIPT_LENGTH, {
-    message: `The messages may hold at most ${String(MAX_TEST_CHAT_TRANSCRIPT_LENGTH)} characters together`
+  messages: array(TestChatTurn).min(1).max(MAX_TEST_CHAT_MESSAGES).refine((turns) => turns.at(-1)?.role === "user", { error: "The last message must be the member’s" }).refine((turns) => transcriptLength(turns) <= MAX_TEST_CHAT_TRANSCRIPT_LENGTH, {
+    error: `The messages may hold at most ${String(MAX_TEST_CHAT_TRANSCRIPT_LENGTH)} characters together`
   })
 });
 var TestChatEvent = discriminatedUnion("type", [
@@ -31686,7 +31894,8 @@ var Settings = strictObject({
   name: string2().trim().min(1).max(128),
   defaultAgentVisibility: AgentVisibility,
   updatePolicy: UpdatePolicy,
-  dashboardRemovals: boolean2().nullable().default(null)
+  dashboardRemovals: boolean2().nullable().default(null),
+  dashboardAttention: boolean2().nullable().default(null)
 });
 var UpdateSettingsBody = strictObject({
   name: string2().trim().min(1).max(128).optional(),
@@ -31863,6 +32072,101 @@ var UPDATES_ROUTES = {
   })
 };
 
+// ../../../packages/engine-api/src/capabilities/notifications.ts
+var NOTIFICATION_KINDS = ["agent-waiting", "task-failed", "tool-sign-in"];
+var NotificationKind = _enum(NOTIFICATION_KINDS);
+var NOTIFICATION_AUDIENCES = ["personal", "project"];
+var MAX_NOTIFICATION_TITLE_LENGTH = 200;
+var MAX_NOTIFICATION_DETAIL_LENGTH = 2000;
+var MAX_NOTIFICATIONS_PER_SEEN = 100;
+var NotificationId = string2().regex(/^[A-Za-z0-9_-]{1,64}$/).brand();
+var NotificationTarget = discriminatedUnion("kind", [
+  strictObject({ kind: literal("chat"), agentId: AgentId, chatId: ChatId }),
+  strictObject({ kind: literal("run"), runId: RunId }),
+  strictObject({ kind: literal("task"), taskId: TaskId }),
+  strictObject({ kind: literal("ai-tool"), aiToolId: AiToolId })
+]);
+var notificationShape = {
+  id: NotificationId,
+  kind: NotificationKind,
+  audience: _enum(NOTIFICATION_AUDIENCES),
+  title: string2().trim().min(1).max(MAX_NOTIFICATION_TITLE_LENGTH),
+  detail: string2().trim().min(1).max(MAX_NOTIFICATION_DETAIL_LENGTH).nullable(),
+  target: NotificationTarget.nullable(),
+  createdAt: Timestamp,
+  seenAt: Timestamp.nullable()
+};
+var Notification = strictObject(notificationShape);
+var NotificationPage = pageOf(Notification);
+var tolerantTarget = toTolerant(NotificationTarget);
+var NotificationReader = object({
+  ...notificationShape,
+  kind: openEnum(NOTIFICATION_KINDS),
+  audience: openEnum(NOTIFICATION_AUDIENCES),
+  target: unknown().transform((raw) => {
+    const parsed = tolerantTarget.safeParse(raw);
+    return parsed.success ? parsed.data : null;
+  })
+});
+var NotificationPageReader = object({ items: array(NotificationReader), nextCursor: Cursor.nullable() });
+var Count = int().min(0).max(1e6);
+var NotificationCounts = strictObject({
+  total: Count,
+  byKind: strictObject({ "agent-waiting": Count, "task-failed": Count, "tool-sign-in": Count })
+});
+var MarkNotificationsSeenBody = strictObject({
+  ids: array(NotificationId).min(1).max(MAX_NOTIFICATIONS_PER_SEEN)
+});
+var DashboardAttention = strictObject({ enabled: boolean2() });
+var capability11 = KNOWN_CAPABILITIES.notifications;
+var OWN_ITEMS = "Only the caller’s own items and, for members holding `settings.manage`, the project-wide ones; nobody sees " + "anyone else’s.";
+var NOTIFICATION_ROUTES = {
+  listMyNotifications: defineRoute({
+    id: "listMyNotifications",
+    method: "GET",
+    path: "/me/notifications",
+    summary: "List the caller’s open notifications with their content, newest first",
+    description: OWN_ITEMS,
+    permission: null,
+    capability: capability11,
+    query: PageQuery,
+    responses: { 200: { kind: "json", schema: NotificationPage, read: NotificationPageReader } }
+  }),
+  getMyNotificationCounts: defineRoute({
+    id: "getMyNotificationCounts",
+    method: "GET",
+    path: "/me/notifications/unseen",
+    summary: "Count the caller’s unseen open notifications, per kind",
+    description: `${OWN_ITEMS} These are the numbers the heartbeat’s \`attention\` carries for the caller, while the owner ` + "shares them and the caller joined with a dashboard ticket.",
+    permission: null,
+    capability: capability11,
+    responses: { 200: { kind: "json", schema: NotificationCounts } }
+  }),
+  markMyNotificationsSeen: defineRoute({
+    id: "markMyNotificationsSeen",
+    method: "POST",
+    path: "/me/notifications/seen",
+    summary: "Mark notifications seen; answers the caller’s unseen counts afterwards",
+    description: "All or nothing: an ID that is unknown, closed or not the caller’s to see is 404 `not-found` and marks " + "none, never 403, so IDs cannot be probed. Marking a seen item again keeps its first `seenAt`.",
+    permission: null,
+    capability: capability11,
+    body: { kind: "json", schema: MarkNotificationsSeenBody },
+    responses: { 200: { kind: "json", schema: NotificationCounts } }
+  }),
+  setDashboardAttention: defineRoute({
+    id: "setDashboardAttention",
+    method: "PUT",
+    path: "/settings/dashboard-attention",
+    summary: "Let the heartbeat carry unseen notification counts per person, or stop it",
+    description: "On, every heartbeat carries `attention` (an empty list when nothing waits); off, the field is left out " + "from the next heartbeat on, and notifications stay inside the engine. On by default, off by default in " + "strict mode. Audited as `settings.dashboard-attention`.",
+    permission: "settings.manage",
+    capability: capability11,
+    body: { kind: "json", schema: DashboardAttention },
+    responses: { 200: { kind: "json", schema: DashboardAttention } },
+    stepUp: true
+  })
+};
+
 // ../../../packages/engine-api/src/chats.ts
 var MAX_PARTICIPANT_NAME_LENGTH = 256;
 var MAX_MESSAGE_CHOICES = 50;
@@ -31877,7 +32181,7 @@ var participantFields = {
 function keyFitsKind(participant) {
   return participant.kind === "user" ? participant.key === USER_PARTICIPANT_KEY : AgentId.safeParse(participant.key).success;
 }
-var KEY_MISMATCH = { message: "an agent's key is its AgentId and the User's is `user`", path: ["key"] };
+var KEY_MISMATCH = { error: "an agent's key is its AgentId and the User's is `user`", path: ["key"] };
 var ParticipantRef = strictObject(participantFields).refine(keyFitsKind, KEY_MISMATCH);
 var Participant = strictObject({ ...participantFields, name: string2().min(1).max(MAX_PARTICIPANT_NAME_LENGTH) }).refine(keyFitsKind, KEY_MISMATCH);
 var ParticipantRefReader = object({ kind: openEnum(PARTICIPANT_KINDS), key: participantFields.key });
@@ -31900,7 +32204,7 @@ var replyStepFields = {
   text: string2().max(MAX_REPLY_STEP_TEXT_LENGTH)
 };
 var ReplyStep = strictObject({ kind: _enum(REPLY_STEP_KINDS), ...replyStepFields, level: _enum(REPLY_STEP_LEVELS) }).refine((step) => step.kind === "tool" === (step.tool !== null), {
-  message: "a tool step names its tool and no other step does",
+  error: "a tool step names its tool and no other step does",
   path: ["tool"]
 });
 var ReplyStepReader = object({
@@ -32210,7 +32514,7 @@ var SPEECH_FORMATS = ["audio/mpeg", "audio/ogg;codecs=opus", "audio/wav"];
 var SpeechFormat = _enum(SPEECH_FORMATS);
 var MAX_SPEECH_TEXT_LENGTH = 4000;
 var SpeakMessageBody = strictObject({
-  formats: array(SpeechFormat).min(1).max(SPEECH_FORMATS.length).refine((formats) => new Set(formats).size === formats.length, { message: "Each format may appear once" })
+  formats: array(SpeechFormat).min(1).max(SPEECH_FORMATS.length).refine((formats) => new Set(formats).size === formats.length, { error: "Each format may appear once" })
 });
 var VOICE_ROUTES = {
   transcribeVoiceClip: defineRoute({
@@ -32251,6 +32555,127 @@ var VOICE_ROUTES = {
       "speech-failed",
       "voice-unavailable"
     ]
+  })
+};
+
+// ../../../packages/engine-api/src/capabilities/wallet-desktop.ts
+var MAX_WALLET_DESKTOP_COORDINATE = 32768;
+var MAX_WALLET_DESKTOP_SCROLL = 4000;
+var MAX_WALLET_DESKTOP_TEXT = 256;
+var MAX_WALLET_DESKTOP_FRAME_BASE64 = 16777216;
+var DesktopId = string2().regex(/^[A-Za-z0-9_-]{1,64}$/);
+var Coordinate2 = number2().min(0).max(MAX_WALLET_DESKTOP_COORDINATE);
+var Delta = number2().min(-MAX_WALLET_DESKTOP_SCROLL).max(MAX_WALLET_DESKTOP_SCROLL);
+var Dimension = int().min(1).max(MAX_WALLET_DESKTOP_COORDINATE);
+var WalletDesktopUnavailableReason = _enum([
+  "headless",
+  "not-pending",
+  "disabled",
+  "native-unavailable",
+  "busy"
+]);
+var WalletDesktopStatus = discriminatedUnion("state", [
+  strictObject({ state: literal("available"), reason: _null3(), leaseId: _null3(), endsAt: _null3() }),
+  strictObject({
+    state: literal("unavailable"),
+    reason: WalletDesktopUnavailableReason,
+    leaseId: _null3(),
+    endsAt: _null3()
+  }),
+  strictObject({ state: literal("active"), reason: _null3(), leaseId: DesktopId, endsAt: Timestamp })
+]);
+var WalletDesktopFrame = strictObject({
+  id: DesktopId,
+  width: Dimension,
+  height: Dimension,
+  mimeType: literal("image/png"),
+  data: base642().min(4).max(MAX_WALLET_DESKTOP_FRAME_BASE64)
+});
+var WalletDesktopKeys = union([tuple([LiveKey]), tuple([literal("Shift"), LiveKey])]);
+var WalletDesktopInput = discriminatedUnion("op", [
+  strictObject({
+    op: literal("click"),
+    x: Coordinate2,
+    y: Coordinate2,
+    button: _enum(["left", "right", "middle"]).optional(),
+    count: union([literal(1), literal(2)]).optional()
+  }),
+  strictObject({ op: literal("scroll"), deltaX: Delta, deltaY: Delta }),
+  strictObject({ op: literal("key"), keys: WalletDesktopKeys }),
+  strictObject({
+    op: literal("type"),
+    text: string2().min(1).max(MAX_WALLET_DESKTOP_TEXT).regex(/^[^\p{C}]+$/u)
+  })
+]);
+var SendWalletDesktopInputBody = strictObject({ frameId: DesktopId, input: WalletDesktopInput });
+var LeaseParams = BrowserSessionParams.extend({ leaseId: DesktopId });
+var capability12 = KNOWN_CAPABILITIES.walletDesktop;
+var status = { 200: { kind: "json", schema: WalletDesktopStatus } };
+var desktopPath = "/live-sessions/{sessionId}/desktop";
+var leasePath = `${desktopPath}/{leaseId}`;
+var WALLET_DESKTOP_ROUTES = {
+  getWalletDesktop: defineRoute({
+    id: "getWalletDesktop",
+    method: "GET",
+    path: desktopPath,
+    summary: "Check the desktop fallback for the caller’s own Wallet sign-in session",
+    description: "Reading availability never grants control or starts capturing. 404 for another gateway session.",
+    permission: "browser.control",
+    capability: capability12,
+    params: BrowserSessionParams,
+    responses: status,
+    problems: ["browser-session-ended"]
+  }),
+  startWalletDesktop: defineRoute({
+    id: "startWalletDesktop",
+    method: "POST",
+    path: desktopPath,
+    summary: "Take exclusive, expiring control of the engine host desktop for this Wallet sign-in",
+    description: "Requires a fresh passkey assertion, the owner’s own attached Wallet sign-in tab and the same Wallet record or current request step. " + "The tab is kept open without handing it back. The host must provide a visible project browser and native desktop.",
+    permission: "browser.control",
+    capability: capability12,
+    params: BrowserSessionParams,
+    body: { kind: "json", schema: strictObject({}) },
+    responses: status,
+    problems: ["browser-busy", "browser-session-ended"],
+    stepUp: true
+  }),
+  endWalletDesktop: defineRoute({
+    id: "endWalletDesktop",
+    method: "DELETE",
+    path: leasePath,
+    summary: "End only the desktop lease and return to the same Wallet browser session",
+    description: "Never hands back the browser tab nor resolves or advances its pending Wallet request.",
+    permission: "browser.control",
+    capability: capability12,
+    params: LeaseParams,
+    responses: status,
+    problems: ["browser-session-ended"]
+  }),
+  getWalletDesktopFrame: defineRoute({
+    id: "getWalletDesktopFrame",
+    method: "GET",
+    path: `${leasePath}/frame`,
+    summary: "Read one private PNG of the primary desktop for the active owner lease",
+    description: "Not cacheable. The frame identifier is scoped to the owner lease and the current desktop state.",
+    permission: "browser.control",
+    capability: capability12,
+    params: LeaseParams,
+    responses: { 200: { kind: "json", schema: WalletDesktopFrame } },
+    problems: ["browser-busy", "browser-session-ended"]
+  }),
+  sendWalletDesktopInput: defineRoute({
+    id: "sendWalletDesktopInput",
+    method: "POST",
+    path: `${leasePath}/input`,
+    summary: "Send one private desktop input tied to a recent frame of the active owner lease",
+    description: "No replay after an uncertain result. Inputs and their contents never go to an agent or audit log.",
+    permission: "browser.control",
+    capability: capability12,
+    params: LeaseParams,
+    body: { kind: "json", schema: SendWalletDesktopInputBody },
+    responses: { 200: { kind: "json", schema: strictObject({ accepted: literal(true) }) } },
+    problems: ["browser-busy", "browser-session-ended"]
   })
 };
 
@@ -32553,9 +32978,11 @@ var ENGINE_API_ROUTES = {
   ...LIVE_ROUTES,
   ...ONBOARDING_ROUTES,
   ...WALLET_ROUTES,
+  ...WALLET_DESKTOP_ROUTES,
   ...VOICE_ROUTES,
   ...AI_TOOL_ROUTES,
-  ...UPDATES_ROUTES
+  ...UPDATES_ROUTES,
+  ...NOTIFICATION_ROUTES
 };
 var ENGINE_API_ROUTE_LIST = Object.values(ENGINE_API_ROUTES);
 function commonProblems(route) {
@@ -32654,7 +33081,8 @@ function createEngineApiClient(transport) {
       get: (signal) => call(ENGINE_API_ROUTES.getSettings, {}, signal),
       update: (body, signal) => call(ENGINE_API_ROUTES.updateSettings, { body }, signal),
       setUpdatePolicy: (body, signal) => call(ENGINE_API_ROUTES.setUpdatePolicy, { body }, signal),
-      setDashboardRemovals: (body, signal) => call(ENGINE_API_ROUTES.setDashboardRemovals, { body }, signal)
+      setDashboardRemovals: (body, signal) => call(ENGINE_API_ROUTES.setDashboardRemovals, { body }, signal),
+      setDashboardAttention: (body, signal) => call(ENGINE_API_ROUTES.setDashboardAttention, { body }, signal)
     },
     passkeys: {
       list: (query, signal) => call(ENGINE_API_ROUTES.listPasskeys, { query }, signal),
@@ -32684,6 +33112,13 @@ function createEngineApiClient(transport) {
       listHelpRequests: (query, signal) => call(ENGINE_API_ROUTES.listBrowserHelpRequests, { query }, signal),
       getHelpRequest: (requestId, signal) => call(ENGINE_API_ROUTES.getBrowserHelpRequest, { params: { requestId } }, signal),
       dismissHelpRequest: (requestId, signal) => call(ENGINE_API_ROUTES.dismissBrowserHelpRequest, { params: { requestId } }, signal)
+    },
+    walletDesktop: {
+      status: (sessionId, signal) => call(ENGINE_API_ROUTES.getWalletDesktop, { params: { sessionId } }, signal),
+      start: (sessionId, signal) => call(ENGINE_API_ROUTES.startWalletDesktop, { params: { sessionId }, body: {} }, signal),
+      end: (sessionId, leaseId, signal) => call(ENGINE_API_ROUTES.endWalletDesktop, { params: { sessionId, leaseId } }, signal),
+      frame: (sessionId, leaseId, signal) => call(ENGINE_API_ROUTES.getWalletDesktopFrame, { params: { sessionId, leaseId } }, signal),
+      input: (sessionId, leaseId, body, signal) => call(ENGINE_API_ROUTES.sendWalletDesktopInput, { params: { sessionId, leaseId }, body }, signal)
     },
     files: {
       list: (query, signal) => call(ENGINE_API_ROUTES.listFiles, { query }, signal),
@@ -32757,6 +33192,11 @@ function createEngineApiClient(transport) {
     },
     security: { get: (signal) => call(ENGINE_API_ROUTES.getSecurityOverview, {}, signal) },
     updates: { checkUi: (signal) => call(ENGINE_API_ROUTES.checkForUiUpdate, {}, signal) },
+    notifications: {
+      list: (query, signal) => call(ENGINE_API_ROUTES.listMyNotifications, { query }, signal),
+      counts: (signal) => call(ENGINE_API_ROUTES.getMyNotificationCounts, {}, signal),
+      markSeen: (body, signal) => call(ENGINE_API_ROUTES.markMyNotificationsSeen, { body }, signal)
+    },
     audit: {
       list: (query, signal) => call(ENGINE_API_ROUTES.listAuditEntries, { query }, signal),
       verify: (signal) => call(ENGINE_API_ROUTES.verifyAuditLog, {}, signal)
@@ -34249,7 +34689,7 @@ function concatBytes(...parts) {
 function bytesEqual(a, b) {
   return a.length === b.length && a.every((byte, index) => byte === b[index]);
 }
-// ../../../node_modules/.bun/@noble+hashes@2.4.0/node_modules/@noble/hashes/_u64.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@noble+hashes@2.4.0/node_modules/@noble/hashes/_u64.js
 var U32_MASK64 = /* @__PURE__ */ (() => BigInt(2 ** 32 - 1))();
 var _32n = /* @__PURE__ */ BigInt(32);
 function fromBig(n, le = false) {
@@ -34292,7 +34732,7 @@ var add4H = (low, Ah, Bh, Ch, Dh) => Ah + Bh + Ch + Dh + (low / 2 ** 32 | 0) | 0
 var add5L = (Al, Bl, Cl, Dl, El) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0) + (El >>> 0);
 var add5H = (low, Ah, Bh, Ch, Dh, Eh) => Ah + Bh + Ch + Dh + Eh + (low / 2 ** 32 | 0) | 0;
 
-// ../../../node_modules/.bun/@noble+hashes@2.4.0/node_modules/@noble/hashes/utils.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@noble+hashes@2.4.0/node_modules/@noble/hashes/utils.js
 function isBytes(a) {
   return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && "BYTES_PER_ELEMENT" in a && a.BYTES_PER_ELEMENT === 1;
 }
@@ -34444,7 +34884,7 @@ var oidNist = (suffix) => ({
   oid: Uint8Array.from([6, 9, 96, 134, 72, 1, 101, 3, 4, 2, suffix])
 });
 
-// ../../../node_modules/.bun/@noble+hashes@2.4.0/node_modules/@noble/hashes/_md.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@noble+hashes@2.4.0/node_modules/@noble/hashes/_md.js
 function Chi(a, b, c) {
   return a & b ^ ~a & c;
 }
@@ -34575,7 +35015,7 @@ var SHA512_IV = /* @__PURE__ */ Uint32Array.from([
   327033209
 ]);
 
-// ../../../node_modules/.bun/@noble+hashes@2.4.0/node_modules/@noble/hashes/sha2.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@noble+hashes@2.4.0/node_modules/@noble/hashes/sha2.js
 var SHA256_K = /* @__PURE__ */ Uint32Array.from([
   1116352408,
   1899447441,
@@ -34958,7 +35398,7 @@ class _SHA512 extends SHA2_64B {
 var sha256 = /* @__PURE__ */ createHasher(() => new _SHA256, /* @__PURE__ */ oidNist(1));
 var sha512 = /* @__PURE__ */ createHasher(() => new _SHA512, /* @__PURE__ */ oidNist(3));
 
-// ../../../node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/utils.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/utils.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 function aarray(item, title, inner = () => {}) {
   if (!Array.isArray(item))
@@ -35078,7 +35518,7 @@ function validateObject(object, fields = {}, optFields = {}, title = "object") {
   iter(optFields, true);
 }
 
-// ../../../node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/abstract/modular.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/abstract/modular.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 var _0n2 = /* @__PURE__ */ BigInt(0);
 var _1n2 = /* @__PURE__ */ BigInt(1);
@@ -35504,7 +35944,7 @@ function Field(ORDER, opts = {}) {
   return new _Field(ORDER, opts);
 }
 
-// ../../../node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/abstract/curve.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/abstract/curve.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 var _0n3 = /* @__PURE__ */ BigInt(0);
 var _1n3 = /* @__PURE__ */ BigInt(1);
@@ -35844,7 +36284,7 @@ function createKeygen(randomSecretKey, getPublicKey) {
   };
 }
 
-// ../../../node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/abstract/edwards.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/abstract/edwards.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 var _0n4 = /* @__PURE__ */ BigInt(0);
 var _1n4 = /* @__PURE__ */ BigInt(1);
@@ -36268,7 +36708,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
   });
 }
 
-// ../../../node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/ed25519.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/ed25519.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 var _1n5 = /* @__PURE__ */ BigInt(1);
 var _2n3 = /* @__PURE__ */ BigInt(2);
@@ -36491,6 +36931,7 @@ var SIGNING_CONTEXT = Object.freeze({
   hostname: "ptbk-hostname-v1",
   register: "ptbk-register-v1",
   heartbeat: "ptbk-heartbeat-v1",
+  unlink: "ptbk-unlink-v1",
   accessTicket: "ptbk-access-ticket-v1",
   memberRevocation: "ptbk-member-revocation-v1"
 });
@@ -36532,7 +36973,7 @@ var AccessTicket = strictObject({
 }).refine(({ issuedAt, expiresAt }) => {
   const lifetime = Date.parse(expiresAt) - Date.parse(issuedAt);
   return lifetime > 0 && lifetime <= ACCESS_TICKET_MAX_LIFETIME_MS;
-}, { message: "expiresAt must follow issuedAt by at most 15 minutes" });
+}, { error: "expiresAt must follow issuedAt by at most 15 minutes" });
 var MemberRevocation = strictObject({
   v: literal(1),
   engineId: EngineId2,
@@ -36632,12 +37073,12 @@ function ownerSetupCommitmentDigest(commitment) {
 
 // ../../../packages/protocol/src/heartbeat.ts
 var HEARTBEAT_SIGNATURE_HEADER = "Ptbk-Signature";
-var HEARTBEAT_MAX_BODY_BYTES = 4096;
+var HEARTBEAT_MAX_BODY_BYTES = 12 * 1024;
 var HEARTBEAT_MAX_SKEW_MS = 120000;
 var MAX_HEARTBEAT_COUNT = 1e6;
 var SIGNATURE_HEADER_PREFIX = "ed25519=";
 var Percent = int().min(0).max(100).multipleOf(10);
-var Count = int().min(0).max(MAX_HEARTBEAT_COUNT);
+var Count2 = int().min(0).max(MAX_HEARTBEAT_COUNT);
 var CpuLoad = _enum(["low", "medium", "high"]);
 var UpdateState = _enum(["none", "available", "pending", "installing"]);
 var SetupState = _enum(["pending", "done"]);
@@ -36651,8 +37092,8 @@ var heartbeatShape = {
   ramPct: Percent,
   cpuLoad: CpuLoad,
   update: UpdateState,
-  agents: Count,
-  members: Count,
+  agents: Count2,
+  members: Count2,
   setup: SetupState.optional(),
   ownerHandoff: OwnerHandoff.optional()
 };
@@ -36668,11 +37109,24 @@ var HEARTBEAT_ACK_OUTCOMES = [
   "not-found"
 ];
 var HeartbeatAck = strictObject({ id: DashboardIssuedId, outcome: _enum(HEARTBEAT_ACK_OUTCOMES) });
+var MAX_HEARTBEAT_ATTENTION = 64;
+var ATTENTION_KINDS = ["agent-waiting", "task-failed", "tool-sign-in"];
+var AttentionKind = _enum(ATTENTION_KINDS);
+var HeartbeatAttention = strictObject({
+  to: DashboardUserId2.optional(),
+  kind: AttentionKind,
+  count: int().min(1).max(MAX_HEARTBEAT_COUNT)
+});
+var attentionKey = ({ to, kind }) => `${to ?? ""}\x00${kind}`;
+var Attention = array(HeartbeatAttention).max(MAX_HEARTBEAT_ATTENTION).refine((entries) => new Set(entries.map(attentionKey)).size === entries.length, {
+  error: "one entry per person and kind"
+});
 var HeartbeatV2 = strictObject({
   v: literal(2),
   ...heartbeatShape,
-  accessRequests: Count,
-  acks: array(HeartbeatAck).max(MAX_HEARTBEAT_ACKS)
+  accessRequests: Count2,
+  acks: array(HeartbeatAck).max(MAX_HEARTBEAT_ACKS),
+  attention: Attention.optional()
 });
 var AnyHeartbeat = discriminatedUnion("v", [Heartbeat, HeartbeatV2]);
 var MAX_HEARTBEAT_REVOCATIONS = 32;
@@ -36700,9 +37154,13 @@ function buildHeartbeatV2(input) {
     v: 2,
     ...heartbeatFields(input),
     accessRequests: input.accessRequests,
-    acks: input.acks
+    acks: input.acks,
+    ...input.attention === undefined ? {} : { attention: input.attention.map(attentionFields) }
   });
   return utf8Encode(JSON.stringify(heartbeat));
+}
+function attentionFields({ to, kind, count }) {
+  return { ...to === undefined ? {} : { to }, kind, count };
 }
 function heartbeatFields(input) {
   return {
@@ -36825,16 +37283,18 @@ function formatLinkUrl(dashboardOrigin, linkCode) {
 }
 // ../../../packages/protocol/src/problem.ts
 var PROBLEM_DETAILS_MAX_BYTES = 8192;
+var SuspensionReason = _enum(["removed", "suspended"]);
 var shape = {
   type: string2().min(1).max(2048),
   title: string2().min(1).max(256),
   status: int().min(400).max(599),
   detail: string2().max(4096).optional(),
   code: string2().max(64).regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/),
-  serverTime: Timestamp2.optional()
+  serverTime: Timestamp2.optional(),
+  reason: SuspensionReason.optional()
 };
 var ProblemDetails2 = strictObject(shape);
-var TolerantProblemDetails = object(shape);
+var TolerantProblemDetails = object({ ...shape, reason: SuspensionReason.optional().catch(undefined) });
 var REGISTRATION_ERROR_CODE = Object.freeze({
   invalidLinkCode: "invalid-link-code",
   engineExists: "engine-exists",
@@ -36954,6 +37414,96 @@ function countOf(values) {
   for (const value of values)
     counts.set(value, (counts.get(value) ?? 0) + 1);
   return counts;
+}
+// ../../../packages/protocol/src/unlink.ts
+var UNLINK_SIGNATURE_HEADER = HEARTBEAT_SIGNATURE_HEADER;
+var UNLINK_REQUEST_MAX_BYTES = 1024;
+var UNLINK_RESPONSE_MAX_BYTES = 1024;
+var UNLINK_MAX_SKEW_MS = 120000;
+var UNLINK_NONCE_BYTES = 16;
+var UNLINK_NONCE_LIFETIME_MS = 5 * 60000;
+var UnlinkNonce = base64UrlOfLength(UNLINK_NONCE_BYTES).brand();
+var UnlinkRequest = strictObject({
+  v: literal(1),
+  engineId: EngineId2,
+  ts: Timestamp2,
+  nonce: UnlinkNonce
+});
+var responseShape2 = { v: literal(1), removed: literal(true) };
+var UnlinkResponse = strictObject(responseShape2);
+var TolerantUnlinkResponse = object(responseShape2);
+var UNLINK_ERROR_CODE = Object.freeze({
+  badSignature: "bad-signature",
+  invalidBody: "invalid-body",
+  staleTimestamp: "stale-timestamp",
+  replayedNonce: "replayed-nonce",
+  notFound: "not-found"
+});
+function unlinkPath(engineId) {
+  return `/v1/engines/${engineId}/unlink`;
+}
+function newUnlinkNonce(random) {
+  return UnlinkNonce.parse(encodeBase64Url(random.bytes(UNLINK_NONCE_BYTES)));
+}
+function buildUnlinkRequest(input) {
+  const request = UnlinkRequest.parse({
+    v: 1,
+    engineId: input.engineId,
+    ts: input.ts,
+    nonce: input.nonce
+  });
+  return utf8Encode(JSON.stringify(request));
+}
+function assertOrigin(origin) {
+  let parsed;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    throw new RangeError("dashboard origin must be an absolute URL origin");
+  }
+  if (parsed.origin !== origin || parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new RangeError("dashboard origin must be a serialized http(s) origin");
+  }
+}
+async function unlinkInput(origin, body) {
+  assertOrigin(origin);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
+  return signingInput(SIGNING_CONTEXT.unlink, origin, digest);
+}
+async function signUnlink(signer, origin, body, signal) {
+  const signature = await signer.sign(await unlinkInput(origin, body), signal);
+  return `ed25519=${ed25519SignatureFromBytes(signature)}`;
+}
+var utf83 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+async function verifyUnlink(input) {
+  if (input.rawBody.length > UNLINK_REQUEST_MAX_BYTES)
+    return { kind: "invalid-body" };
+  const header = parseSignatureHeader(input.signatureHeader);
+  if (header.kind === "invalid")
+    return { kind: "bad-signature-header" };
+  const signed = await unlinkInput(input.origin, input.rawBody);
+  if (!verifyEd25519(input.publicKey, signed, ed25519SignatureToBytes(header.signature))) {
+    return { kind: "bad-signature" };
+  }
+  const request = parseBody2(input.rawBody);
+  if (request === undefined)
+    return { kind: "invalid-body" };
+  if (request.engineId !== input.engineId)
+    return { kind: "engine-mismatch" };
+  if (!(Math.abs(Date.parse(input.now) - Date.parse(request.ts)) <= UNLINK_MAX_SKEW_MS)) {
+    return { kind: "stale-ts", serverTime: input.now };
+  }
+  return { kind: "accepted", request };
+}
+function parseBody2(rawBody) {
+  let json;
+  try {
+    json = JSON.parse(utf83.decode(rawBody));
+  } catch {
+    return;
+  }
+  const parsed = UnlinkRequest.safeParse(json);
+  return parsed.success ? parsed.data : undefined;
 }
 // ../../../packages/protocol/src/tunnel/constants.ts
 var TUNNEL_PATH = "/v1/tunnel";
@@ -37429,11 +37979,11 @@ function decodeString(literal) {
 }
 
 // ../../../packages/protocol/src/release/json-payload.ts
-var utf83 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+var utf84 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function parseJsonPayload(payload, schema) {
   let json;
   try {
-    const text = utf83.decode(payload);
+    const text = utf84.decode(payload);
     if (hasDuplicateJsonKeys(text))
       return;
     json = JSON.parse(text);
@@ -37468,11 +38018,11 @@ var ReleaseEntry = strictObject({
   advisory: url({ protocol: /^https$/ }).max(MAX_ADVISORY_URL_LENGTH).nullable(),
   publishedAt: Timestamp2
 }).refine((entry) => new Set(entry.artifacts.map(({ name }) => name)).size === entry.artifacts.length, "artifact names must be unique").refine((entry) => entry.kind !== "security" || entry.advisory !== null, "a security release needs an advisory").refine((entry) => entry.artifacts.filter(({ kind }) => kind === "ui").length <= 1, "at most one ui artifact");
-var utf84 = new TextEncoder;
+var utf85 = new TextEncoder;
 var SignedRelease = strictObject({
   v: literal(1),
   envelope: DsseEnvelope,
-  provenance: string2().min(1).max(MAX_PROVENANCE_BYTES).refine((bundle) => utf84.encode(bundle).length <= MAX_PROVENANCE_BYTES, "provenance over 64 KiB")
+  provenance: string2().min(1).max(MAX_PROVENANCE_BYTES).refine((bundle) => utf85.encode(bundle).length <= MAX_PROVENANCE_BYTES, "provenance over 64 KiB")
 });
 function parseReleaseEntry(payload) {
   return parseJsonPayload(payload, ReleaseEntry);
@@ -37579,9 +38129,9 @@ var UiBundleManifest = strictObject({
   files: array(UiBundleFile).min(1).max(MAX_UI_BUNDLE_FILES),
   csp: string2().max(MAX_CSP_LENGTH)
 }).refine((manifest) => new Set(manifest.files.map(({ path }) => path)).size === manifest.files.length, {
-  message: "file paths must be unique"
+  error: "file paths must be unique"
 }).refine((manifest) => manifest.files.some(({ path }) => path === manifest.entry), {
-  message: "the entry must be one of the files"
+  error: "the entry must be one of the files"
 });
 function core2(major, minor, patch) {
   return [Number(major), Number(minor), Number(patch)];
@@ -37914,7 +38464,7 @@ var import_protobuf_specs = __toESM(require_dist(), 1);
 var import_verify2 = __toESM(require_dist4(), 1);
 var FULCIO_ISSUER_V2_OID = "1.3.6.1.4.1.57264.1.8";
 var UTF8_STRING_TAG = 12;
-var utf85 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+var utf86 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function decodeDerUtf8String(der) {
   if (der.length < 2 || der[0] !== UTF8_STRING_TAG)
     return;
@@ -37935,7 +38485,7 @@ function decodeDerUtf8String(der) {
   if (der.length !== offset + length)
     return;
   try {
-    return utf85.decode(der.subarray(offset));
+    return utf86.decode(der.subarray(offset));
   } catch {
     return;
   }
@@ -38578,7 +39128,7 @@ function isSafeNextPath(next) {
   const path = `${url.pathname}/`;
   return !RESERVED_PREFIXES.some((prefix) => path.startsWith(prefix));
 }
-// ../../../node_modules/.bun/@hexagon+base64@1.1.28/node_modules/@hexagon/base64/src/base64.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@hexagon+base64@1.1.28/node_modules/@hexagon/base64/src/base64.js
 var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 var charsUrl = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 var genLookup = (target) => {
@@ -38593,8 +39143,8 @@ var lookup = genLookup(chars);
 var lookupUrl = genLookup(charsUrl);
 var base64UrlPattern = /^[-A-Za-z0-9\-_]*$/;
 var base64Pattern = /^[-A-Za-z0-9+/]*={0,3}$/;
-var base642 = {};
-base642.toArrayBuffer = (data, urlMode) => {
+var base643 = {};
+base643.toArrayBuffer = (data, urlMode) => {
   const len = data.length;
   let bufferLength = data.length * 0.75, i, p = 0, encoded1, encoded2, encoded3, encoded4;
   if (data[data.length - 1] === "=") {
@@ -38615,7 +39165,7 @@ base642.toArrayBuffer = (data, urlMode) => {
   }
   return arraybuffer;
 };
-base642.fromArrayBuffer = (arrBuf, urlMode) => {
+base643.fromArrayBuffer = (arrBuf, urlMode) => {
   const bytes = new Uint8Array(arrBuf);
   let i, result = "";
   const len = bytes.length, target = urlMode ? charsUrl : chars;
@@ -38633,13 +39183,13 @@ base642.fromArrayBuffer = (arrBuf, urlMode) => {
   }
   return result;
 };
-base642.toString = (str, urlMode) => {
-  return new TextDecoder().decode(base642.toArrayBuffer(str, urlMode));
+base643.toString = (str, urlMode) => {
+  return new TextDecoder().decode(base643.toArrayBuffer(str, urlMode));
 };
-base642.fromString = (str, urlMode) => {
-  return base642.fromArrayBuffer(new TextEncoder().encode(str), urlMode);
+base643.fromString = (str, urlMode) => {
+  return base643.fromArrayBuffer(new TextEncoder().encode(str), urlMode);
 };
-base642.validate = (encoded, urlMode) => {
+base643.validate = (encoded, urlMode) => {
   if (!(typeof encoded === "string" || encoded instanceof String)) {
     return false;
   }
@@ -38649,10 +39199,10 @@ base642.validate = (encoded, urlMode) => {
     return false;
   }
 };
-base642.base64 = base642;
-var base64_default = base642;
+base643.base64 = base643;
+var base64_default = base643;
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoBase64URL.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoBase64URL.js
 function toBuffer(base64urlString, from = "base64url") {
   const _buffer = base64_default.toArrayBuffer(base64urlString, from === "base64url");
   return new Uint8Array(_buffer);
@@ -38679,7 +39229,7 @@ function isBase64URL(input) {
 function trimPadding(input) {
   return input.replace(/=/g, "");
 }
-// ../../../node_modules/.bun/@levischuck+tiny-cbor@0.2.11/node_modules/@levischuck/tiny-cbor/esm/cbor/cbor_internal.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@levischuck+tiny-cbor@0.2.11/node_modules/@levischuck/tiny-cbor/esm/cbor/cbor_internal.js
 function decodeLength(data, argument, index) {
   if (argument < 24) {
     return [argument, 1];
@@ -38778,7 +39328,7 @@ function encodeLength(major, argument) {
   }
 }
 
-// ../../../node_modules/.bun/@levischuck+tiny-cbor@0.2.11/node_modules/@levischuck/tiny-cbor/esm/cbor/cbor.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@levischuck+tiny-cbor@0.2.11/node_modules/@levischuck/tiny-cbor/esm/cbor/cbor.js
 class CBORTag {
   constructor(tag, value) {
     Object.defineProperty(this, "tagId", {
@@ -39090,7 +39640,7 @@ function encodeCBOR(data) {
   }
   return output;
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCBOR.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCBOR.js
 function decodeFirst(input) {
   const _input = new Uint8Array(input);
   const decoded = decodePartialCBOR(_input, 0);
@@ -39100,7 +39650,7 @@ function decodeFirst(input) {
 function encode2(input) {
   return encodeCBOR(input);
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/cose.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/cose.js
 function isCOSEPublicKeyOKP(cosePublicKey) {
   const kty = cosePublicKey.get(COSEKEYS.kty);
   return isCOSEKty(kty) && kty === COSEKTY.OKP;
@@ -39174,7 +39724,7 @@ function isPQCCOSEAlg(alg) {
   return [COSEALG.ML_DSA_44, COSEALG.ML_DSA_65, COSEALG.ML_DSA_87].indexOf(alg) >= 0;
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/mapCoseAlgToWebCryptoHashAlgName.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/mapCoseAlgToWebCryptoHashAlgName.js
 function mapCoseAlgToWebCryptoHashAlgName(alg) {
   if ([COSEALG.RS1].indexOf(alg) >= 0) {
     return "SHA-1";
@@ -39188,7 +39738,7 @@ function mapCoseAlgToWebCryptoHashAlgName(alg) {
   throw new Error(`Could not map COSE alg value of ${alg} to a WebCrypto hash alg name`);
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/getWebCrypto.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/getWebCrypto.js
 var webCrypto = undefined;
 function getWebCrypto() {
   const toResolve = new Promise((resolve, reject) => {
@@ -39219,20 +39769,20 @@ var _getWebCryptoInternals = {
   }
 };
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/digest.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/digest.js
 async function digest(data, algorithm) {
   const WebCrypto = await getWebCrypto();
   const subtleAlgorithm = mapCoseAlgToWebCryptoHashAlgName(algorithm);
   const hashed = await WebCrypto.subtle.digest(subtleAlgorithm, data);
   return new Uint8Array(hashed);
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/getRandomValues.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/getRandomValues.js
 async function getRandomValues(array) {
   const WebCrypto = await getWebCrypto();
   WebCrypto.getRandomValues(array);
   return array;
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/convertAAGUIDToString.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/convertAAGUIDToString.js
 function convertAAGUIDToString(aaguid) {
   const hex = toHex(aaguid);
   const segments = [
@@ -39244,7 +39794,7 @@ function convertAAGUIDToString(aaguid) {
   ];
   return segments.join("-");
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/convertCOSEtoPKCS.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/convertCOSEtoPKCS.js
 function convertCOSEtoPKCS(cosePublicKey) {
   const struct = decodeFirst(cosePublicKey);
   const tag = Uint8Array.from([4]);
@@ -39258,14 +39808,14 @@ function convertCOSEtoPKCS(cosePublicKey) {
   }
   return concat([tag, x]);
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/decodeAttestationObject.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/decodeAttestationObject.js
 function decodeAttestationObject(attestationObject) {
   return _decodeAttestationObjectInternals.stubThis(decodeFirst(attestationObject));
 }
 var _decodeAttestationObjectInternals = {
   stubThis: (value) => value
 };
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/decodeClientDataJSON.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/decodeClientDataJSON.js
 function decodeClientDataJSON(data) {
   const toString = toUTF8String(data);
   const clientData = JSON.parse(toString);
@@ -39274,14 +39824,14 @@ function decodeClientDataJSON(data) {
 var _decodeClientDataJSONInternals = {
   stubThis: (value) => value
 };
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/decodeCredentialPublicKey.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/decodeCredentialPublicKey.js
 function decodeCredentialPublicKey(publicKey) {
   return _decodeCredentialPublicKeyInternals.stubThis(decodeFirst(publicKey));
 }
 var _decodeCredentialPublicKeyInternals = {
   stubThis: (value) => value
 };
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/generateChallenge.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/generateChallenge.js
 async function generateChallenge() {
   const challenge = new Uint8Array(32);
   await getRandomValues(challenge);
@@ -39290,7 +39840,7 @@ async function generateChallenge() {
 var _generateChallengeInternals = {
   stubThis: (value) => value
 };
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/generateUserID.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/generateUserID.js
 async function generateUserID() {
   const newUserID = new Uint8Array(32);
   await getRandomValues(newUserID);
@@ -39299,7 +39849,7 @@ async function generateUserID() {
 var _generateUserIDInternals = {
   stubThis: (value) => value
 };
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/getCertificateInfo.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/getCertificateInfo.js
 var import_asn1_schema = __toESM(require_cjs2(), 1);
 var import_asn1_x509 = __toESM(require_cjs3(), 1);
 var issuerSubjectIDKey = {
@@ -39362,10 +39912,10 @@ function issuerSubjectToString(input) {
   }
   return parts.join(" : ");
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/isCertRevoked.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/isCertRevoked.js
 var import_reflect_metadata = __toESM(require_Reflect(), 1);
 
-// ../../../node_modules/.bun/@peculiar+x509@2.2.0/node_modules/@peculiar/x509/build/x509.cjs.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@peculiar+x509@2.2.0/node_modules/@peculiar/x509/build/x509.cjs.js
 /*!
  * MIT License
  * 
@@ -42867,7 +43417,7 @@ var $idEd448 = idEd448;
 var $idX25519 = idX25519;
 var $idX448 = idX448;
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/fetch.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/fetch.js
 function fetch(url) {
   return _fetchInternals.stubThis(url);
 }
@@ -42875,7 +43425,7 @@ var _fetchInternals = {
   stubThis: (url) => globalThis.fetch(url)
 };
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/isCertRevoked.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/isCertRevoked.js
 var cacheRevokedCerts = {};
 async function isCertRevoked(certificate, issuer) {
   if (!issuer) {
@@ -42953,7 +43503,7 @@ async function getIssuerKeyIdentifier(issuer) {
   const computed = await $SubjectKeyIdentifierExtension.create(issuer.publicKey);
   return { keyIdentifier: computed.keyId, fromExtension: false };
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/decodeAuthenticatorExtensions.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/decodeAuthenticatorExtensions.js
 function decodeAuthenticatorExtensions(extensionData) {
   let toCBOR;
   try {
@@ -42976,7 +43526,7 @@ function convertMapToObjectDeep(input) {
   return mapped;
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/parseAuthenticatorData.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/parseAuthenticatorData.js
 function parseAuthenticatorData(authData) {
   if (authData.byteLength < 37) {
     throw new Error(`Authenticator data was ${authData.byteLength} bytes, expected at least 37 bytes`);
@@ -43048,7 +43598,7 @@ function parseAuthenticatorData(authData) {
 var _parseAuthenticatorDataInternals = {
   stubThis: (value) => value
 };
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/toHash.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/toHash.js
 function toHash(data, algorithm = -7) {
   if (typeof data === "string") {
     data = fromUTF8String(data);
@@ -43056,10 +43606,10 @@ function toHash(data, algorithm = -7) {
   const digest2 = digest(data, algorithm);
   return digest2;
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/validateCertificatePath.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/validateCertificatePath.js
 var import_reflect_metadata2 = __toESM(require_Reflect(), 1);
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/mapCoseAlgToWebCryptoKeyAlgName.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/mapCoseAlgToWebCryptoKeyAlgName.js
 function mapCoseAlgToWebCryptoKeyAlgName(alg) {
   if ([COSEALG.EdDSA].indexOf(alg) >= 0) {
     return "Ed25519";
@@ -43079,7 +43629,7 @@ function mapCoseAlgToWebCryptoKeyAlgName(alg) {
   throw new Error(`Could not map COSE alg value of ${alg} to a WebCrypto key alg name`);
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/errors/index.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/errors/index.js
 class SimpleWebAuthnError extends Error {
   constructor({ message, code, cause }) {
     super(message, { cause });
@@ -43102,7 +43652,7 @@ class PQCNotSupportedError extends SimpleWebAuthnError {
   }
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/validateCertificatePath.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/validateCertificatePath.js
 async function validateCertificatePath(x5cCertsPEM, trustAnchorsPEM = []) {
   if (trustAnchorsPEM.length === 0) {
     return true;
@@ -43238,14 +43788,14 @@ function assertCertIsWithinValidTimeWindow(certificate) {
     throw new Error("Certificate is not yet valid or expired");
   }
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/convertX509PublicKeyToCOSE.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/convertX509PublicKeyToCOSE.js
 var import_asn1_schema2 = __toESM(require_cjs2(), 1);
 var import_asn1_x5092 = __toESM(require_cjs3(), 1);
 var import_asn1_ecc2 = __toESM(require_cjs6(), 1);
 var import_asn1_x509_post_quantum2 = __toESM(require_cjs13(), 1);
 var import_asn1_rsa2 = __toESM(require_cjs7(), 1);
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/mapX509SignatureAlgToCOSEAlg.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/mapX509SignatureAlgToCOSEAlg.js
 var import_asn1_ecc = __toESM(require_cjs6(), 1);
 var import_asn1_rsa = __toESM(require_cjs7(), 1);
 var import_asn1_x509_post_quantum = __toESM(require_cjs13(), 1);
@@ -43277,7 +43827,7 @@ function mapX509SignatureAlgToCOSEAlg(signatureAlgorithm) {
   return alg;
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/convertX509PublicKeyToCOSE.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/convertX509PublicKeyToCOSE.js
 function convertX509PublicKeyToCOSE(x509Certificate) {
   let cosePublicKey = new Map;
   const x509 = import_asn1_schema2.AsnParser.parse(x509Certificate, import_asn1_x5092.Certificate);
@@ -43339,7 +43889,7 @@ function convertX509PublicKeyToCOSE(x509Certificate) {
   return cosePublicKey;
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/verifySignature.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/verifySignature.js
 function verifySignature(opts) {
   const { signature, data, credentialPublicKey, x509Certificate, hashAlgorithm } = opts;
   if (!x509Certificate && !credentialPublicKey) {
@@ -43364,7 +43914,7 @@ function verifySignature(opts) {
 var _verifySignatureInternals = {
   stubThis: (value) => value
 };
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/metadata/parseJWT.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/metadata/parseJWT.js
 function parseJWT(jwt) {
   const parts = jwt.split(".");
   return [
@@ -43374,7 +43924,7 @@ function parseJWT(jwt) {
   ];
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/mapJWSAlgToCOSEAlg.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/mapJWSAlgToCOSEAlg.js
 function mapJWSAlgToCOSEAlg(alg) {
   let algCOSE;
   if (alg === "ES256") {
@@ -43395,14 +43945,14 @@ function mapJWSAlgToCOSEAlg(alg) {
   return algCOSE;
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/importJWKKey.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/importJWKKey.js
 async function importJWKKey(opts) {
   const WebCrypto = await getWebCrypto();
   const { keyData, algorithm } = opts;
   return WebCrypto.subtle.importKey("jwk", keyData, algorithm, false, ["verify"]);
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/verifyEC2.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/verifyEC2.js
 async function verifyEC2(opts) {
   const { cosePublicKey, signature, data, shaHashOverride } = opts;
   const WebCrypto = await getWebCrypto();
@@ -43455,7 +44005,7 @@ async function verifyEC2(opts) {
   return WebCrypto.subtle.verify(verifyAlgorithm, key, signature, data);
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/verifyRSA.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/verifyRSA.js
 async function verifyRSA(opts) {
   const { cosePublicKey, signature, data, shaHashOverride } = opts;
   const WebCrypto = await getWebCrypto();
@@ -43521,7 +44071,7 @@ async function verifyRSA(opts) {
   return WebCrypto.subtle.verify(verifyAlgorithm, key, signature, data);
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/metadata/verifyJWT.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/metadata/verifyJWT.js
 function verifyJWT(jwt, leafCert) {
   const [header, payload, signature] = jwt.split(".");
   const certCOSE = convertX509PublicKeyToCOSE(leafCert);
@@ -43548,13 +44098,13 @@ function verifyJWT(jwt, leafCert) {
   throw new Error(`JWT verification with public key of kty ${kty} is not supported by this method`);
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/convertPEMToBytes.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/convertPEMToBytes.js
 function convertPEMToBytes(pem) {
   const certBase64 = pem.replace("-----BEGIN CERTIFICATE-----", "").replace("-----END CERTIFICATE-----", "").replace(/[\n ]/g, "");
   return toBuffer(certBase64, "base64");
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/metadata/verifyMDSBlob.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/metadata/verifyMDSBlob.js
 async function verifyMDSBlob(blob) {
   const parsedJWT = parseJWT(blob);
   const header = parsedJWT[0];
@@ -43588,7 +44138,7 @@ async function verifyMDSBlob(blob) {
     payload
   };
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/verifyAKP.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/verifyAKP.js
 async function verifyAKP(opts) {
   const { cosePublicKey, signature, data } = opts;
   const WebCrypto = await getWebCrypto();
@@ -43624,7 +44174,7 @@ async function verifyAKP(opts) {
   return WebCrypto.subtle.verify(webCryptoAlg, key, signature, data);
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/verifyOKP.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/verifyOKP.js
 async function verifyOKP(opts) {
   const { cosePublicKey, signature, data } = opts;
   const WebCrypto = await getWebCrypto();
@@ -43667,7 +44217,7 @@ async function verifyOKP(opts) {
   return WebCrypto.subtle.verify(verifyAlgorithm, key, signature, data);
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/unwrapEC2Signature.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/unwrapEC2Signature.js
 var import_asn1_schema3 = __toESM(require_cjs2(), 1);
 var import_asn1_ecc3 = __toESM(require_cjs6(), 1);
 function unwrapEC2Signature(signature, crv) {
@@ -43710,7 +44260,7 @@ function toNormalizedBytes(bytes, componentLength) {
   return normalizedBytes;
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/verify.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/verify.js
 function verify(opts) {
   const { cosePublicKey, signature, data, shaHashOverride } = opts;
   if (isCOSEPublicKeyEC2(cosePublicKey)) {
@@ -43735,7 +44285,7 @@ function verify(opts) {
   const kty = cosePublicKey.get(COSEKEYS.kty);
   throw new Error(`Signature verification with public key of kty ${kty} is not supported by this method`);
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoUint8Array.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoUint8Array.js
 function areEqual(array1, array2) {
   if (array1.length != array2.length) {
     return false;
@@ -43781,7 +44331,7 @@ function fromASCIIString(value) {
 function toDataView(array) {
   return new DataView(array.buffer, array.byteOffset, array.length);
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/convertCertBufferToPEM.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/convertCertBufferToPEM.js
 function convertCertBufferToPEM(certBuffer) {
   let b64cert;
   if (typeof certBuffer === "string") {
@@ -43807,7 +44357,7 @@ ${PEMKey}-----END CERTIFICATE-----
   return PEMKey;
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/runtimeSupportsWebCryptoKeyAlg.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoCrypto/runtimeSupportsWebCryptoKeyAlg.js
 function runtimeSupportsWebCryptoKeyAlg(alg) {
   const globalSubtleCrypto = globalThis.SubtleCrypto;
   if (typeof globalSubtleCrypto.supports !== "function") {
@@ -43820,7 +44370,7 @@ function runtimeSupportsWebCryptoKeyAlg(alg) {
   }
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/services/defaultRootCerts/android-safetynet.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/services/defaultRootCerts/android-safetynet.js
 var GlobalSign_Root_CA = `-----BEGIN CERTIFICATE-----
 MIIDdTCCAl2gAwIBAgILBAAAAAABFUtaw5QwDQYJKoZIhvcNAQEFBQAwVzELMAkG
 A1UEBhMCQkUxGTAXBgNVBAoTEEdsb2JhbFNpZ24gbnYtc2ExEDAOBgNVBAsTB1Jv
@@ -43844,7 +44394,7 @@ HMUfpIBvFSDJ3gyICh3WZlXi/EjJKSZp4A==
 -----END CERTIFICATE-----
 `;
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/services/defaultRootCerts/android-key.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/services/defaultRootCerts/android-key.js
 var Google_Hardware_Attestation_Root_1 = `-----BEGIN CERTIFICATE-----
 MIIFYDCCA0igAwIBAgIJAOj6GWMU0voYMA0GCSqGSIb3DQEBCwUAMBsxGTAXBgNV
 BAUTEGY5MjAwOWU4NTNiNmIwNDUwHhcNMTYwNTI2MTYyODUyWhcNMjYwNTI0MTYy
@@ -43973,7 +44523,7 @@ w1IdYIg2Wxg7yHcQZemFQg==
 -----END CERTIFICATE-----
 `;
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/services/defaultRootCerts/apple.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/services/defaultRootCerts/apple.js
 var Apple_WebAuthn_Root_CA = `-----BEGIN CERTIFICATE-----
 MIICEjCCAZmgAwIBAgIQaB0BbHo84wIlpQGUKEdXcTAKBggqhkjOPQQDAzBLMR8w
 HQYDVQQDDBZBcHBsZSBXZWJBdXRobiBSb290IENBMRMwEQYDVQQKDApBcHBsZSBJ
@@ -43990,7 +44540,7 @@ jAGGiQIwHFj+dJZYUJR786osByBelJYsVZd2GbHQu209b5RCmGQ21gpSAk9QZW4B
 -----END CERTIFICATE-----
 `;
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/services/defaultRootCerts/mds.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/services/defaultRootCerts/mds.js
 var GlobalSign_Root_CA_R3 = `-----BEGIN CERTIFICATE-----
 MIIDXzCCAkegAwIBAgILBAAAAAABIVhTCKIwDQYJKoZIhvcNAQELBQAwTDEgMB4G
 A1UECxMXR2xvYmFsU2lnbiBSb290IENBIC0gUjMxEzARBgNVBAoTCkdsb2JhbFNp
@@ -44046,7 +44596,7 @@ vouXsXgxT7PntgMTzlSdriVZzH81Xwj3QEUxeCp6
 -----END CERTIFICATE-----
 `;
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/services/settingsService.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/services/settingsService.js
 class BaseSettingsService {
   constructor() {
     Object.defineProperty(this, "pemCertificates", {
@@ -44110,7 +44660,7 @@ SettingsService.setRootCertificates({
   ]
 });
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/generateRegistrationOptions.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/generateRegistrationOptions.js
 var defaultAuthenticatorSelection = {
   residentKey: "preferred",
   userVerification: "preferred"
@@ -44190,7 +44740,7 @@ async function generateRegistrationOptions(options) {
     hints
   };
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/parseBackupFlags.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/parseBackupFlags.js
 function parseBackupFlags({ be, bs }) {
   const credentialBackedUp = bs;
   let credentialDeviceType = "singleDevice";
@@ -44210,7 +44760,7 @@ class InvalidBackupFlags extends Error {
   }
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/matchExpectedRPID.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/matchExpectedRPID.js
 async function matchExpectedRPID(rpIDHash, expectedRPIDs) {
   try {
     const matchedRPID = await Promise.any(expectedRPIDs.map((expected) => {
@@ -44242,7 +44792,7 @@ class UnexpectedRPIDHash extends Error {
   }
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/verifyAttestationFIDOU2F.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/verifyAttestationFIDOU2F.js
 async function verifyAttestationFIDOU2F(options) {
   const { attStmt, clientDataHash, rpIdHash, credentialID, credentialPublicKey, aaguid, rootCertificates } = options;
   const reservedByte = Uint8Array.from([0]);
@@ -44280,7 +44830,7 @@ async function verifyAttestationFIDOU2F(options) {
   });
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/validateExtFIDOGenCEAAGUID.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/validateExtFIDOGenCEAAGUID.js
 var import_asn1_schema4 = __toESM(require_cjs2(), 1);
 var id_fido_gen_ce_aaguid = "1.3.6.1.4.1.45724.1.1.4";
 function validateExtFIDOGenCEAAGUID(certExtensions, aaguid) {
@@ -44302,7 +44852,7 @@ function validateExtFIDOGenCEAAGUID(certExtensions, aaguid) {
   return true;
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/logging.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/logging.js
 var DefaultNoopLogger = {
   debug() {},
   info() {},
@@ -44326,7 +44876,7 @@ function buildLoggerAllMethods(logger) {
   return toReturn;
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/services/metadataService.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/services/metadataService.js
 var NonRefreshingMDS = {
   url: "",
   no: 0,
@@ -44526,7 +45076,7 @@ class BaseMetadataService {
 }
 var MetadataService = new BaseMetadataService;
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/metadata/verifyAttestationWithMetadata.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/metadata/verifyAttestationWithMetadata.js
 async function verifyAttestationWithMetadata({ statement, credentialPublicKey, x5c, attestationStatementAlg }) {
   const { authenticationAlgorithms, authenticatorGetInfo, attestationRootCertificates } = statement;
   const keypairCOSEAlgs = new Set;
@@ -44617,7 +45167,7 @@ function stringifyCOSEInfo(info) {
   return toReturn;
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/verifyAttestationPacked.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/verifyAttestationPacked.js
 async function verifyAttestationPacked(options) {
   const { attStmt, clientDataHash, authData, credentialPublicKey, aaguid, rootCertificates } = options;
   const sig = attStmt.get("sig");
@@ -44710,7 +45260,7 @@ async function verifyAttestationPacked(options) {
   return verified;
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/verifyAttestationAndroidSafetyNet.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/verifyAttestationAndroidSafetyNet.js
 async function verifyAttestationAndroidSafetyNet(options) {
   const { attStmt, clientDataHash, authData, aaguid, rootCertificates, verifyTimestampMS = true, credentialPublicKey, attestationSafetyNetEnforceCTSCheck } = options;
   const alg = attStmt.get("alg");
@@ -44786,11 +45336,11 @@ async function verifyAttestationAndroidSafetyNet(options) {
   return verified;
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/tpm/verifyAttestationTPM.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/tpm/verifyAttestationTPM.js
 var import_asn1_schema5 = __toESM(require_cjs2(), 1);
 var import_asn1_x5093 = __toESM(require_cjs3(), 1);
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/tpm/constants.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/tpm/constants.js
 var TPM_ST = {
   196: "TPM_ST_RSP_COMMAND",
   32768: "TPM_ST_NULL",
@@ -44899,7 +45449,7 @@ var TPM_ECC_CURVE_COSE_CRV_MAP = {
   TPM_ECC_SM2_P256: 1
 };
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/tpm/parseCertInfo.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/tpm/parseCertInfo.js
 function parseCertInfo(certInfo) {
   let pointer = 0;
   const dataView = toDataView(certInfo);
@@ -44946,7 +45496,7 @@ function parseCertInfo(certInfo) {
   };
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/tpm/parsePubArea.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/tpm/parsePubArea.js
 function parsePubArea(pubArea) {
   let pointer = 0;
   const dataView = toDataView(pubArea);
@@ -45017,13 +45567,13 @@ function parsePubArea(pubArea) {
   };
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/tpm/isValidTPMManufacturerID.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/tpm/isValidTPMManufacturerID.js
 function getTPMManufacturerInfo(id) {
   const _normalized = `id:${id.substring(3).toUpperCase()}`;
   return TPM_MANUFACTURERS[_normalized];
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/tpm/verifyAttestationTPM.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/tpm/verifyAttestationTPM.js
 async function verifyAttestationTPM(options) {
   const { aaguid, attStmt, authData, credentialPublicKey, clientDataHash, rootCertificates } = options;
   const ver = attStmt.get("ver");
@@ -45254,7 +45804,7 @@ function attestedNameAlgToCOSEAlg(alg) {
   throw new Error(`Unexpected TPM attested name alg ${alg}`);
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/verifyAttestationAndroidKey.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/verifyAttestationAndroidKey.js
 var import_asn1_schema6 = __toESM(require_cjs2(), 1);
 var import_asn1_x5094 = __toESM(require_cjs3(), 1);
 var import_asn1_android = __toESM(require_cjs15(), 1);
@@ -45331,7 +45881,7 @@ async function verifyAttestationAndroidKey(options) {
   });
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/verifyAttestationApple.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifications/verifyAttestationApple.js
 var import_asn1_schema7 = __toESM(require_cjs2(), 1);
 var import_asn1_x5095 = __toESM(require_cjs3(), 1);
 async function verifyAttestationApple(options) {
@@ -45369,7 +45919,7 @@ async function verifyAttestationApple(options) {
   return true;
 }
 
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifyRegistrationResponse.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/registration/verifyRegistrationResponse.js
 async function verifyRegistrationResponse(options) {
   const { response, expectedChallenge, expectedOrigin, expectedRPID, expectedType, requireUserPresence = true, requireUserVerification = true, supportedAlgorithmIDs = getDefaultSupportedAlgorithmIDs(), attestationSafetyNetEnforceCTSCheck = true } = options;
   const { id, rawId, type: credentialType, response: attestationResponse } = response;
@@ -45524,7 +46074,7 @@ async function verifyRegistrationResponse(options) {
     }
   };
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/authentication/generateAuthenticationOptions.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/authentication/generateAuthenticationOptions.js
 async function generateAuthenticationOptions(options) {
   const { allowCredentials, challenge = await generateChallenge(), timeout = 60000, userVerification = "preferred", extensions, rpID } = options;
   let _challenge = challenge;
@@ -45549,7 +46099,7 @@ async function generateAuthenticationOptions(options) {
     extensions
   };
 }
-// ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/authentication/verifyAuthenticationResponse.js
+// ../../../../../2dd26809f908/app/node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/authentication/verifyAuthenticationResponse.js
 async function verifyAuthenticationResponse(options) {
   const { response, expectedChallenge, expectedOrigin, expectedRPID, expectedType, expectedTopOrigin, credential, requireUserVerification = true, advancedFIDOConfig } = options;
   const { id, rawId, type: credentialType, response: assertionResponse } = response;

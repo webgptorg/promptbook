@@ -86,6 +86,35 @@ export async function desktopExclusive<T>(env: NodeJS.ProcessEnv, action: () => 
 /** Record of a temporary protected desktop interval. No secret values are stored. @private computer control */
 type ProtectionRecord = { readonly pid: number; readonly reason: string };
 
+/** Identity of one exact browser reservation that an attested Wallet desktop owner may also operate. @private computer control */
+export type DesktopTabReservation = { readonly targetId: string; readonly generation: string };
+
+/** Private ownership marker shared by all project engines of the OS user. No frame or input is persisted. */
+type WalletDesktopMarker = { readonly pid: number; readonly leaseId: string };
+
+/** Whether a different live process or session owns the protected Wallet desktop. @private computer control */
+export async function walletDesktopBlocked(env: NodeJS.ProcessEnv, leaseId?: string): Promise<boolean> {
+    const marker = await readJsonIfExists<WalletDesktopMarker>(join(computerDirectory(env), 'wallet-desktop.json'));
+    if (!marker) return false;
+    if (!Number.isInteger(marker.pid) || marker.pid <= 0 || typeof marker.leaseId !== 'string' || !marker.leaseId)
+        throw new Error('Wallet desktop ownership is unreadable.');
+    return isProcessAlive(marker.pid) && (marker.pid !== process.pid || marker.leaseId !== leaseId);
+}
+
+/** Create the host-wide marker under the desktop operation lock before starting private observation. @private computer control */
+export async function claimWalletDesktop(env: NodeJS.ProcessEnv, leaseId: string): Promise<boolean> {
+    if (await walletDesktopBlocked(env)) return false;
+    await writeFileAtomic(join(computerDirectory(env), 'wallet-desktop.json'), JSON.stringify({ pid: process.pid, leaseId } satisfies WalletDesktopMarker), { mode: 0o600 });
+    return true;
+}
+
+/** Release only this lease's marker, under the operation lock and after native work has stopped. @private computer control */
+export async function releaseWalletDesktop(env: NodeJS.ProcessEnv, leaseId: string): Promise<void> {
+    const file = join(computerDirectory(env), 'wallet-desktop.json');
+    const current = await readJsonIfExists<WalletDesktopMarker>(file);
+    if (current?.pid === process.pid && current.leaseId === leaseId) await rm(file, { force: true });
+}
+
 /**
  * Blocks desktop observation/input before Wallet values are entered, until they have been cleared.
  * Acquiring the same short lock as desktop inputs closes the check/entry race across engines.
@@ -95,6 +124,7 @@ export async function protectDesktop(env: NodeJS.ProcessEnv, reason: string): Pr
     const directory = join(computerDirectory(env), 'protected');
     const file = join(directory, `${process.pid}-${randomBytes(12).toString('hex')}.json`);
     await desktopExclusive(env, async () => {
+        if (await walletDesktopBlocked(env)) throw new Error('The engine owner is using the desktop for Wallet sign-in. Retry protected browser input after desktop control ends.');
         await mkdir(directory, { recursive: true, mode: 0o700 });
         await writeFile(file, JSON.stringify({ pid: process.pid, reason } satisfies ProtectionRecord), { mode: 0o600 });
     });
@@ -114,7 +144,11 @@ async function entries(directory: string): Promise<string[]> {
  * including a reservation held by another project. Dead-engine markers are discarded.
  * @private computer control
  */
-export async function desktopProtectionReason(env: NodeJS.ProcessEnv = process.env): Promise<string | undefined> {
+export async function desktopProtectionReason(env: NodeJS.ProcessEnv = process.env, wallet?: {
+    leaseId: string;
+    tabs: readonly DesktopTabReservation[];
+}): Promise<string | undefined> {
+    if (await walletDesktopBlocked(env, wallet?.leaseId)) return 'The desktop is under protected Wallet owner control.';
     const directory = join(computerDirectory(env), 'protected');
     for (const name of await entries(directory)) {
         if (!name.endsWith('.json')) continue;
@@ -130,9 +164,12 @@ export async function desktopProtectionReason(env: NodeJS.ProcessEnv = process.e
         for (const name of await entries(join(tabs, profile))) {
             if (!name.startsWith('tab-') || !name.endsWith('.json')) continue;
             const file = join(tabs, profile, name);
-            const reservation = await readJsonIfExists<{ pid: number }>(file);
+            const reservation = await readJsonIfExists<{ pid: number; targetId?: string; generation?: string }>(file);
             if (reservation && (!Number.isInteger(reservation.pid) || reservation.pid <= 0)) throw new Error('Browser takeover state is unreadable; capture remains blocked.');
-            if (reservation && isProcessAlive(reservation.pid)) return 'A browser tab is under protected human control. Return that tab before using Computer Control.';
+            if (reservation && isProcessAlive(reservation.pid)) {
+                if (reservation.pid === process.pid && wallet?.tabs.some(tab => tab.targetId === reservation.targetId && tab.generation === reservation.generation)) continue;
+                return 'A browser tab is under protected human control. Return that tab before using Computer Control.';
+            }
         }
     }
     return undefined;

@@ -21,7 +21,7 @@ import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
 import type { AccessStore, Actor, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
 import { EngineApiState, textDigest, type AgentVisibility } from './state.js';
 import { memberHandlers, memberView, MEMBER_ACTIONS } from './members.js';
-import { walletLiveRoutes, type WalletLive } from '../web/wallet-live.js';
+import { walletDesktopRoutes, walletLiveRoutes, type WalletLive } from '../web/wallet-live.js';
 import { walletHandlers } from './wallet.js';
 import { taskHandlers, taskKeyOf } from './tasks.js';
 import type { UiLoader } from '../web/ui-loader.js';
@@ -288,7 +288,7 @@ export class EngineApi {
     private get capabilities(): readonly { readonly id: string; readonly version: number }[] {
         const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : [])];
         if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 },
-            ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }] : [])];
+            ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }, ...(this.deps.walletLive.hasDesktop ? [{ id: 'wallet-desktop', version: 1 }] : [])] : [])];
         return this.deps.onboarding ? [...base, { id: 'files', version: 1 }] : base;
     }
 
@@ -300,6 +300,10 @@ export class EngineApi {
         const answer = request.method === 'POST' && routePath === api.ENGINE_API_PREFIX + '/onboarding/answer';
         if (request.method === 'POST' && routePath.startsWith(api.ENGINE_API_PREFIX + '/ai-tools/')) {
             const bounded = await boundBody(request, 64 * 1024);
+            return bounded ? await handler(bounded) : problemResponse('payload-too-large');
+        }
+        if (request.method === 'POST' && routePath.startsWith(api.ENGINE_API_PREFIX + '/live-sessions/') && routePath.includes('/desktop')) {
+            const bounded = await boundBody(request, 4_096);
             return bounded ? await handler(bounded) : problemResponse('payload-too-large');
         }
         if (uploads || answer) {
@@ -323,9 +327,9 @@ export class EngineApi {
 
     /** Validates, authorizes and runs one operation. */
     private async dispatch(route: ContractRoute, request: ContractTransportRequest, signal: AbortSignal, actor: Actor, access: AccessStore): Promise<Outcome> {
-        const live = walletLiveRoutes.has(route.id) && this.deps.hasBrowser?.() ? this.deps.walletLive : undefined;
+        const live = (walletLiveRoutes.has(route.id) || walletDesktopRoutes.has(route.id)) && this.deps.hasBrowser?.() ? this.deps.walletLive : undefined;
         if (!live && route.capability && !this.capabilities.some((capability) => capability.id === route.capability?.id && capability.version === route.capability.version)) return fail('capability-not-supported');
-        const handler = live ? async (ctx:Context) => live.route(route.id,ctx.actor,ctx.params,ctx.body) : this.handlers[route.id];
+        const handler = live ? async (ctx:Context) => live.route(route.id,ctx.actor,ctx.params,ctx.body,ctx.signal) : this.handlers[route.id];
         if (!handler || (route.draft && !live)) return fail('not-found');
         const errors: { path: string; message: string }[] = [];
         const parse = (part: 'params' | 'query' | 'body', schema: ContractRoute['params'], value: unknown): unknown => {

@@ -2,6 +2,8 @@
 
 - Wallet can use an existing identity-provider session before asking for a replacement password, and offers manual sign-in from the selected Wallet item. Returning the tab now tells the owner when the provider or account still needs attention. A paired local Console keeps its local sign-in viewer and also shows the link to the Wallet item in the App.
 
+- An owner can explicitly switch a private Wallet sign-in to the primary desktop of a supported interactive engine host. Returning from the desktop goes back to the same reserved tab. Only a separate, verified tab hand-back can complete a pending login.
+
 # Unreleased
 
 - The global console lists a project as `initializing` as soon as the App's install command starts engine setup. Enter resumes the saved setup, and the same row follows the project into its final folder.

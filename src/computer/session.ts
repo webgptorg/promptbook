@@ -10,7 +10,7 @@ import type { TaskTrace } from '../engine/task-trace.js';
 import { setting, type EffectiveSettings } from '../project/config.js';
 import type { Project } from '../project/workspace.js';
 import { NativeComputerBackend, type ComputerBackend, type ComputerBackendStatus, type ComputerCommand } from './native.js';
-import { computerDirectory, desktopExclusive, desktopProtectionReason } from './protection.js';
+import { claimWalletDesktop, computerDirectory, desktopExclusive, desktopProtectionReason, releaseWalletDesktop, walletDesktopBlocked, type DesktopTabReservation } from './protection.js';
 import { recordComputerScreenshot } from './recording.js';
 
 /** Durable human control latch; a restart cannot undo a deliberate pause or emergency stop. */
@@ -25,12 +25,36 @@ type Observation = { readonly frame: string; readonly topology: string; readonly
 /** Attribution and observation required by a harness desktop call. @private computer control */
 export type ComputerContext = { readonly agent: string; readonly trace?: TaskTrace; readonly frame?: string };
 
+/** Host-side availability is runtime information, not an advertised platform guarantee. @private computer control */
+export type WalletDesktopBlocked = 'disabled' | 'native-unavailable' | 'busy';
+
+/** An input was rejected before anything reached the native input helper. @private computer control */
+export class WalletDesktopFrameStale extends Error {}
+
+/** The scoped owner can observe the primary desktop and submit a bounded input, never a generic native command. @private computer control */
+export type WalletDesktopAccess = {
+    readonly frame: (signal: AbortSignal) => Promise<{ id: string; width: number; height: number; mimeType: 'image/png'; data: string }>;
+    readonly input: (frame: string, command: ComputerCommand, signal: AbortSignal) => Promise<void>;
+    readonly end: () => Promise<void>;
+};
+
+/** The authorizing browser and gateway state is checked before, during, and after native work. */
+type WalletDesktopUse = {
+    readonly leaseId: string;
+    readonly tabs: readonly DesktopTabReservation[];
+    readonly active: () => boolean;
+    readonly abort: AbortController;
+    readonly frames: Map<string, Observation>;
+};
+
 /** Maximum time to hand a new desktop episode to another waiting agent. */
 const EPISODE_LIMIT_MS = 60_000;
 /** Idle episodes release the desktop without retaining it for an entire task. */
 const EPISODE_IDLE_MS = 15_000;
 /** Human activity yields automatic input for five seconds without stopping live observation. */
 const HUMAN_IDLE_MS = 5_000;
+/** Stale native observations cannot authorize input; the client may use either of the last two frames. */
+const WALLET_FRAME_MAX_AGE_MS = 5_000;
 
 /**
  * Engine-owned desktop coordinator. Shared locks, bounded FIFO admission and durable human latches span
@@ -45,6 +69,7 @@ export class ComputerControl {
     private readonly frames = new Map<string, Observation>();
     private readonly identity = `${process.pid}-${randomBytes(12).toString('hex')}`;
     private active?: AbortController;
+    private walletDesktop?: WalletDesktopUse;
     private activeInput = false;
     private wasEnabled?: boolean;
     private readonly watcher: NodeJS.Timeout;
@@ -81,7 +106,7 @@ export class ComputerControl {
         });
         let checking = false;
         this.watcher = setInterval(() => {
-            if (checking || !this.used || this.active) return;
+            if (checking || !this.used || this.active || this.walletDesktop) return;
             checking = true;
             void this.idle().catch(() => this.backend.releaseInputs().catch(() => undefined)).finally(() => { checking = false; });
         }, 100);
@@ -141,6 +166,7 @@ export class ComputerControl {
     /** Opens native permission guidance, without blocking initialization or changing application authority. */
     public async requestPermissions(): Promise<Readonly<Record<string, unknown>>> {
         if (!this.enabled()) throw new Error('Computer Control is disabled for this project.');
+        if (await walletDesktopBlocked(this.env)) throw new Error('The desktop is under protected Wallet owner control.');
         this.used = true;
         const status = await this.backend.requestPermissions();
         this.remember(status);
@@ -157,6 +183,7 @@ export class ComputerControl {
     /** Explicit return of control; fresh observation is always required afterwards. */
     public async resume(): Promise<Readonly<Record<string, unknown>>> {
         if (!this.enabled()) throw new Error('Enable Computer Control before returning control.');
+        if (await walletDesktopBlocked(this.env)) throw new Error('The desktop is under protected Wallet owner control.');
         this.frames.clear();
         // Remove only the stop markers present at this explicit handoff. A concurrent new stop has a unique
         // filename and cannot be cleared by a stale read/overwrite of the shared control record.
@@ -181,7 +208,7 @@ export class ComputerControl {
         const disabledNow = this.wasEnabled === true && !enabled;
         this.wasEnabled = enabled;
         if (disabledNow) await this.latch('stopped');
-        if (!enabled || await this.protectedReason()) {
+        if (!enabled || (!this.walletDesktop && await this.protectedReason())) {
             this.frames.clear();
             this.active?.abort();
             if (this.used) await this.backend.releaseInputs();
@@ -189,13 +216,16 @@ export class ComputerControl {
     }
 
     /** Verify every desktop boundary both before capture and during native input. */
-    private async permitted(owner: boolean): Promise<ControlLatch> {
+    private async permitted(owner: boolean, wallet?: WalletDesktopUse): Promise<ControlLatch> {
         if (!this.enabled()) throw new Error('Computer Control is disabled; no further desktop access is allowed.');
         const control = await this.control();
-        if (control.state === 'stopped' || (!owner && control.state === 'paused')) throw new Error(`Computer Control is ${control.state}. Only an explicit owner resume returns automatic control.`);
-        const protection = (owner ? undefined : await desktopProtectionReason(this.env)) ?? await this.protectedReason(owner);
+        if (control.state === 'stopped' || ((!owner || wallet) && control.state === 'paused')) throw new Error(`Computer Control is ${control.state}. Only an explicit owner resume returns automatic control.`);
+        if (wallet && (wallet.abort.signal.aborted || this.walletDesktop !== wallet || !wallet.active())) throw new Error('Wallet desktop authorization ended.');
+        const protection = (owner && !wallet
+            ? await walletDesktopBlocked(this.env) ? 'The desktop is under protected Wallet owner control.' : undefined
+            : await desktopProtectionReason(this.env, wallet)) ?? await this.protectedReason(owner);
         if (protection) throw new Error(protection);
-        if (this.used && control.state === 'running' && control.revision && control.revision !== this.seenRevision) await this.backend.resume();
+        if (!wallet && this.used && control.state === 'running' && control.revision && control.revision !== this.seenRevision) await this.backend.resume();
         this.seenRevision = control.revision;
         return control;
     }
@@ -259,14 +289,78 @@ export class ComputerControl {
 
     /** Remote human input first takes control, preventing simultaneous automatic input. */
     public async ownerInput(command: ComputerCommand): Promise<Readonly<Record<string, unknown>>> {
+        if (await walletDesktopBlocked(this.env)) throw new Error('The desktop is under protected Wallet owner control.');
         await this.pause();
         return await this.run(command, { agent: 'User' }, true);
     }
 
+    /** Check actual native readiness without requesting permissions, taking control, or starting capture. */
+    public async walletAvailability(tabs: readonly DesktopTabReservation[]): Promise<WalletDesktopBlocked | null> {
+        if (!this.enabled()) return 'disabled';
+        if ((await this.control()).state !== 'running') return 'native-unavailable';
+        if (await desktopProtectionReason(this.env, { leaseId: '', tabs })) return 'busy';
+        const native = await this.backend.status();
+        this.remember(native);
+        this.used = native.supported;
+        return native.available && native.primaryScreen && native.context && !native.isStopped && !native.isPaused ? null : 'native-unavailable';
+    }
+
+    /** The explicit Wallet take-over is exclusive with all native agent tools and legacy owner viewers. */
+    public async openWalletDesktop(
+        leaseId: string,
+        tabs: readonly DesktopTabReservation[],
+        active: () => boolean,
+        confirmTabs: () => Promise<boolean>,
+    ): Promise<WalletDesktopBlocked | WalletDesktopAccess> {
+        return await this.serial.run(() => desktopExclusive(this.env, async () => {
+            if (this.walletDesktop || !active()) return 'busy';
+            const unavailable = await this.walletAvailability(tabs);
+            if (unavailable) return unavailable;
+            if (!active() || !(await confirmTabs()) || !active() || !(await claimWalletDesktop(this.env, leaseId))) return 'busy';
+            const wallet: WalletDesktopUse = { leaseId, tabs, active, abort: new AbortController(), frames: new Map() };
+            this.walletDesktop = wallet;
+            this.frames.clear();
+            return {
+                frame: async (signal) => {
+                    const value = await this.run({ op: 'screenshot' }, { agent: 'Wallet owner' }, true, wallet, signal);
+                    const { frame, width, height, data, mimeType } = value;
+                    if (typeof frame !== 'string' || typeof data !== 'string' || !data.length || data.length > 16_777_216 || mimeType !== 'image/png' ||
+                        typeof width !== 'number' || !Number.isInteger(width) || width < 1 || width > 32768 ||
+                        typeof height !== 'number' || !Number.isInteger(height) || height < 1 || height > 32768) throw new Error('Native frame is unavailable.');
+                    return { id: frame, width, height, mimeType, data };
+                },
+                input: async (frame, command, signal) => {
+                    if (!['click', 'scroll', 'key', 'type'].includes(command.op)) throw new Error('Unsupported Wallet desktop action.');
+                    await this.run(command, { agent: 'Wallet owner', frame }, true, wallet, signal);
+                },
+                end: () => this.endWalletDesktop(wallet),
+            };
+        }));
+    }
+
+    /** Revoke before waiting for native cleanup; never resume agents or clear a preexisting stop/pause. */
+    private async endWalletDesktop(wallet: WalletDesktopUse): Promise<void> {
+        wallet.abort.abort();
+        wallet.frames.clear();
+        await this.serial.run(() => desktopExclusive(this.env, async () => {
+            if (this.walletDesktop !== wallet) return;
+            if (this.used) {
+                try { await this.backend.releaseInputs(); }
+                catch { await this.backend.releaseInputs().catch(() => this.backend.close()); }
+                const state = (await this.control().catch(() => ({ state: 'stopped' as const }))).state;
+                await this.backend.setIndicator({ project: basename(this.project.root), agent: 'Wallet owner', state: state === 'running' ? 'idle' : state }).catch(() => undefined);
+            }
+            await releaseWalletDesktop(this.env, wallet.leaseId);
+            this.walletDesktop = undefined;
+        }));
+    }
+
     /** Shared implementation with no input contents in diagnostics or evidence. */
-    private async run(command: ComputerCommand, context: ComputerContext, owner: boolean): Promise<Readonly<Record<string, unknown>>> {
+    private async run(command: ComputerCommand, context: ComputerContext, owner: boolean, wallet?: WalletDesktopUse, requestSignal?: AbortSignal): Promise<Readonly<Record<string, unknown>>> {
         return await this.serial.run(async () => {
             const abort = new AbortController();
+            const signal = AbortSignal.any([abort.signal, ...(wallet ? [wallet.abort.signal] : []), ...(requestSignal ? [requestSignal] : [])]);
+            signal.throwIfAborted();
             this.active = abort;
             this.activeInput = command.op !== 'screenshot' && command.op !== 'accessibility';
             this.wasEnabled = this.enabled();
@@ -275,45 +369,56 @@ export class ComputerControl {
             const watch = setInterval(() => {
                 if (checking) return;
                 checking = true;
-                void this.permitted(owner).catch(() => abort.abort()).finally(() => { checking = false; });
+                void this.permitted(owner, wallet).catch(() => abort.abort()).finally(() => { checking = false; });
             }, 50);
             // Pending explicit work must keep its cancellation polling alive even when a backend has no native
             // process or referenced I/O handle. The idle watcher remains unref'ed; this timer is cleared below.
             try {
-                await this.permitted(owner);
+                await this.permitted(owner, wallet);
                 const observes = command.op === 'screenshot' || command.op === 'accessibility';
                 if (observes && !owner) await this.admit(this.owner(context.agent), abort.signal);
                 return await desktopExclusive(this.env, async () => {
                     try {
-                        await this.permitted(owner);
+                        await this.permitted(owner, wallet);
                         const native = await this.backend.status();
                         this.remember(native);
                         this.used = native.supported;
-                        if (!native.available || !native.primaryScreen) throw new Error(native.reason ?? 'Native desktop or permissions are unavailable.');
-                        if (native.isStopped || (!owner && native.isPaused)) throw new Error('Native desktop control is paused. Return it explicitly before continuing.');
+                        if (!native.available || !native.primaryScreen || (wallet && !native.context)) throw new Error(native.reason ?? 'Native desktop or permissions are unavailable.');
+                        if (native.isStopped || ((!owner || wallet) && native.isPaused)) throw new Error('Native desktop control is paused. Return it explicitly before continuing.');
                         const humanAt = Math.max(this.humanAt, native.lastHumanInputAt);
                         const leaseFile = join(this.directory, 'lease.json');
                         const lease = await readJsonIfExists<DesktopLease>(leaseFile);
                         if (!owner && (!lease || lease.owner !== this.owner(context.agent) || lease.expires < Date.now() || Date.now() - lease.started >= EPISODE_LIMIT_MS)) throw new Error('Desktop episode expired or changed owner. Take a new screenshot before acting.');
-                        if (!observes && !owner) {
-                            const frame = this.frames.get(context.agent);
-                            if (!frame || context.frame !== frame.frame || frame.topology !== native.primaryScreen.topology || frame.context !== native.context || humanAt !== frame.humanAt || Date.now() - frame.at > EPISODE_IDLE_MS) throw new Error('Desktop observation is stale. Take a fresh screenshot before input.');
-                            if (Date.now() - humanAt < HUMAN_IDLE_MS) throw new Error('Human input has priority. Wait for five seconds of inactivity, then observe again.');
+                        if (!observes && (!owner || wallet)) {
+                            const frame = wallet ? wallet.frames.get(context.frame ?? '') : this.frames.get(context.agent);
+                            if (!frame || context.frame !== frame.frame || frame.topology !== native.primaryScreen.topology || frame.context !== native.context || humanAt !== frame.humanAt || Date.now() - frame.at > (wallet ? WALLET_FRAME_MAX_AGE_MS : EPISODE_IDLE_MS)) {
+                                const message = 'Desktop observation is stale. Take a fresh screenshot before input.';
+                                throw wallet ? new WalletDesktopFrameStale(message) : new Error(message);
+                            }
+                            if (Date.now() - humanAt < HUMAN_IDLE_MS) {
+                                const message = 'Human input has priority. Wait for five seconds of inactivity, then observe again.';
+                                throw wallet ? new WalletDesktopFrameStale(message) : new Error(message);
+                            }
                         }
                         this.validate(command, native);
                         // Owner takeover has its own explicitly authorized observation/input path.
-                        if (owner && native.isPaused) await this.backend.resume();
+                        if (owner && !wallet && native.isPaused) await this.backend.resume();
                         await this.backend.setIndicator({ project: basename(this.project.root), agent: context.agent, state: !owner && Date.now() - humanAt < HUMAN_IDLE_MS ? 'human-paused' : 'active' });
-                        abort.signal.throwIfAborted();
+                        signal.throwIfAborted();
+                        if (wallet && !observes) wallet.frames.clear(); // A partial or interrupted input still consumes the authorization.
                         dispatched = true;
-                        const result = await this.backend.execute({ ...command, ...(!observes && native.context ? { context: native.context } : {}) }, abort.signal);
-                        abort.signal.throwIfAborted();
-                        await this.permitted(owner);
+                        const result = await this.backend.execute({ ...command, ...(!observes && native.context ? { context: native.context } : {}) }, signal);
+                        signal.throwIfAborted();
+                        await this.permitted(owner, wallet);
                         if (!owner && lease) await writeFileAtomic(leaseFile, JSON.stringify({ ...lease, expires: Math.min(Date.now() + EPISODE_IDLE_MS, lease.started + EPISODE_LIMIT_MS) }), { mode: 0o600 });
                         let frame: string | undefined;
-                        if (observes && !owner) {
+                        if (observes && (!owner || wallet)) {
                             frame = randomBytes(12).toString('hex');
-                            this.frames.set(context.agent, { frame, topology: typeof result.topology === 'string' ? result.topology : native.primaryScreen.topology, context: typeof result.context === 'string' ? result.context : native.context, humanAt, at: Date.now() });
+                            const observation = { frame, topology: typeof result.topology === 'string' ? result.topology : native.primaryScreen.topology, context: typeof result.context === 'string' ? result.context : native.context, humanAt, at: Date.now() };
+                            if (wallet) {
+                                wallet.frames.set(frame, observation);
+                                if (wallet.frames.size > 2) wallet.frames.delete(wallet.frames.keys().next().value!);
+                            } else this.frames.set(context.agent, observation);
                         } else if (!observes && command.op !== 'button') this.frames.delete(context.agent);
                         if (!owner && command.op === 'screenshot' && this.settings() && setting<boolean>(this.settings()!, 'computer.isRecordingEnabled')) await recordComputerScreenshot(this.project, result).catch(() => undefined);
                         await context.trace?.event('computer-operation', { operation: command.op, agent: context.agent, outcome: 'completed', ...(frame ? { frame } : {}) });
@@ -338,11 +443,11 @@ export class ComputerControl {
                             }
                         }
                     }
-                }, abort.signal);
+                }, signal);
             } catch (error) {
                 this.frames.delete(context.agent);
                 await context.trace?.event('computer-operation', { operation: command.op, agent: context.agent, outcome: abort.signal.aborted ? 'interrupted-effect-unknown' : dispatched ? 'failed-effect-unknown' : 'failed' });
-                if (abort.signal.aborted) throw new Error('Desktop control was interrupted. Any partial input may already have taken effect; observe and reconcile before retrying.');
+                if (signal.aborted) throw new Error('Desktop control was interrupted. Any partial input may already have taken effect; observe and reconcile before retrying.');
                 if (dispatched && this.activeInput) throw new Error(`${error instanceof Error ? error.message : 'Native desktop operation failed.'} Partial input may already have taken effect; observe and reconcile before retrying.`);
                 throw error;
             } finally {
@@ -407,8 +512,10 @@ export class ComputerControl {
         this.active?.abort();
         this.frames.clear();
         this.unsubscribe();
+        this.walletDesktop?.abort.abort();
         await this.backend.close();
         await desktopExclusive(this.env, async () => {
+            if (this.walletDesktop) await releaseWalletDesktop(this.env, this.walletDesktop.leaseId);
             const file = join(this.directory, 'lease.json');
             const lease = await readJsonIfExists<DesktopLease>(file);
             if (lease?.owner.startsWith(`${this.identity}/`)) await rm(file, { force: true });
