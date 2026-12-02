@@ -3,6 +3,7 @@
 # Unreleased
 
 - The global console lists a project as `initializing` as soon as the App's install command starts engine setup. Enter resumes the saved setup, and the same row follows the project into its final folder.
+- Isolate the global console lifecycle test from saved onboarding drafts in the developer's home. A real setup in progress no longer blocks the prerelease checks.
 
 - Repair AI tool sign-in from the paired app after initialization. Owners can verify and replace project credentials without SSH; sign-ins belong to their gateway session, keep the previous credentials until verified, and resume chat replies once authentication works again.
 - Report actual UI update deadlines and offer Check now under the existing signed-release policy. Delayed, revoked and pinned releases keep their verification rules; a failed check leaves the periodic timer armed.
