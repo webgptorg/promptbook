@@ -4,6 +4,11 @@
 
 **Wallet** is one project-owned credential-manager sub-engine, intended as the user's ordinary manager for service accounts, passwords and additional reusable login fields. It is not a Book entity, agent, cryptocurrency wallet or tool type. Projects retain separate vaults even when sharing a browser profile. The sub-engine works with zero clients and has its own dashboard tile/page.
 
+## Headless Linux without a protected credential store
+
+Browser setup checks the credential facility as the engine user. If the Ubuntu host cannot seal the Wallet key, the final review explains that project creation can continue and that saving and filling logins will be unavailable. Ubuntu 24.04 with systemd 255 lacks user-scoped credential encryption. On a VPS without access to a system credential key or TPM, configure a working protected credential facility for the service account and restart the engine. Provisioning then retries. Existing encrypted Wallets keep their keys and their recovery procedure.
+
+
 ## Access without exposing credentials
 
 An agent missing website authentication requests Wallet login with the actual service origin, target browser/tab, required account context and affected work. It does not request credentials in chat, read/decrypt the vault, fetch secrets into model context or type them itself. The trusted Wallet/browser integration applies protected values directly and returns only redacted progress, waiting, failure or verified success. Headless/headful use the same contract.
@@ -69,7 +74,7 @@ Owner-controlled reveal of newly entered values is confined to the protected sur
 
 Credentials are not limited to username/password. Support other required fields, such as date of birth or a security answer, with appropriate secrecy and persistence. Persist reusable fields; use clearly one-time SMS/email/TOTP codes only for the continuing login step. When persistence is uncertain, prefer retaining the field encrypted with an uncertainty marker if useful to avoid asking again. Uncertainty does not make a sensitive value ordinary agent-visible metadata. Existing encrypted records remain preserved.
 
-If a factor arrives through an email/channel the agent can already access, obtain it autonomously and complete the protected Wallet flow. Otherwise request only the missing code/mobile approval through Wallet's own protected UI and dashboard attention, never normal chat. A code does not become a reusable credential. Attempt supported authorized CAPTCHA solving and choose stay-signed-in/trust-device options to reduce later human work.
+If a factor arrives through an email/channel the agent can already access, obtain it autonomously and complete the protected Wallet flow. Otherwise request only the missing code/mobile approval through Wallet's own protected UI and dashboard attention, never normal chat. A code does not become a reusable credential. A CAPTCHA encountered during unattended sign-in or registration returns a verification obstacle to the agent. It establishes neither a missing password nor successful access. A CAPTCHA by itself creates no Wallet request. Use an authorized route that still meets the task requirements and verify access to the intended account. Choose stay-signed-in/trust-device options when permitted.
 
 Automatic mobile SMS retrieval and Wallet-owned TOTP-generator import/generation are **future extensions**. Current work must function with accessible-channel retrieval and protected manual factor entry without those features. Preserve any existing encrypted generator data without promising current generation/import support or discarding it during maintenance.
 

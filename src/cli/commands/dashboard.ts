@@ -39,7 +39,7 @@ async function globalDashboard(context: CommandContext): Promise<number> {
         },
         context.env,
         // New project: the same initializer as `ptbk init`, limited to a new child of the shared projects home.
-        { create: async () => await newProjectFromGlobalDashboard(context), onboarding: async () => await onboardingFromDashboard(context) },
+        { create: async () => await newProjectFromGlobalDashboard(context), onboarding: (id) => onboardingFromDashboard(context, id) },
     );
     return EXIT.success;
 }
