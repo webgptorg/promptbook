@@ -2,6 +2,8 @@
 
 # Unreleased
 
+- Keep release checks moving. Pushes that only change project reports, tasks or chats no longer queue full CI. Windows checks run the native helper test once per Node version, and only the installer checks run again when App main changes. The engine can publish while those installers revalidate. Stuck test shards now have a 30-minute job limit instead of an hour.
+
 - The global console lists a project as `initializing` as soon as the App's install command starts engine setup. Enter resumes the saved setup, and the same row follows the project into its final folder.
 - Isolate the global console lifecycle test from saved onboarding drafts in the developer's home. A real setup in progress no longer blocks the prerelease checks.
 

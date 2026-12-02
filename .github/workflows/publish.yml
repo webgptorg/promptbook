@@ -19,7 +19,7 @@ jobs:
     # Its passing run is reused. A failed one gets one re-run of its failed jobs; failing again, only its engine jobs
     # decide npm, VS Code and Android (`passed`), and the desktop installers need its desktop jobs too (`desktop`).
     # With no run, a cancelled or a hung one, `validate` checks the tag here (scripts/await-commit-check.mjs). A
-    # desktop candidate whose compiled App is no longer App main is rebuilt by `validate` (`revalidate`).
+    # desktop candidate whose compiled App is no longer App main is rebuilt by `revalidate-desktop`.
     if: github.repository == 'webgptorg/promptbook'
     runs-on: ubuntu-latest
     timeout-minutes: 100
@@ -79,7 +79,7 @@ jobs:
           fi
   validate:
     needs: commit-check
-    if: github.repository == 'webgptorg/promptbook' && (needs.commit-check.outputs.passed != 'true' || needs.commit-check.outputs.revalidate == 'true')
+    if: github.repository == 'webgptorg/promptbook' && needs.commit-check.outputs.passed != 'true'
     uses: ./.github/workflows/check.yml
     permissions:
       contents: read
@@ -88,6 +88,20 @@ jobs:
       PROMPTBOOK_APP_READ_TOKEN: ${{ secrets.PROMPTBOOK_APP_READ_TOKEN }}
     with:
       app-ref: ${{ needs.commit-check.outputs.app-sha }}
+      ref: refs/tags/${{ inputs.tag || github.ref_name }}
+  revalidate-desktop:
+    # The exact engine commit already passed. Only the installers depend on the newer App bundle.
+    needs: commit-check
+    if: github.repository == 'webgptorg/promptbook' && needs.commit-check.outputs.revalidate == 'true'
+    uses: ./.github/workflows/check.yml
+    permissions:
+      contents: read
+      actions: read
+    secrets:
+      PROMPTBOOK_APP_READ_TOKEN: ${{ secrets.PROMPTBOOK_APP_READ_TOKEN }}
+    with:
+      app-ref: ${{ needs.commit-check.outputs.app-sha }}
+      desktop-only: true
       ref: refs/tags/${{ inputs.tag || github.ref_name }}
   computer-native:
     # The engine's npm package also owns native desktop control: end users must not need Xcode or Electron.
@@ -175,8 +189,8 @@ jobs:
     # missing, corrupt or mismatched installer makes the release incomplete (this job fails) without republishing npm.
     # check.yml already built and tested this installer from the exact release commit (desktop payload, Inno Setup,
     # compiled-installer runs): that validated candidate is published instead of being rebuilt here.
-    if: ${{ !cancelled() && github.repository == 'webgptorg/promptbook' && needs.publish.result == 'success' && (needs.commit-check.outputs.desktop == 'true' || needs.validate.result == 'success') }}
-    needs: [commit-check, validate, publish]
+    if: ${{ !cancelled() && github.repository == 'webgptorg/promptbook' && needs.publish.result == 'success' && (needs.commit-check.outputs.desktop == 'true' || needs.validate.result == 'success' || needs.revalidate-desktop.result == 'success') }}
+    needs: [commit-check, validate, revalidate-desktop, publish]
     runs-on: windows-latest
     timeout-minutes: 20
     permissions:
@@ -233,8 +247,8 @@ jobs:
         run: node scripts/publish-desktop-installer.mjs "dist-installer/Promptbook-Setup-$env:PTBK_VERSION-windows-x64.exe"
   macos-desktop:
     # Use exactly the UI that passed in the Windows installer candidate and both macOS smoke tests.
-    if: ${{ !cancelled() && github.repository == 'webgptorg/promptbook' && (needs.computer-native.result == 'success' || needs.computer-native-intel.result == 'success') && (needs.commit-check.outputs.desktop == 'true' || needs.validate.result == 'success') }}
-    needs: [computer-native, computer-native-intel, commit-check, validate]
+    if: ${{ !cancelled() && github.repository == 'webgptorg/promptbook' && (needs.computer-native.result == 'success' || needs.computer-native-intel.result == 'success') && (needs.commit-check.outputs.desktop == 'true' || needs.validate.result == 'success' || needs.revalidate-desktop.result == 'success') }}
+    needs: [computer-native, computer-native-intel, commit-check, validate, revalidate-desktop]
     strategy:
       fail-fast: false
       matrix:
@@ -300,8 +314,8 @@ jobs:
     # Publishes the DMGs verified by `macos-desktop` once the release commit is validated; no macOS runner needed. One
     # architecture failing, or cancelled because GitHub found no macOS arm64 runner (0.119.0-122), still publishes the
     # other, and this job then fails so the incomplete release is visible.
-    if: ${{ !cancelled() && github.repository == 'webgptorg/promptbook' && contains(fromJSON('["success", "failure", "cancelled"]'), needs.macos-desktop.result) && (needs.commit-check.outputs.desktop == 'true' || needs.validate.result == 'success') }}
-    needs: [commit-check, validate, macos-desktop]
+    if: ${{ !cancelled() && github.repository == 'webgptorg/promptbook' && contains(fromJSON('["success", "failure", "cancelled"]'), needs.macos-desktop.result) && (needs.commit-check.outputs.desktop == 'true' || needs.validate.result == 'success' || needs.revalidate-desktop.result == 'success') }}
+    needs: [commit-check, validate, revalidate-desktop, macos-desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
