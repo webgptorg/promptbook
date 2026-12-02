@@ -3,7 +3,7 @@ import { pathExists } from '../common/fs.js';
 import { ENGINE_VERSION } from '../common/version.js';
 import { projectAt, type Project } from '../project/workspace.js';
 import { lookupService, type ServiceLookup } from '../service/control.js';
-import { readKnownProjects } from '../service/known-projects.js';
+import { readHostProjects } from '../service/host-projects.js';
 import type { EngineSummary } from '../service/discovery.js';
 import { CANCELLED, selectOne, type Choice } from '../ui/prompts.js';
 import { createTerminalProfile } from '../ui/terminal.js';
@@ -114,8 +114,8 @@ export async function runActionPicker(commands: readonly CommandSpec[], options:
                 next: ['Run `ptbk status` to inspect it (it may still be starting).', 'If it stays unreachable, `ptbk stop --force` terminates that verified engine.'],
             });
         }
-        const known = await readKnownProjects().catch(() => ({ entries: [] }));
-        const choices = bareChoices(context, { knownProjects: known.entries.length });
+        const host = await readHostProjects();
+        const choices = bareChoices(context, { knownProjects: host.known.length + host.initializing.length });
         const picked = await selectOne(terminal, {
             frame: { title: `Promptbook · ptbk ${ENGINE_VERSION}`, step: contextLine(context), guide: { name: 'Expert', activity: 'idle', note: note ?? 'What would you like to do?' } },
             question: 'What do you want to do?',

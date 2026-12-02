@@ -4,6 +4,8 @@
 
 - Import the running engine’s @Manual and @Specs knowledge into agents, chats and tasks. Browse both in the CLI Console and preview an agent’s recursively resolved draft with Ctrl+R. The built-in names take precedence in existing projects too. Same-named project Books get a diagnostic and their files remain available for renaming.
 
+- The global console lists a project as `initializing` as soon as the App's install command starts engine setup. Enter resumes the saved setup, and the same row follows the project into its final folder.
+
 - Repair AI tool sign-in from the paired app after initialization. Owners can verify and replace project credentials without SSH; sign-ins belong to their gateway session, keep the previous credentials until verified, and resume chat replies once authentication works again.
 - Report actual UI update deadlines and offer Check now under the existing signed-release policy. Delayed, revoked and pinned releases keep their verification rules; a failed check leaves the periodic timer armed.
 - Check public certificate logs hourly against this engine's retained public keys and show unexpected certificates or lookup failures in Security. Legitimate renewed keys stay recognized across restart.
