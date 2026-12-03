@@ -21,7 +21,7 @@ import { launchDaemon, stopService } from '../dist/service/launcher.js';
 import { appDetailLines, appPlainLines, appSummaryLine, appTileLines } from '../dist/ui/app-connection.js';
 import { createStyle, stripAnsi } from '../dist/ui/ansi.js';
 import { protocol } from '../dist/vendor/app-platform.js';
-import { BIN, fakeHarness, initializedProject, ptbk, temporaryDirectory, waitFor } from './helpers.mjs';
+import { BIN, fakeHarness, initializedProject, ptbk, stopFixtureWatcher, temporaryDirectory, waitFor } from './helpers.mjs';
 
 /** Golden vectors of the App contract (copied from webgptorg/app, see the fixture README). */
 const VECTORS = new URL('./fixtures/app-protocol/', import.meta.url);
@@ -590,20 +590,24 @@ test('ptbk connect and disconnect: status, linking a running engine, its tunnel,
     assert.equal((await ptbk(['stop', '--raw'], { cwd: project, env })).code, 0);
 });
 
-test('the App install command appears once in an already-open global console while pairing is still pending', { skip: process.getuid?.() === 0 }, async (t) => {
-    const app = await fakeApp(t);
+test('the App install command appears once in an already-open global console while pairing is still pending', { skip: process.getuid?.() === 0, timeout: 180_000 }, async (t) => {
     const cleanup = [];
     const home = await temporaryDirectory(t, 'ptbk console during pairing', cleanup);
+    // The test home stops its background engine before the fake App tears down its relay.
+    const app = await fakeApp(t);
     const { env: harnessEnv } = await fakeHarness(t, home);
     const env = { ...harnessEnv, ...app.env, HOME: home, USERPROFILE: home, NODE_EXTRA_CA_CERTS: fileURLToPath(CA_PATH) };
+    const watcher = spawn(process.execPath, [BIN, 'dashboard', '--global', '--raw'], { cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    // Windows locks a running process's working directory. Stop the console inside the home cleanup, before rm.
+    // If rm throws in an earlier after hook, node:test skips a later shutdown hook and the console never exits.
+    cleanup.push(() => stopFixtureWatcher(watcher));
     cleanup.push(async () => {
         const saved = await ptbk(['onboarding', '--json'], { cwd: home, env });
         for (const { engineId } of JSON.parse(saved.stdout)) await ptbk(['onboarding', '--id', engineId, '--stop'], { cwd: home, env });
     });
-    const watcher = spawn(process.execPath, [BIN, 'dashboard', '--global', '--raw'], { cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    t.after(() => watcher.kill());
     let output = '';
     watcher.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
+    watcher.stderr.resume();
     await waitFor(() => output.includes('0 known'), { message: 'the empty global console' });
 
     const gate = Promise.withResolvers();
@@ -613,6 +617,7 @@ test('the App install command appears once in an already-open global console whi
     let returned;
     const first = install().then(result => { returned = result; return result; });
     let id;
+    let paired;
     try {
         await waitFor(() => {
             if (returned) assert.fail('Installer exited before pairing: ' + returned.output);
@@ -621,9 +626,11 @@ test('the App install command appears once in an already-open global console whi
         id = /ptbk onboarding --id ([a-z2-7]{26})/.exec(output)?.[1];
         assert.ok(id);
     } finally {
+        app.holdRegistration = undefined;
         gate.resolve();
+        // Even when an assertion fails, don't let fixture cleanup race the still-running installer.
+        paired = await first;
     }
-    const paired = await first;
     assert.equal(paired.code, 0, paired.output);
     assert.equal(JSON.parse(paired.stdout).engineId, id);
     const retry = await install();
