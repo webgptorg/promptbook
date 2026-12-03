@@ -334,17 +334,25 @@ export default async function onboarding(context: CommandContext): Promise<numbe
 }
 
 /** Interactive local dashboard controls for creating, pairing and resuming a pending initialization. @private dashboard */
-export async function onboardingFromDashboard(context: CommandContext): Promise<{ message: string; projectRoot?: string }> {
-    const drafts = (await listOnboardings(context.env)).filter((draft) => draft.step !== 'done');
+export async function onboardingFromDashboard(context: CommandContext, engineId?: string): Promise<{ message: string; projectRoot?: string }> {
     const frame = { title: 'Project initialization' };
-    const id = await selectOne(context.terminal, {
-        frame, question: 'Start a new initialization or continue a saved one?',
-        choices: [{ value: 'new', label: 'Start a new initialization' }, ...drafts.map((draft) => ({ value: draft.engineId, label: draft.title ?? 'Pending initialization', description: draft.engineId + ' · ' + draft.step }))],
-        defaultValue: 'new',
-    });
-    if (id === CANCELLED) return { message: 'Back to the global dashboard.' };
-    const draft = id === 'new' ? await createOnboarding(context.env) : drafts.find((item) => item.engineId === id)!;
-    const project = await pendingOnboarding(draft.engineId, context.env);
+    if (!engineId) {
+        const drafts = (await listOnboardings(context.env)).filter((draft) => draft.step !== 'done');
+        const id = await selectOne(context.terminal, {
+            frame, question: 'Start a new initialization or continue a saved one?',
+            choices: [{ value: 'new', label: 'Start a new initialization' }, ...drafts.map((draft) => ({ value: draft.engineId, label: draft.title ?? 'Pending initialization', description: draft.engineId + ' · ' + draft.step }))],
+            defaultValue: 'new',
+        });
+        if (id === CANCELLED) return { message: 'Back to the global dashboard.' };
+        engineId = id === 'new' ? (await createOnboarding(context.env)).engineId : id;
+    }
+    const project = await pendingOnboarding(engineId, context.env);
+    const draft = await readOnboarding(project);
+    if (!draft) return { message: 'This initialization is no longer available.' };
+    if (draft.step === 'done' && draft.folder) {
+        const root = onboardingTarget(project, draft.folder).root;
+        return { message: 'Project initialized at ' + root, projectRoot: root };
+    }
     const client = await onboardingClient(project, context.env);
     const app = await client.request<{ hostname?: string; owner?: string } | undefined>('app-status');
     if (app && !app.hostname) {

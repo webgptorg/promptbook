@@ -17,6 +17,13 @@ on:
   pull_request:
   push:
     branches: ['**']
+concurrency:
+  # A newer push to the same branch (or pull request) cancels its superseded check, which otherwise kept up to ~20
+  # Windows/macOS jobs busy and left the release check waiting for runners (45 minutes for one Windows job). Never
+  # cancelled: a release commit (its message is the bare version from npm version, so it has no space), which the
+  # publication reuses as its validation, and the publication's own call of this workflow (inputs.ref).
+  group: check-${{ (inputs.ref || (github.event_name == 'push' && !contains(github.event.head_commit.message, ' '))) && github.run_id || github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
