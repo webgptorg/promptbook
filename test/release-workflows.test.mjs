@@ -199,3 +199,22 @@ test('a newer push or the pull request of a branch cancels its superseded check,
     assert.match(group, /&& github\.run_id \|\| format\('\{0\}:\{1\}', github\.event\.pull_request\.head\.repo\.full_name \|\| github\.repository, github\.head_ref \|\| github\.ref_name\) \}\}$/);
     assert.doesNotMatch((await readFile(join(ROOT, 'package.json'), 'utf8')), /"version": "[^"]* /, 'a version (and so its commit message) has no space');
 });
+
+test('the full matrix (all platforms, both Node versions, desktop installers) runs for releases and on demand; other pushes and pull requests get the light one', async () => {
+    // The free plan runs 20 jobs at a time for the whole organization: a full ~22-job matrix per feature push queued
+    // the release check of 0.119.0-146 behind them for 83 minutes.
+    const workflow = await readFile(join(ROOT, '.github', 'workflows', 'check.yml'), 'utf8');
+    const full = "(inputs.ref || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !contains(github.event.head_commit.message, ' ')))";
+    const [, condition, fullJson, lightJson] = /^\s+include: \$\{\{ fromJSON\((.+) && '(\[.+\])' \|\| '(\[.+\])'\) \}\}$/m.exec(workflow) ?? [];
+    assert.equal(condition, full);
+    const name = (job) => `${job.os} ${job.node} ${job.shard}`.trim();
+    const fullJobs = JSON.parse(fullJson).map(name);
+    assert.deepEqual(fullJobs.filter((job) => job.startsWith('ubuntu')), ['ubuntu-latest 22', 'ubuntu-latest 24']);
+    assert.deepEqual(fullJobs.filter((job) => job.startsWith('macos')), ['macos-latest 24 1/2', 'macos-latest 24 2/2']);
+    for (const node of ['22', '24']) for (let shard = 1; shard <= 5; shard++) assert.ok(fullJobs.includes(`windows-latest ${node} ${shard}/5`));
+    assert.deepEqual(JSON.parse(lightJson).map(name), ['ubuntu-latest 22', 'ubuntu-latest 24', 'windows-latest 24 1/2', 'windows-latest 24 2/2']);
+    for (const job of ['desktop-ui', 'windows-installer-regressions']) {
+        assert.ok(workflow.includes(`\n  ${job}:\n    # Desktop installers are checked in the full check only (see the check matrix).\n    if: \${{ ${full} }}\n`), `${job} runs in the full check only`);
+    }
+    assert.match(workflow, /\n  workflow_dispatch:\n/);
+});

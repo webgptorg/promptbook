@@ -2,6 +2,7 @@
 
 # Unreleased
 
+- Ordinary pushes and pull requests run a light GitHub check (Linux on Node 22 and 24, Windows on Node 24). The full matrix with macOS, Windows Node 22 and the desktop installers runs for release commits, the publication's validation and on manual dispatch, so a release check no longer queues for hours behind feature branches on GitHub's 20-job free plan.
 - Keep release checks moving. Pushes that only change project reports, tasks or chats no longer queue full CI. Windows checks run the native helper test once per Node version, and only the installer checks run again when App main changes. The engine can publish while those installers revalidate. Stuck test shards now have a 30-minute job limit instead of an hour.
 - Stop the onboarding test console before removing its working directory on Windows. The old cleanup order left the console running indefinitely. If a branch run is still queued after an engine job fails or times out, the release no longer starts a second complete test matrix.
 - One GitHub check per branch: a newer push, or the pull request of that branch, cancels its superseded check (a pushed pull-request branch used to run the full matrix twice), so a release check no longer waits for Windows and macOS runners held by outdated commits. Release commits are never cancelled this way.

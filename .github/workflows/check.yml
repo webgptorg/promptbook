@@ -19,6 +19,8 @@ on:
         required: false
         type: string
         default: ''
+  # A full check of any branch on demand (Actions > Check ptbk > Run workflow).
+  workflow_dispatch:
   pull_request:
   push:
     branches: ['**']
@@ -44,32 +46,18 @@ jobs:
     name: check (${{ matrix.os }}, ${{ matrix.node }}${{ matrix.shard && format(', {0}', matrix.shard) || '' }})
     strategy:
       fail-fast: false
+      # The organization is on GitHub's free plan: 20 concurrent jobs, 5 of them macOS, for every repository and branch.
+      # The full matrix below is ~22 jobs with the desktop ones, so running it for every push and pull request queued
+      # release checks for hours behind feature branches (0.119.0-146 waited 83 minutes for one Windows runner). The
+      # full matrix therefore runs where it gates something: a release commit (its message is the bare version, with
+      # no space), the publication's own validation (inputs.ref) and a manual run. Other pushes and pull requests get
+      # the light matrix: Linux on Node 22 and 24 and Windows on Node 24, which catch nearly every regression quickly.
+      # The test suite is split into shards of similar measured duration (scripts/test-durations.json) where it is
+      # slowest: unsplit, Windows took 25-40 minutes. The first shard also runs the rest of check:full (type checks,
+      # VS Code and package tests) and the real-browser tests; `head-start` is that work in seconds, so the first shard
+      # gets fewer test files. macOS is checked on Node.js 24 only (scarce runners; every release also builds two DMGs).
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        node: ['22', '24']
-        # The test suite is split into shards of similar measured duration (scripts/test-durations.json) where it is
-        # slowest: unsplit, Windows took 25-40 minutes and was the critical path of every release. The first shard
-        # also runs the rest of check:full (type checks, VS Code and package tests) and the real-browser tests;
-        # `head-start` is that work in seconds, so the first shard gets fewer test files.
-        # macOS runners are scarce (a few at a time for the whole organization, and every release also builds and
-        # signs two DMGs), so macOS is checked on Node.js 24 only; Linux and Windows check both versions.
-        shard: ['']
-        exclude:
-          - { os: macos-latest }
-          - { os: windows-latest }
-        include:
-          - { os: macos-latest, node: '24', shard: 1/2, head-start: 60 }
-          - { os: macos-latest, node: '24', shard: 2/2, head-start: 60 }
-          - { os: windows-latest, node: '22', shard: 1/5, head-start: 340 }
-          - { os: windows-latest, node: '22', shard: 2/5, head-start: 340 }
-          - { os: windows-latest, node: '22', shard: 3/5, head-start: 340 }
-          - { os: windows-latest, node: '22', shard: 4/5, head-start: 340 }
-          - { os: windows-latest, node: '22', shard: 5/5, head-start: 340 }
-          - { os: windows-latest, node: '24', shard: 1/5, head-start: 340 }
-          - { os: windows-latest, node: '24', shard: 2/5, head-start: 340 }
-          - { os: windows-latest, node: '24', shard: 3/5, head-start: 340 }
-          - { os: windows-latest, node: '24', shard: 4/5, head-start: 340 }
-          - { os: windows-latest, node: '24', shard: 5/5, head-start: 340 }
+        include: ${{ fromJSON((inputs.ref || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !contains(github.event.head_commit.message, ' '))) && '[{"os":"ubuntu-latest","node":"22","shard":""},{"os":"ubuntu-latest","node":"24","shard":""},{"os":"macos-latest","node":"24","shard":"1/2","head-start":60},{"os":"macos-latest","node":"24","shard":"2/2","head-start":60},{"os":"windows-latest","node":"22","shard":"1/5","head-start":340},{"os":"windows-latest","node":"22","shard":"2/5","head-start":340},{"os":"windows-latest","node":"22","shard":"3/5","head-start":340},{"os":"windows-latest","node":"22","shard":"4/5","head-start":340},{"os":"windows-latest","node":"22","shard":"5/5","head-start":340},{"os":"windows-latest","node":"24","shard":"1/5","head-start":340},{"os":"windows-latest","node":"24","shard":"2/5","head-start":340},{"os":"windows-latest","node":"24","shard":"3/5","head-start":340},{"os":"windows-latest","node":"24","shard":"4/5","head-start":340},{"os":"windows-latest","node":"24","shard":"5/5","head-start":340}]' || '[{"os":"ubuntu-latest","node":"22","shard":""},{"os":"ubuntu-latest","node":"24","shard":""},{"os":"windows-latest","node":"24","shard":"1/2","head-start":340},{"os":"windows-latest","node":"24","shard":"2/2","head-start":340}]') }}
     runs-on: ${{ matrix.os }}
     # Each current shard takes about 8-12 minutes on a healthy runner. Don't let a stuck fixture hold CI for an hour.
     timeout-minutes: 30
@@ -101,6 +89,8 @@ jobs:
         if: ${{ startsWith(matrix.shard, '1/') }}
         run: npm run test:browser
   desktop-ui:
+    # Desktop installers are checked in the full check only (see the check matrix).
+    if: ${{ (inputs.ref || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !contains(github.event.head_commit.message, ' '))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -205,6 +195,8 @@ jobs:
           path: apps/desktop/release/*.dmg
           if-no-files-found: error
   windows-installer-regressions:
+    # Desktop installers are checked in the full check only (see the check matrix).
+    if: ${{ (inputs.ref || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !contains(github.event.head_commit.message, ' '))) }}
     # Run the focused regressions early, including the real native dialog and Unicode Windows clipboard.
     runs-on: windows-latest
     timeout-minutes: 15
