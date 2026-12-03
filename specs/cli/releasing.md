@@ -6,7 +6,7 @@ The official repository's **Check ptbk** and **Publish ptbk** GitHub Actions wor
 
 ## Check workflow
 
-Check branch pushes and pull requests with a frozen dependency installation and the complete project check command. Required coverage includes Node 22 and 24 on Linux, macOS and Windows, including type checking, behavioral fixtures and disposable local/global package installation checks. A failure in any required matrix job fails the workflow. Keep the other matrix jobs running so their diagnostics remain available.
+Check branch pushes and pull requests with a frozen dependency installation and the complete project check command. Required coverage includes Node 22 and 24 on Linux, macOS and Windows, including type checking, behavioral fixtures and disposable local/global package installation checks. A failure in any required matrix job fails the workflow. Keep the other matrix jobs running so their diagnostics remain available. A newer push to the same branch or pull request cancels its superseded check so release checks are not left waiting for runners; the check of a release (version) commit and the publication's own validation are never cancelled that way.
 
 Fixtures preserve the runner's tools and environment, handle canonical paths and platform path conventions, and provide their own Git identity and provider substitutes. They pass on a clean runner without a configured global Git author or signing identity. Await owned background work and close runtime resources before removing fixture projects. Observe the actual completion boundary with bounded waits. Fix failures and races without weakening assertions, removing required platform coverage or bypassing validation.
 
