@@ -15,7 +15,7 @@ import type { OnboardingSession } from '../../onboarding/session.js';
 import { MAX_ONBOARDING_UPLOAD_BYTES, type OnboardingFile } from '../../onboarding/uploads.js';
 import type { Agenda } from '../../engine/agenda.js';
 import type { AgentView, ServiceSnapshot } from '../../engine/snapshot.js';
-import { api, createEngineApiHttpHandler, type ContractProblem, type ContractResponse, type ContractRoute, type ContractTransportRequest } from '../../vendor/app-platform.js';
+import { api, createEngineApiHttpHandler, protocol, type ContractProblem, type ContractResponse, type ContractRoute, type ContractTransportRequest } from '../../vendor/app-platform.js';
 import type { AppSecurityFacts } from '../connection.js';
 import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
 import type { AccessStore, Actor, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
@@ -97,6 +97,28 @@ type Context = {
  * A handler's answer: data for the route's success response (an async iterable for SSE), or a contract problem.
  */
 type Outcome = ContractResponse;
+
+/**
+ * The first App UI release that knows each permission added after UI 0.2.5.
+ *
+ * Published UIs validate `GET /me` → `permissions` against the closed permission list they were built with, so one
+ * permission they predate fails the whole page ("Něco se pokazilo"), even though the engine API version is unchanged.
+ */
+const PERMISSIONS_SINCE_UI: Readonly<Record<string, string>> = { 'ai-tools.read': '0.2.6', 'ai-tools.manage': '0.2.6' };
+
+/**
+ * The permissions `GET /me` reports to the served UI: those the verified UI release knows, or all of them when the
+ * engine serves its own page (no verified release).
+ *
+ * @private internal utility of the engine API
+ */
+export function permissionsForUi(permissions: readonly string[], uiVersion: string | null | undefined): string[] {
+    const compare = (protocol as unknown as { compareEngineVersions: (a: string, b: string) => number }).compareEngineVersions;
+    return permissions.filter((permission) => {
+        const since = PERMISSIONS_SINCE_UI[permission];
+        return !uiVersion || !since || compare(uiVersion, since) >= 0;
+    });
+}
 
 /**
  * One server-sent event of a stream.
@@ -835,7 +857,7 @@ export class EngineApi {
             const result = await this.deps.onboarding!.deleteUpload(String(params.fileId));
             return result === 'deleted' ? ok(null) : result === 'in-use' ? fail('forbidden') : fail('not-found');
         },
-        getMe: async ({ actor, access }) => ok({ memberId: actor.memberId, orgId: access.orgId, displayName: actor.displayName, role: actor.role, permissions: [...actor.permissions] }),
+        getMe: async ({ actor, access }) => ok({ memberId: actor.memberId, orgId: access.orgId, displayName: actor.displayName, role: actor.role, permissions: permissionsForUi(actor.permissions, this.deps.updates?.servedVersion) }),
         listMyPasskeys: async ({ actor, access, query }) => page(access.passkeys(actor.memberId).map((passkey) => this.passkey(passkey)), query),
         revokeMyPasskey: async ({ actor, access, params }) => {
             const own = access.passkeys(actor.memberId);

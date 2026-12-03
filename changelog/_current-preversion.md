@@ -2,6 +2,7 @@
 
 # Unreleased
 
+- A project paired with the App no longer opens on "Něco se pokazilo" after initialization. `GET /me` reports `ai-tools.read` and `ai-tools.manage` only to App UI 0.2.6 and newer: the published UI 0.2.5 validates the permission list strictly and refused the whole page.
 - A publication waits for the release commit's check while it is queued (up to five hours) instead of starting a second complete matrix after 90 minutes, which only queued behind the first and released nothing for 0.119.0-144 and -146.
 - Ordinary pushes and pull requests run a light GitHub check (Linux on Node 22 and 24, Windows on Node 24). The full matrix with macOS, Windows Node 22 and the desktop installers runs for release commits, the publication's validation and on manual dispatch, so a release check no longer queues for hours behind feature branches on GitHub's 20-job free plan.
 - Keep release checks moving. Pushes that only change project reports, tasks or chats no longer queue full CI. Windows checks run the native helper test once per Node version, and only the installer checks run again when App main changes. The engine can publish while those installers revalidate. Stuck test shards now have a 30-minute job limit instead of an hour.
