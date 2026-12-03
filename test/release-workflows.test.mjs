@@ -4,6 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { awaitCommitCheck, githubApi } from '../scripts/await-commit-check.mjs';
+import { findKnownEngineCheckFailure } from '../scripts/known-check-failure.mjs';
 import { selectTestShard } from '../scripts/test.mjs';
 import { isAlreadyPublished } from '../scripts/verify-published.mjs';
 import { ROOT } from './helpers.mjs';
@@ -145,4 +146,25 @@ test('GitHub API reads survive transient server errors; client errors and writes
     const write = replies(respond(500));
     await assert.rejects(quietly(() => githubApi(api(write), 'actions/runs/1/rerun-failed-jobs', 'POST')), /HTTP 500/);
     assert.equal(write.calls.length, 1, 'a write that may have happened is not repeated');
+});
+
+test('npm version runs only the fast release gate locally; the hosted check of the tagged commit runs the full suite', async () => {
+    // The complete suite took ~40 minutes on a developer machine before every release, then ran again in CI on the
+    // exact tagged commit, which is what decides the publication anyway.
+    const scripts = await scriptsOf('.');
+    assert.match(scripts.preversion, /^node scripts\/preversion\.mjs && npm run check:release$/);
+    for (const step of ['typecheck', 'typecheck:vscode', 'build', 'release:validate']) assert.match(scripts['check:release'], new RegExp(`npm run ${step}(?: |$)`));
+    assert.doesNotMatch(scripts['check:release'], /check:full|npm test|test:package/);
+});
+
+test('npm version refuses a commit whose hosted engine check already failed, and only then', async () => {
+    const run = (conclusion, status = 'completed') => ({ id: 7, status, conclusion, created_at: '2026-12-03T08:00:00Z', html_url: 'https://github.test/run/7' });
+    const jobs = (...failed) => async () => [{ name: 'check (ubuntu-latest, 24)', conclusion: failed.includes('engine') ? 'failure' : 'success' }, { name: 'windows-installer', conclusion: failed.includes('desktop') ? 'failure' : 'success' }];
+    assert.deepEqual(await findKnownEngineCheckFailure({ listRuns: async () => [run('failure')], listJobs: jobs('engine', 'desktop') }), { url: 'https://github.test/run/7', jobs: ['check (ubuntu-latest, 24)'] });
+    assert.equal(await findKnownEngineCheckFailure({ listRuns: async () => [run('failure')], listJobs: jobs('desktop') }), undefined, 'desktop-only failures still release the engine');
+    assert.equal(await findKnownEngineCheckFailure({ listRuns: async () => [], listJobs: jobs() }), undefined, 'an unpushed commit has no run yet');
+    assert.equal(await findKnownEngineCheckFailure({ listRuns: async () => [run(null, 'in_progress')], listJobs: jobs('engine') }), undefined);
+    assert.equal(await findKnownEngineCheckFailure({ listRuns: async () => [run('cancelled')], listJobs: jobs('engine') }), undefined, 'a superseded or timed-out run is not a known failure');
+    const older = { ...run('failure'), id: 6, created_at: '2026-12-03T07:00:00Z' };
+    assert.equal(await findKnownEngineCheckFailure({ listRuns: async () => [older, run('success')], listJobs: jobs('engine') }), undefined, 'the latest run decides');
 });
