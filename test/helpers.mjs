@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -128,6 +129,20 @@ export function ptbk(args, options = {}) {
         });
         child.stdin.end(options.input ?? '');
     });
+}
+
+/** Stops a continuous console fixture and drops its output pipes, even if a spawned helper inherited them. */
+export async function stopFixtureWatcher(child, signal = 'SIGKILL') {
+    try {
+        if (child.pid && child.exitCode === null && child.signalCode === null) {
+            const exited = once(child, 'exit', { signal: AbortSignal.timeout(10_000) });
+            child.kill(signal);
+            await exited;
+        }
+    } finally {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+    }
 }
 
 /**
