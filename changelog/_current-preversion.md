@@ -2,6 +2,7 @@
 
 # Unreleased
 
+- The Wallet works on Windows when the engine was started from PowerShell 7. It showed "Unavailable on this computer" with `Windows data protection failed: ConvertTo-SecureString ... the module could not be loaded`: Windows PowerShell inherited PowerShell 7's `PSModulePath` and could not load its own security module. The Wallet key is now protected through .NET DPAPI directly, without that module and without the inherited module path. Keys saved by earlier versions still load.
 - A project paired with the App no longer opens on "Něco se pokazilo" after initialization. `GET /me` reports `ai-tools.read` and `ai-tools.manage` only to App UI 0.2.6 and newer: the published UI 0.2.5 validates the permission list strictly and refused the whole page.
 - A publication waits for the release commit's check while it is queued (up to five hours) instead of starting a second complete matrix after 90 minutes, which only queued behind the first and released nothing for 0.119.0-144 and -146.
 - Ordinary pushes and pull requests run a light GitHub check (Linux on Node 22 and 24, Windows on Node 24). The full matrix with macOS, Windows Node 22 and the desktop installers runs for release commits, the publication's validation and on manual dispatch, so a release check no longer queues for hours behind feature branches on GitHub's 20-job free plan.

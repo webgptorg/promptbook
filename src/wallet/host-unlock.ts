@@ -80,25 +80,51 @@ function macosKeychain(env: NodeJS.ProcessEnv): HostUnlock {
 }
 
 /**
+ * Loads the DPAPI .NET assembly without any cmdlet (`Add-Type` lives in a module that may fail to load).
+ */
+const DPAPI_PRELUDE = "$ErrorActionPreference = 'Stop'; [void][Reflection.Assembly]::LoadWithPartialName('System.Security'); $s = [Console]::In.ReadToEnd().Trim(); ";
+
+/**
+ * Protects standard input with current-user DPAPI and prints the blob as lowercase hex. The blob is byte-compatible
+ * with `ConvertFrom-SecureString` (UTF-16 text, no entropy), so blobs stored by earlier versions still load.
+ *
+ * Pure .NET on purpose: `ConvertTo-SecureString` needs the `Microsoft.PowerShell.Security` module, which Windows
+ * PowerShell cannot load when started (e.g. by an engine running in PowerShell 7) with PowerShell 7's `PSModulePath`.
+ */
+const DPAPI_PROTECT_SCRIPT = `${DPAPI_PRELUDE}$p = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::Unicode.GetBytes($s), $null, 'CurrentUser'); [Console]::Out.Write([BitConverter]::ToString($p).Replace('-', '').ToLowerInvariant())`;
+
+/**
+ * Reverses {@link DPAPI_PROTECT_SCRIPT}: hex blob on standard input, the protected text on standard output.
+ */
+const DPAPI_UNPROTECT_SCRIPT = `${DPAPI_PRELUDE}$b = [byte[]]::new($s.Length / 2); for ($i = 0; $i -lt $b.Length; $i++) { $b[$i] = [Convert]::ToByte($s.Substring(2 * $i, 2), 16) }; [Console]::Out.Write([Text.Encoding]::Unicode.GetString([Security.Cryptography.ProtectedData]::Unprotect($b, $null, 'CurrentUser')))`;
+
+/**
+ * Environment for Windows PowerShell 5.1 without an inherited `PSModulePath`: a value set by PowerShell 7 points it at
+ * PowerShell 7's incompatible modules. Unset, Windows PowerShell computes its own default.
+ */
+function windowsPowerShellEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+    return Object.fromEntries(Object.entries(env).filter(([key]) => key.toUpperCase() !== 'PSMODULEPATH'));
+}
+
+/**
  * Windows DPAPI (current-user scope): the protected blob is bound to this user on this machine and stored in app data.
  */
 function windowsDpapi(env: NodeJS.ProcessEnv): HostUnlock {
     const file = async (reference: string): Promise<string> => join(await hostDirectory(env), `${reference}.dpapi`);
     const powershell = ['-NoProfile', '-NonInteractive', '-Command'];
+    const options = { cwd: process.cwd(), env: windowsPowerShellEnvironment(env), timeoutMs: 60_000 };
     return {
         facility: 'windows-dpapi',
         problem: async () => ((await which('powershell', env)) ? undefined : 'PowerShell is not available, so Windows data protection cannot protect the Wallet key.'),
         store: async (reference, secret) => {
-            const script = '$s = [Console]::In.ReadToEnd().Trim(); ConvertTo-SecureString $s -AsPlainText -Force | ConvertFrom-SecureString';
-            const result = await runProcess('powershell', [...powershell, script], { cwd: process.cwd(), input: secret.toString('hex'), timeoutMs: 60_000 });
+            const result = await runProcess('powershell', [...powershell, DPAPI_PROTECT_SCRIPT], { ...options, input: secret.toString('hex') });
             if (result.exitCode !== 0 || !result.stdout.trim()) throw new Error(`Windows data protection failed: ${result.stderr.trim().slice(0, 300)}`);
             await writeFile(await file(reference), result.stdout.trim(), { mode: 0o600 });
         },
         load: async (reference) => {
             const blob = await readFile(await file(reference), 'utf8').catch(() => undefined);
             if (!blob) return undefined;
-            const script = '$b = [Console]::In.ReadToEnd().Trim(); $s = ConvertTo-SecureString $b; [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))';
-            const result = await runProcess('powershell', [...powershell, script], { cwd: process.cwd(), input: blob, timeoutMs: 60_000 });
+            const result = await runProcess('powershell', [...powershell, DPAPI_UNPROTECT_SCRIPT], { ...options, input: blob });
             const hex = result.stdout.trim();
             return result.exitCode === 0 && /^[0-9a-f]{64}$/i.test(hex) ? Buffer.from(hex, 'hex') : undefined;
         },
