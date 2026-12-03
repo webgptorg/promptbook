@@ -180,7 +180,9 @@ test('global dashboard: works outside any project, keeps stopped known projects,
     const conflict = await ptbk(['dashboard', '--global', '--path', project, '--raw'], { cwd: elsewhere, env });
     assert.equal(conflict.code, 2, conflict.output);
     const watch = (watchEnv) => {
-        const child = spawn(process.execPath, [BIN, 'dashboard', '--global', '--raw'], { cwd: elsewhere, env: watchEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+        // PTBK_HOME isolates the registries, but onboarding drafts live under the OS user's projects folder.
+        const dashboardEnv = { ...watchEnv, HOME: elsewhere, USERPROFILE: elsewhere };
+        const child = spawn(process.execPath, [BIN, 'dashboard', '--global', '--raw'], { cwd: elsewhere, env: dashboardEnv, stdio: ['ignore', 'pipe', 'pipe'] });
         t.after(() => child.kill('SIGKILL'));
         const view = { child, output: '' };
         child.stdout.setEncoding('utf8').on('data', (chunk) => (view.output += chunk));
@@ -188,13 +190,16 @@ test('global dashboard: works outside any project, keeps stopped known projects,
         return view;
     };
     const empty = watch({ ...env, PTBK_HOME: join(elsewhere, 'empty home') });
-    await waitFor(() => /0 known, 0 active engines/.test(empty.output) && /No known projects yet; still watching/.test(empty.output), { message: 'the empty global view' });
+    await waitFor(() => /0 known, 0 active engines/.test(empty.output) && /No known projects yet; still watching/.test(empty.output), { message: 'the empty global view' }).catch((error) => {
+        throw new Error(`${error.message}\n${empty.output}`, { cause: error });
+    });
     assert.equal(empty.child.exitCode, null, 'zero projects is a usable, continuous view');
     empty.child.kill('SIGINT');
 
     const view = watch(env);
     await waitFor(() => /1 known, 0 active engines/.test(view.output) && /my project \[stopped\] · /.test(view.output), { message: 'the initialized project as a stopped known row' });
-    await ptbk(['start', '--no-persist', '--raw'], { cwd: project, env });
+    const start = await ptbk(['start', '--no-persist', '--raw'], { cwd: project, env });
+    assert.equal(start.code, 0, start.output);
     await waitFor(() => /~ my project \[running\] ptbk .* · daemon · PID \d+/.test(view.output), { message: 'the started engine to appear' });
     const { removeStoppedProject, startKnownProject } = await import('../dist/service/global-controls.js');
     const { readKnownProjects } = await import('../dist/service/known-projects.js');
