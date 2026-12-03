@@ -3,7 +3,8 @@
 # Unreleased
 
 - Show the App address of a paired project in the global Console, including in raw output. Press O to open the selected project's address in the browser.
-
+- Keep release checks moving. Pushes that only change project reports, tasks or chats no longer queue full CI. Windows checks run the native helper test once per Node version, and only the installer checks run again when App main changes. The engine can publish while those installers revalidate. Stuck test shards now have a 30-minute job limit instead of an hour.
+- Stop the onboarding test console before removing its working directory on Windows. The old cleanup order left the console running indefinitely. If a branch run is still queued after an engine job fails or times out, the release no longer starts a second complete test matrix.
 - A newer push to a branch or pull request cancels its superseded GitHub check, so a release check no longer waits for Windows and macOS runners held by outdated commits. Release commits are never cancelled this way.
 - `npm version` (and `npm run prerelease`) finishes in about a minute: it runs type checks, the build and release validation (`npm run check:release`) instead of the ~40-minute complete suite, which the hosted check of the tagged commit already runs before npm gets the release. It refuses a commit whose hosted engine check already failed instead of burning a version number on it.
 - The global console lists a project as `initializing` as soon as the App's install command starts engine setup. Enter resumes the saved setup, and the same row follows the project into its final folder.

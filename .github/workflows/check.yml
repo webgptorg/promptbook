@@ -9,6 +9,11 @@ on:
         description: Exact engine-ui commit for a release build
         required: false
         type: string
+      desktop-only:
+        description: Revalidate installers after App main changes, with the engine already checked
+        required: false
+        type: boolean
+        default: false
       ref:
         description: Commit or release tag to check
         required: false
@@ -17,6 +22,12 @@ on:
   pull_request:
   push:
     branches: ['**']
+    # Promptbook runs in this repository too. Project activity alone does not change the engine or installers.
+    # PRs still get every check. A release always has the exact-tag validation fallback.
+    paths-ignore:
+      - 'report.book'
+      - 'tasks/*.book'
+      - 'chats/*.book'
 concurrency:
   # A newer push to the same branch (or pull request) cancels its superseded check, which otherwise kept up to ~20
   # Windows/macOS jobs busy and left the release check waiting for runners (45 minutes for one Windows job). Never
@@ -28,6 +39,7 @@ permissions:
   contents: read
 jobs:
   check:
+    if: ${{ !inputs.desktop-only }}
     name: check (${{ matrix.os }}, ${{ matrix.node }}${{ matrix.shard && format(', {0}', matrix.shard) || '' }})
     strategy:
       fail-fast: false
@@ -58,8 +70,8 @@ jobs:
           - { os: windows-latest, node: '24', shard: 4/5, head-start: 340 }
           - { os: windows-latest, node: '24', shard: 5/5, head-start: 340 }
     runs-on: ${{ matrix.os }}
-    # An unsplit green Windows run of check:full took 38-41 minutes; the limit still bounds a hung job.
-    timeout-minutes: 60
+    # Each current shard takes about 8-12 minutes on a healthy runner. Don't let a stuck fixture hold CI for an hour.
+    timeout-minutes: 30
     env:
       PTBK_TEST_SHARD: ${{ matrix.shard }}
       PTBK_TEST_SHARD_HEAD_START: ${{ matrix.head-start }}
@@ -76,11 +88,7 @@ jobs:
       - name: Compile the actual engine-owned macOS helper
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: node scripts/build-computer-helper.mjs
-      - name: Compile and verify the real Windows desktop helper protocol
-        if: runner.os == 'Windows'
-        run: |
-          node scripts/build.mjs
-          node --test test/computer-native.test.mjs
+      # computer-native.test.mjs already verifies the real Windows helper once per Node version in the suite below.
       - name: Validate Android native dependency selection
         if: runner.os == 'Linux'
         run: python3 -m unittest discover -s apps/android/test -p 'test_*.py'
