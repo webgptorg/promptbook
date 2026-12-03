@@ -22,7 +22,8 @@ jobs:
     # whose compiled App is no longer App main is rebuilt by `revalidate-desktop`.
     if: github.repository == 'webgptorg/promptbook'
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    # Waits up to 300 minutes for a queued branch check (scripts/await-commit-check.mjs) instead of duplicating it.
+    timeout-minutes: 310
     permissions:
       actions: write
       contents: read

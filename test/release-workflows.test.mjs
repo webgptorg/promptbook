@@ -92,7 +92,7 @@ test('a publication reuses only a passing check run of its exact commit, re-runs
         'a run cancelled by a job timeout (release commits are never cancelled by check.yml concurrency) gets the one re-run, not a second full validation',
     );
     assert.deepEqual(await scenario([[]], { appearanceTimeoutMs: 60_000 }), unusable, 'no branch run: the tag is validated');
-    assert.deepEqual(await scenario([[run(7, 'in_progress')]], { completionTimeoutMs: 60_000 }), unusable, 'a hung branch run does not block forever');
+    assert.deepEqual(await scenario([[run(7, 'in_progress')]], { completionTimeoutMs: 60_000 }), { ...unusable, failed: true }, 'an unfinished branch run does not block forever, and never starts a second matrix that would queue behind it');
     const failed = run(7, 'completed', 'failure');
     assert.deepEqual(
         await scenario([[failed], [failed], [run(7, 'queued', null, { run_attempt: 2 })], [run(7, 'completed', 'success', { run_attempt: 2 })]]),
@@ -113,8 +113,8 @@ test('a publication reuses only a passing check run of its exact commit, re-runs
     );
     assert.deepEqual(
         await scenario([[run(7, 'queued')]], deadline, [...engineJobs, pendingMac, job('desktop-ui', 'failure')]),
-        unusable,
-        'an incomplete run without a known engine failure still gets exact-tag validation',
+        { ...unusable, failed: true },
+        '0.119.0-146: a run still queued for runners is waited for, never duplicated by a second complete matrix',
     );
     assert.deepEqual(
         await scenario([[failed], [run(7, 'queued', null, { run_attempt: 2 })]], deadline, [...engineJobs, pendingMac]),

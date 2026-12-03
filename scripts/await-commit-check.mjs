@@ -25,15 +25,17 @@ const FAILED_CONCLUSIONS = new Set(['failure', 'cancelled', 'timed_out']);
  * A cancelled or timed-out run counts as failed: `check.yml` never cancels a release commit for a newer push, so only a job reaching its
  * timeout cancels it (a Windows shard that hung on 0.119.0-125/126). Validating the whole tag again instead took
  * another 60 minutes for 0.119.0-126 and hung the same way; re-running only the cancelled job is the cheaper retry.
- * A missing or still-incomplete run normally falls back to validating the tag. At the deadline, use the job results
- * as well as the top-level run status. A queued job can keep the run open long after other jobs have failed, and
- * a complete second matrix would repeat those failures or duplicate a retry already underway.
+ * Only a run that never appears falls back to validating the tag. A run that is still queued or in progress is waited
+ * for: every check job has a 30-minute timeout, so it always finishes, and on GitHub's free plan (20 jobs at a time
+ * for the organization) a second complete matrix only queues behind the first. 0.119.0-144 and -146 both started
+ * one after 90 minutes of a queued branch run and released nothing. At the deadline the publication fails without
+ * starting a second matrix; re-run it once the check has passed.
  *
  * @returns `{ passed, desktop, failed, runId }`: `passed` means the engine is validated, `desktop` that the run's desktop
  * jobs passed too, and `runId` is the reused run (its artifacts, like the Windows installer candidate, belong to the
  * validated commit) or `undefined`
  */
-export async function awaitCommitCheck({ listRuns, listJobs = async () => [], rerunFailedJobs, sleep = delay, now = Date.now, log = () => {}, appearanceTimeoutMs = 3 * 60_000, completionTimeoutMs = 90 * 60_000, pollMs = 15_000 }) {
+export async function awaitCommitCheck({ listRuns, listJobs = async () => [], rerunFailedJobs, sleep = delay, now = Date.now, log = () => {}, appearanceTimeoutMs = 3 * 60_000, completionTimeoutMs = 300 * 60_000, pollMs = 15_000 }) {
     const start = now();
     const unusable = { passed: false, desktop: false, failed: false, runId: undefined };
     let replaced;
@@ -65,8 +67,8 @@ export async function awaitCommitCheck({ listRuns, listJobs = async () => [], re
                 log(`Check run ${run.html_url} is still pending but engine validation did not pass (${failures}). No second validation of this commit was started. Re-run the publication after the check passes.`);
                 return { ...unusable, failed: true };
             }
-            log(`Check run ${run.html_url} did not finish in time: the publication validates the tag itself.`);
-            return unusable;
+            log(`Check run ${run.html_url} did not finish in time. No second validation of this commit was started (it would only queue behind this run). Re-run the publication after the check passes.`);
+            return { ...unusable, failed: true };
         }
         if (run) log(`Waiting for check run ${run.html_url} (${run.status})...`);
         await sleep(pollMs);
