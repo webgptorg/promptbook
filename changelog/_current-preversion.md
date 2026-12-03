@@ -2,6 +2,8 @@
 
 # Unreleased
 
+- A newer push to a branch or pull request cancels its superseded GitHub check, so a release check no longer waits for Windows and macOS runners held by outdated commits. Release commits are never cancelled this way.
+- `npm version` (and `npm run prerelease`) finishes in about a minute: it runs type checks, the build and release validation (`npm run check:release`) instead of the ~40-minute complete suite, which the hosted check of the tagged commit already runs before npm gets the release. It refuses a commit whose hosted engine check already failed instead of burning a version number on it.
 - The global console lists a project as `initializing` as soon as the App's install command starts engine setup. Enter resumes the saved setup, and the same row follows the project into its final folder.
 - Isolate the global console lifecycle test from saved onboarding drafts in the developer's home. A real setup in progress no longer blocks the prerelease checks.
 
