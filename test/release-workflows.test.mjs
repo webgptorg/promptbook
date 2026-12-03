@@ -4,6 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { awaitCommitCheck, githubApi } from '../scripts/await-commit-check.mjs';
+import { findKnownEngineCheckFailure } from '../scripts/known-check-failure.mjs';
 import { selectTestShard } from '../scripts/test.mjs';
 import { isAlreadyPublished } from '../scripts/verify-published.mjs';
 import { ROOT } from './helpers.mjs';
@@ -88,7 +89,7 @@ test('a publication reuses only a passing check run of its exact commit, re-runs
     assert.deepEqual(
         await scenario([[run(7, 'completed', 'cancelled')], [run(7, 'completed', 'success', { run_attempt: 2 })]]),
         { passed: true, desktop: true, failed: false, runId: '7', reruns: [7] },
-        'a run cancelled by a job timeout (check.yml has no concurrency group) gets the one re-run, not a second full validation',
+        'a run cancelled by a job timeout (release commits are never cancelled by check.yml concurrency) gets the one re-run, not a second full validation',
     );
     assert.deepEqual(await scenario([[]], { appearanceTimeoutMs: 60_000 }), unusable, 'no branch run: the tag is validated');
     assert.deepEqual(await scenario([[run(7, 'in_progress')]], { completionTimeoutMs: 60_000 }), unusable, 'a hung branch run does not block forever');
@@ -163,4 +164,37 @@ test('GitHub API reads survive transient server errors; client errors and writes
     const write = replies(respond(500));
     await assert.rejects(quietly(() => githubApi(api(write), 'actions/runs/1/rerun-failed-jobs', 'POST')), /HTTP 500/);
     assert.equal(write.calls.length, 1, 'a write that may have happened is not repeated');
+});
+
+test('npm version runs only the fast release gate locally; the hosted check of the tagged commit runs the full suite', async () => {
+    // The complete suite took ~40 minutes on a developer machine before every release, then ran again in CI on the
+    // exact tagged commit, which is what decides the publication anyway.
+    const scripts = await scriptsOf('.');
+    assert.match(scripts.preversion, /^node scripts\/preversion\.mjs && npm run check:release$/);
+    for (const step of ['typecheck', 'typecheck:vscode', 'build', 'release:validate']) assert.match(scripts['check:release'], new RegExp(`npm run ${step}(?: |$)`));
+    assert.doesNotMatch(scripts['check:release'], /check:full|npm test|test:package/);
+});
+
+test('npm version refuses a commit whose hosted engine check already failed, and only then', async () => {
+    const run = (conclusion, status = 'completed') => ({ id: 7, status, conclusion, created_at: '2026-12-03T08:00:00Z', html_url: 'https://github.test/run/7' });
+    const jobs = (...failed) => async () => [{ name: 'check (ubuntu-latest, 24)', conclusion: failed.includes('engine') ? 'failure' : 'success' }, { name: 'windows-installer', conclusion: failed.includes('desktop') ? 'failure' : 'success' }];
+    assert.deepEqual(await findKnownEngineCheckFailure({ listRuns: async () => [run('failure')], listJobs: jobs('engine', 'desktop') }), { url: 'https://github.test/run/7', jobs: ['check (ubuntu-latest, 24)'] });
+    assert.equal(await findKnownEngineCheckFailure({ listRuns: async () => [run('failure')], listJobs: jobs('desktop') }), undefined, 'desktop-only failures still release the engine');
+    assert.equal(await findKnownEngineCheckFailure({ listRuns: async () => [], listJobs: jobs() }), undefined, 'an unpushed commit has no run yet');
+    assert.equal(await findKnownEngineCheckFailure({ listRuns: async () => [run(null, 'in_progress')], listJobs: jobs('engine') }), undefined);
+    assert.equal(await findKnownEngineCheckFailure({ listRuns: async () => [run('cancelled')], listJobs: jobs('engine') }), undefined, 'a superseded or timed-out run is not a known failure');
+    const older = { ...run('failure'), id: 6, created_at: '2026-12-03T07:00:00Z' };
+    assert.equal(await findKnownEngineCheckFailure({ listRuns: async () => [older, run('success')], listJobs: jobs('engine') }), undefined, 'the latest run decides');
+});
+
+test('a newer push cancels a superseded branch check, but never the check of a release commit or of a publication', async () => {
+    const workflow = await readFile(join(ROOT, '.github', 'workflows', 'check.yml'), 'utf8');
+    const group = /^concurrency:\n(?:\s*#.*\n)*\s+group: (.+)\n\s+cancel-in-progress: true$/m.exec(workflow)?.[1];
+    assert.ok(group, 'check.yml cancels superseded runs');
+    // The publication reuses the push run of the version commit (message "0.119.0-145"): a later automatic commit on
+    // the branch must not cancel it, and the publication's own validation (inputs.ref) must not share a group either.
+    assert.match(group, /inputs\.ref/);
+    assert.match(group, /github\.event_name == 'push' && !contains\(github\.event\.head_commit\.message, ' '\)/);
+    assert.match(group, /&& github\.run_id \|\| github\.ref \}\}$/);
+    assert.doesNotMatch((await readFile(join(ROOT, 'package.json'), 'utf8')), /"version": "[^"]* /, 'a version (and so its commit message) has no space');
 });

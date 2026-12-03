@@ -22,7 +22,7 @@ const FAILED_CONCLUSIONS = new Set(['failure', 'cancelled', 'timed_out']);
  * installers are not (`desktop: false`). Failing engine jobs fail the publication (`failed`), because validating the
  * same commit once more would only repeat the failure half an hour later.
  *
- * A cancelled or timed-out run counts as failed: `check.yml` has no concurrency group, so only a job reaching its
+ * A cancelled or timed-out run counts as failed: `check.yml` never cancels a release commit for a newer push, so only a job reaching its
  * timeout cancels it (a Windows shard that hung on 0.119.0-125/126). Validating the whole tag again instead took
  * another 60 minutes for 0.119.0-126 and hung the same way; re-running only the cancelled job is the cheaper retry.
  * A missing or still-incomplete run normally falls back to validating the tag. At the deadline, use the job results
