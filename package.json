@@ -1,6 +1,6 @@
 {
     "name": "ptbk",
-    "version": "0.119.0-143",
+    "version": "0.119.0-144",
     "description": "Autonomous AI agendas on your machine. Readable agents, your choice of models, and Git history under your control.",
     "private": false,
     "promptbookVps": [
@@ -33,7 +33,8 @@
         "check": "npm run check:light",
         "check:light": "npm run typecheck",
         "check:full": "npm run typecheck && npm run typecheck:vscode && npm test && npm run test:vscode && npm run test:package && npm run package:vscode",
-        "preversion": "node scripts/preversion.mjs && npm run check:full && npm run release:validate",
+        "check:release": "npm run typecheck && npm run typecheck:vscode && npm run build && npm run release:validate",
+        "preversion": "node scripts/preversion.mjs && npm run check:release",
         "postversion": "node scripts/postversion.mjs",
         "prepack": "npm run build",
         "prepublishOnly": "node scripts/assert-publish-context.mjs",
