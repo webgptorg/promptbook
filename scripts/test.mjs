@@ -10,6 +10,9 @@ if (!tests.length) throw new Error('No ptbk test fixtures were found.');
 /** Weight of a test file without a measured duration (most unlisted files finish within a second or two). */
 const DEFAULT_DURATION_SECONDS = 2;
 
+/** Bounds a stuck test in CI without cutting into the observed duration of healthy fixtures. */
+const CI_TEST_TIMEOUT_MS = 8 * 60_000;
+
 /**
  * Splits the test files into `count` shards of similar duration and returns the files of shard `index` (1-based).
  *
@@ -50,5 +53,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     const selected = shard ? selectTestShard(tests, { ...shard, durations }) : tests;
     if (shard) process.stdout.write(`Test shard ${shard.index}/${shard.count}: ${selected.length} of ${tests.length} test files\n`);
     /** Limit fixture processes so hosted runners have room for their Git/provider child processes. */
-    process.exitCode = await runNodeTests(selected, { args: ['--test-concurrency=2'] });
+    const args = ['--test-concurrency=2'];
+    if (process.env.GITHUB_ACTIONS === 'true') args.push(`--test-timeout=${CI_TEST_TIMEOUT_MS}`);
+    process.exitCode = await runNodeTests(selected, { args });
 }
