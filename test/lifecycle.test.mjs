@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { executionContextView } from '../dist/engine/agenda.js';
-import { BIN, findGenerated, git, initializedProject, ptbk, subjects, temporaryDirectory, waitFor } from './helpers.mjs';
+import { BIN, findGenerated, git, initializedProject, ptbk, stopFixtureWatcher, subjects, temporaryDirectory, waitFor } from './helpers.mjs';
 
 /**
  * Fixture check accepting every output.
@@ -180,21 +180,26 @@ test('global dashboard: works outside any project, keeps stopped known projects,
     const conflict = await ptbk(['dashboard', '--global', '--path', project, '--raw'], { cwd: elsewhere, env });
     assert.equal(conflict.code, 2, conflict.output);
     const watch = (watchEnv) => {
-        const child = spawn(process.execPath, [BIN, 'dashboard', '--global', '--raw'], { cwd: elsewhere, env: watchEnv, stdio: ['ignore', 'pipe', 'pipe'] });
-        t.after(() => child.kill('SIGKILL'));
+        // PTBK_HOME isolates the registries, but onboarding drafts live under the OS user's projects folder.
+        const dashboardEnv = { ...watchEnv, HOME: elsewhere, USERPROFILE: elsewhere };
+        const child = spawn(process.execPath, [BIN, 'dashboard', '--global', '--raw'], { cwd: elsewhere, env: dashboardEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+        t.after(() => stopFixtureWatcher(child));
         const view = { child, output: '' };
         child.stdout.setEncoding('utf8').on('data', (chunk) => (view.output += chunk));
         child.stderr.setEncoding('utf8').on('data', (chunk) => (view.output += chunk));
         return view;
     };
     const empty = watch({ ...env, PTBK_HOME: join(elsewhere, 'empty home') });
-    await waitFor(() => /0 known, 0 active engines/.test(empty.output) && /No known projects yet; still watching/.test(empty.output), { message: 'the empty global view' });
+    await waitFor(() => /0 known, 0 active engines/.test(empty.output) && /No known projects yet; still watching/.test(empty.output), { message: 'the empty global view' }).catch((error) => {
+        throw new Error(`${error.message}\n${empty.output}`, { cause: error });
+    });
     assert.equal(empty.child.exitCode, null, 'zero projects is a usable, continuous view');
-    empty.child.kill('SIGINT');
+    await stopFixtureWatcher(empty.child, 'SIGINT');
 
     const view = watch(env);
     await waitFor(() => /1 known, 0 active engines/.test(view.output) && /my project \[stopped\] · /.test(view.output), { message: 'the initialized project as a stopped known row' });
-    await ptbk(['start', '--no-persist', '--raw'], { cwd: project, env });
+    const start = await ptbk(['start', '--no-persist', '--raw'], { cwd: project, env });
+    assert.equal(start.code, 0, start.output);
     await waitFor(() => /~ my project \[running\] ptbk .* · daemon · PID \d+/.test(view.output), { message: 'the started engine to appear' });
     const { removeStoppedProject, startKnownProject } = await import('../dist/service/global-controls.js');
     const { readKnownProjects } = await import('../dist/service/known-projects.js');
@@ -227,8 +232,7 @@ test('global dashboard: works outside any project, keeps stopped known projects,
     await ptbk(['start', '--no-persist', '--raw'], { cwd: project, env });
     assert.deepEqual((await readKnownProjects(env)).entries.map((entry) => entry.projectRoot), [project], 'a later explicit start registers it again');
     await ptbk(['stop', '-F', '--raw'], { cwd: project, env });
-    view.child.kill('SIGINT');
-    await new Promise((resolve) => view.child.once('close', resolve));
+    await stopFixtureWatcher(view.child, 'SIGINT');
     const single = await ptbk(['dashboard', '--raw'], { cwd: project, env });
     assert.notEqual(single.code, 0, 'a per-project dashboard still reports a missing service');
 });

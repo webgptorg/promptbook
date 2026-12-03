@@ -6,7 +6,7 @@ The official repository's **Check ptbk** and **Publish ptbk** GitHub Actions wor
 
 ## Check workflow
 
-Check branch pushes and pull requests with a frozen dependency installation and the complete project check command. Required coverage includes Node 22 and 24 on Linux, macOS and Windows, including type checking, behavioral fixtures and disposable local/global package installation checks. A failure in any required matrix job fails the workflow. Keep the other matrix jobs running so their diagnostics remain available.
+Check branch pushes and pull requests with a frozen dependency installation and the complete project check command. Required coverage includes Node 22 and 24 on Linux, macOS and Windows, including type checking, behavioral fixtures and disposable local/global package installation checks. A failure in any required matrix job fails the workflow. Keep the other matrix jobs running so their diagnostics remain available. A branch has one check at a time: a newer push, or the pull request of that branch, cancels its superseded check so release checks are not left waiting for runners; the check of a release (version) commit and the publication's own validation are never cancelled that way.
 
 Fixtures preserve the runner's tools and environment, handle canonical paths and platform path conventions, and provide their own Git identity and provider substitutes. They pass on a clean runner without a configured global Git author or signing identity. Await owned background work and close runtime resources before removing fixture projects. Observe the actual completion boundary with bounded waits. Fix failures and races without weakening assertions, removing required platform coverage or bypassing validation.
 
@@ -18,7 +18,7 @@ Run the focused real-browser checks (`npm run test:browser`) on Windows and macO
 
 ## Publish workflow
 
-Run `npm ci` after pulling dependency changes, commit the release changes, then run `npm run prerelease` (an alias for `npm run release:prerelease`). The version hooks run the complete local checks, create the version commit and immutable `v` tag, and push both together to trigger publication.
+Run `npm ci` after pulling dependency changes, commit the release changes, then run `npm run prerelease` (an alias for `npm run release:prerelease`). The version hooks run a fast local gate (`npm run check:release`: type checks, build and release validation, about a minute) instead of repeating the complete suite, which the hosted check of the exact tagged commit runs before anything is published. They refuse a commit whose hosted engine check already failed (`PTBK_RELEASE_IGNORE_FAILED_CHECK=1` overrides), then create the version commit and immutable `v` tag and push both together to trigger publication. `npm run check:full` stays available for a complete local run.
 
 GitHub Actions must be enabled for this repository by the organization as well as the repository. Its allowed-actions policy must permit the GitHub-owned `actions/checkout`, `actions/setup-node`, `actions/upload-artifact` and `actions/setup-java`, plus the pinned `android-actions/setup-android` used by the Android jobs. A policy rejection during job setup is an infrastructure failure, even when earlier validation jobs passed; restore the policy and retry the failed jobs against the same tag. Repository settings cannot override an organization-level disablement.
 
