@@ -102,6 +102,24 @@ test('a publication reuses only a passing check run of its exact commit, re-runs
     const failedAgain = [[failed], [run(7, 'completed', 'failure', { run_attempt: 2 })]];
     const job = (name, conclusion) => ({ name, conclusion });
     const engineJobs = [job('check (ubuntu-latest, 24)', 'success'), job('check (windows-latest, 22, 1/5)', 'success')];
+    const deadline = { completionTimeoutMs: 60_000 };
+    const cancelledShard = job('check (windows-latest, 24, 4/5)', 'cancelled');
+    const pendingMac = job('check (macos-latest, 24, 1/2)', null);
+    assert.deepEqual(
+        await scenario([[run(7, 'queued')]], deadline, [...engineJobs, cancelledShard, pendingMac]),
+        { ...unusable, failed: true },
+        '0.119.0-144: a pending macOS job kept the run queued after Windows timed out; do not start a second complete matrix',
+    );
+    assert.deepEqual(
+        await scenario([[run(7, 'queued')]], deadline, [...engineJobs, pendingMac, job('desktop-ui', 'failure')]),
+        unusable,
+        'an incomplete run without a known engine failure still gets exact-tag validation',
+    );
+    assert.deepEqual(
+        await scenario([[failed], [run(7, 'queued', null, { run_attempt: 2 })]], deadline, [...engineJobs, pendingMac]),
+        { ...unusable, failed: true, reruns: [7] },
+        'a slow failed-job retry is not followed by another complete matrix',
+    );
     assert.deepEqual(
         await scenario(failedAgain, {}, [...engineJobs, job('desktop-ui', 'failure'), job('windows-installer', 'skipped')]),
         { passed: true, desktop: false, failed: false, runId: '7', reruns: [7] },

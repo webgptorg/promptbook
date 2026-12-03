@@ -598,6 +598,8 @@ test('the App install command appears once in an already-open global console whi
     const { env: harnessEnv } = await fakeHarness(t, home);
     const env = { ...harnessEnv, ...app.env, HOME: home, USERPROFILE: home, NODE_EXTRA_CA_CERTS: fileURLToPath(CA_PATH) };
     const watcher = spawn(process.execPath, [BIN, 'dashboard', '--global', '--raw'], { cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    // Windows locks a running process's working directory. Stop the console inside the home cleanup, before rm.
+    // If rm throws in an earlier after hook, node:test skips a later shutdown hook and the console never exits.
     cleanup.push(() => stopFixtureWatcher(watcher));
     cleanup.push(async () => {
         const saved = await ptbk(['onboarding', '--json'], { cwd: home, env });

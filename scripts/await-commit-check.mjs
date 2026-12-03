@@ -25,8 +25,9 @@ const FAILED_CONCLUSIONS = new Set(['failure', 'cancelled', 'timed_out']);
  * A cancelled or timed-out run counts as failed: `check.yml` has no concurrency group, so only a job reaching its
  * timeout cancels it (a Windows shard that hung on 0.119.0-125/126). Validating the whole tag again instead took
  * another 60 minutes for 0.119.0-126 and hung the same way; re-running only the cancelled job is the cheaper retry.
- * A run that does not appear within `appearanceTimeoutMs` or does not finish in time is not reused: the publication
- * then validates the tag itself.
+ * A missing or still-incomplete run normally falls back to validating the tag. At the deadline, use the job results
+ * as well as the top-level run status. A queued job can keep the run open long after other jobs have failed, and
+ * a complete second matrix would repeat those failures or duplicate a retry already underway.
  *
  * @returns `{ passed, desktop, failed, runId }`: `passed` means the engine is validated, `desktop` that the run's desktop
  * jobs passed too, and `runId` is the reused run (its artifacts, like the Windows installer candidate, belong to the
@@ -54,6 +55,16 @@ export async function awaitCommitCheck({ listRuns, listJobs = async () => [], re
             return unusable;
         }
         if (run && elapsed >= completionTimeoutMs) {
+            if (replaced?.id === run.id) {
+                log(`The retry of check run ${run.html_url} is still pending. No second validation of this commit was started. Re-run the publication after the check passes.`);
+                return { ...unusable, failed: true };
+            }
+            const failedEngineJobs = (await listJobs(run.id)).filter((job) => isEngineJob(job.name) && FAILED_CONCLUSIONS.has(job.conclusion));
+            if (failedEngineJobs.length) {
+                const failures = failedEngineJobs.map((job) => `${job.name}: ${job.conclusion}`).join(', ');
+                log(`Check run ${run.html_url} is still pending but engine validation did not pass (${failures}). No second validation of this commit was started. Re-run the publication after the check passes.`);
+                return { ...unusable, failed: true };
+            }
             log(`Check run ${run.html_url} did not finish in time: the publication validates the tag itself.`);
             return unusable;
         }
@@ -133,6 +144,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
         log: (message) => console.log(message),
     });
     if (output) await appendFile(output, `passed=${passed}\ndesktop=${desktop}\nrun-id=${runId ?? ''}\n`);
-    // A commit whose check fails twice is not released; the publication does not validate it again.
+    // A known check failure must not trigger a repeat of the whole validation at the tag.
     if (failed) process.exitCode = 1;
 }

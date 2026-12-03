@@ -18,8 +18,8 @@ jobs:
     # The release commit is pushed with its tag, so the branch push already runs check.yml on this exact commit.
     # Its passing run is reused. A failed one gets one re-run of its failed jobs; failing again, only its engine jobs
     # decide npm, VS Code and Android (`passed`), and the desktop installers need its desktop jobs too (`desktop`).
-    # With no run, a cancelled or a hung one, `validate` checks the tag here (scripts/await-commit-check.mjs). A
-    # desktop candidate whose compiled App is no longer App main is rebuilt by `revalidate-desktop`.
+    # With no usable run and no known engine failure, `validate` checks the tag here. A desktop candidate
+    # whose compiled App is no longer App main is rebuilt by `revalidate-desktop`.
     if: github.repository == 'webgptorg/promptbook'
     runs-on: ubuntu-latest
     timeout-minutes: 100
