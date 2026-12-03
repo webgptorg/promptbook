@@ -9,9 +9,9 @@
     "license": "ISC",
     "description": "",
     "dependencies": {
-        "@ai-sdk/google": "1.0.5",
-        "@ai-sdk/openai": "1.0.7",
-        "ptbk": "0.114.0-50",
+        "@ai-sdk/google": "4.0.130",
+        "@ai-sdk/openai": "4.0.128",
+        "ptbk": "0.119.0-143",
         "colors": "1.4.0",
         "dotenv": "16.4.7"
     }
