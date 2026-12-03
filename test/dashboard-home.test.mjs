@@ -266,6 +266,13 @@ test('Wallet manual sign-in and Browser tab control: tab ownership and handoff s
     assert.match(text(during), /Viewer: http:\/\/127\.0\.0\.1:5555\//);
     assert.match(during.legend, /H return control to agent · V reopen viewer · E end use/);
     assert.doesNotMatch(during.legend, /B sign in manually/);
+    const paired = pageBody(pageForTile('wallet'), context([control], {
+        viewers,
+        snapshot: snapshot({ wallet, tabControls: [control], app: { hostname: 'project.engines.example' } }),
+    }));
+    assert.match(text(paired), /https:\/\/project\.engines\.example\/wallet#wallet-a1/);
+    assert.match(paired.legend, /V reopen viewer/);
+    assert.doesNotMatch(paired.legend, /B sign in manually/);
 
     // A detected sign-in does not hand the tab back; the save offer is a nonblocking Yes/No in the dashboard.
     const offered = pageBody(pageForTile('wallet'), context([{ ...control, viewer: 'connected', signIn: { detected: true, origin: 'https://news.example' }, offer: { id: 'o1', kind: 'update', origin: 'https://news.example', account: 'jane' } }]));

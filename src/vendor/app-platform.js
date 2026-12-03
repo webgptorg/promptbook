@@ -1,6 +1,6 @@
 // @ts-nocheck
 /* eslint-disable */
-// Vendored by scripts/vendor-app-platform.mjs from webgptorg/app 37f38f6cfb0d8a5fcfe3e1ea6eaf65e290b88afd. Do not edit; regenerate.
+// Vendored by scripts/vendor-app-platform.mjs from webgptorg/app cb42362a676ad8e1b4d53e460c65340e4b4d3b57. Do not edit; regenerate.
 // Licenses: see THIRD_PARTY_LICENSES.md next to this file.
 import { createRequire } from "node:module";
 var __create = Object.create;
@@ -21440,6 +21440,7 @@ __export(exports_src, {
   WalletRequestParams: () => WalletRequestParams,
   WalletRequestStepBody: () => WalletRequestStepBody,
   WalletSaved: () => WalletSaved,
+  WalletSignInTarget: () => WalletSignInTarget,
   WalletState: () => WalletState,
   WalletVerification: () => WalletVerification,
   acceptsFile: () => acceptsFile,
@@ -21470,6 +21471,7 @@ __export(exports_src, {
   readLiveEngineMessage: () => readLiveEngineMessage,
   stripUnknownFields: () => stripUnknownFields,
   supports: () => supports,
+  supportsRoute: () => supportsRoute,
   toBrowserHelpMessage: () => toBrowserHelpMessage,
   toTolerant: () => toTolerant,
   valueSet: () => valueSet
@@ -28465,6 +28467,7 @@ var PROBLEM_STATUS = {
   "browser-tab-controlled": 409,
   "browser-tab-full": 409,
   "browser-busy": 409,
+  "wallet-sign-in-incomplete": 409,
   "browser-session-ended": 409,
   "live-channel-attached": 409,
   "browser-help-resolved": 409,
@@ -28594,9 +28597,53 @@ var ClientInfo = strictObject({
   ip: union([ipv42(), ipv62()]),
   userAgent: string2().max(MAX_USER_AGENT_LENGTH)
 });
+// ../../../packages/engine-api/src/capabilities/capability.ts
+var CapabilityId = string2().regex(/^[a-z][a-z0-9-]{0,31}$/);
+var CapabilityRef = strictObject({ id: CapabilityId, version: int().min(1) });
+var KNOWN_CAPABILITIES = {
+  runs: { id: "runs", version: 1 },
+  tasks: { id: "tasks", version: 1 },
+  files: { id: "files", version: 1 },
+  triggers: { id: "triggers", version: 1 },
+  integrations: { id: "integrations", version: 1 },
+  testChat: { id: "test-chat", version: 1 },
+  accessRequests: { id: "access-requests", version: 1 },
+  fileScanning: { id: "file-scanning", version: 1 },
+  members: { id: "members", version: 1 },
+  apiTokens: { id: "api-tokens", version: 1 },
+  audit: { id: "audit", version: 1 },
+  bookEditor: { id: "book-editor", version: 1 },
+  agentManagement: { id: "agent-management", version: 1 },
+  onboarding: { id: "onboarding", version: 1 },
+  wallet: { id: "wallet", version: 1 },
+  walletSignIn: { id: "wallet-sign-in", version: 1 },
+  computerControl: { id: "computer-control", version: 1 },
+  browserTab: { id: "browser-tab", version: 1 },
+  voiceInput: { id: "voice-input", version: 1 },
+  voiceOutput: { id: "voice-output", version: 1 },
+  aiTools: { id: "ai-tools", version: 1 },
+  updates: { id: "updates", version: 1 }
+};
+var RESERVED_CAPABILITIES = {
+  liveAudio: { id: "live-audio", version: 1 },
+  liveVideo: { id: "live-video", version: 1 }
+};
+function isReservedCapability(ref) {
+  return Object.values(RESERVED_CAPABILITIES).some(({ id, version }) => id === ref.id && version === ref.version);
+}
+function capabilityLabel(ref) {
+  return `${ref.id}@${String(ref.version)}`;
+}
+function supports(engineInfo, ref) {
+  return engineInfo.capabilities.some(({ id, version }) => id === ref.id && version === ref.version);
+}
+
 // ../../../packages/engine-api/src/route.ts
 function defineRoute(route) {
   return route;
+}
+function supportsRoute(engine, route) {
+  return !route.capability || supports(engine, route.capability) || route.alternateCapability !== undefined && supports(engine, route.alternateCapability);
 }
 // ../../../packages/engine-api/src/media-type.ts
 function normalizeMediaType(value) {
@@ -28620,45 +28667,6 @@ function matchMediaType(value, allowed) {
   const normalized = normalizeMediaType(value);
   return allowed.find((candidate) => candidate === normalized) ?? null;
 }
-// ../../../packages/engine-api/src/capabilities/capability.ts
-var CapabilityId = string2().regex(/^[a-z][a-z0-9-]{0,31}$/);
-var CapabilityRef = strictObject({ id: CapabilityId, version: int().min(1) });
-var KNOWN_CAPABILITIES = {
-  runs: { id: "runs", version: 1 },
-  tasks: { id: "tasks", version: 1 },
-  files: { id: "files", version: 1 },
-  triggers: { id: "triggers", version: 1 },
-  integrations: { id: "integrations", version: 1 },
-  testChat: { id: "test-chat", version: 1 },
-  accessRequests: { id: "access-requests", version: 1 },
-  fileScanning: { id: "file-scanning", version: 1 },
-  members: { id: "members", version: 1 },
-  apiTokens: { id: "api-tokens", version: 1 },
-  audit: { id: "audit", version: 1 },
-  bookEditor: { id: "book-editor", version: 1 },
-  agentManagement: { id: "agent-management", version: 1 },
-  onboarding: { id: "onboarding", version: 1 },
-  wallet: { id: "wallet", version: 1 },
-  browserTab: { id: "browser-tab", version: 1 },
-  voiceInput: { id: "voice-input", version: 1 },
-  voiceOutput: { id: "voice-output", version: 1 },
-  aiTools: { id: "ai-tools", version: 1 },
-  updates: { id: "updates", version: 1 }
-};
-var RESERVED_CAPABILITIES = {
-  liveAudio: { id: "live-audio", version: 1 },
-  liveVideo: { id: "live-video", version: 1 }
-};
-function isReservedCapability(ref) {
-  return Object.values(RESERVED_CAPABILITIES).some(({ id, version }) => id === ref.id && version === ref.version);
-}
-function capabilityLabel(ref) {
-  return `${ref.id}@${String(ref.version)}`;
-}
-function supports(engineInfo, ref) {
-  return engineInfo.capabilities.some(({ id, version }) => id === ref.id && version === ref.version);
-}
-
 // ../../../packages/engine-api/src/tolerant.ts
 function defOf(schema) {
   return schema._zod.def;
@@ -30684,6 +30692,177 @@ var ACCESS_REQUEST_ROUTES = {
   })
 };
 
+// ../../../packages/engine-api/src/capabilities/wallet.ts
+var WALLET_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+var WalletRecordId = string2().regex(WALLET_ID_PATTERN).brand();
+var WalletRequestId = string2().regex(WALLET_ID_PATTERN).brand();
+var MAX_WALLET_FIELDS = 12;
+var MAX_WALLET_FIELD_LABEL_LENGTH = 80;
+var MAX_WALLET_FIELD_VALUE_LENGTH = 1000;
+var MAX_WALLET_PASSWORD_LENGTH = 4096;
+var MAX_WALLET_USERNAME_LENGTH = 320;
+var MAX_WALLET_LABEL_LENGTH = 200;
+var MAX_WALLET_RECORDS = 1000;
+var MAX_WALLET_REQUESTS = 200;
+var WALLET_STATES = ["ready", "empty", "setup", "locked", "unavailable"];
+var WalletState = _enum(WALLET_STATES);
+var WalletOrigin = string2().max(2048).regex(/^https?:\/\/[^\s/?#@]+$/).refine((value) => URL.canParse(value) && new URL(value).origin === value, "Not a normalised origin.");
+var FieldLabel = string2().trim().min(1).max(MAX_WALLET_FIELD_LABEL_LENGTH);
+var WalletFieldInfo = strictObject({
+  label: FieldLabel,
+  uncertain: boolean2()
+});
+var WALLET_VERIFICATION_STATES = ["verified", "rejected", "incomplete"];
+var WalletVerification = strictObject({
+  state: _enum(WALLET_VERIFICATION_STATES),
+  at: Timestamp,
+  reason: string2().max(500)
+});
+var WALLET_SIGN_IN_OUTCOMES = ["signed-in", "rejected"];
+var WalletRecord = strictObject({
+  id: WalletRecordId,
+  label: string2().min(1).max(MAX_WALLET_LABEL_LENGTH),
+  origin: WalletOrigin,
+  username: string2().min(1).max(MAX_WALLET_USERNAME_LENGTH).nullable(),
+  fields: array(WalletFieldInfo).max(MAX_WALLET_FIELDS),
+  updatedAt: Timestamp,
+  lastUse: strictObject({ at: Timestamp, outcome: _enum(WALLET_SIGN_IN_OUTCOMES) }).nullable(),
+  verification: WalletVerification.nullable()
+});
+var WALLET_REQUEST_PROBLEMS = ["missing", "rejected", "locked", "code", "field"];
+var WalletRequest = strictObject({
+  id: WalletRequestId,
+  origin: WalletOrigin,
+  account: string2().min(1).max(MAX_WALLET_USERNAME_LENGTH).nullable(),
+  problem: _enum(WALLET_REQUEST_PROBLEMS),
+  fields: array(FieldLabel).max(MAX_WALLET_FIELDS),
+  recordId: WalletRecordId.nullable(),
+  reason: string2().max(1000),
+  tasks: array(string2().min(1).max(256)).max(50),
+  agents: array(string2().min(1).max(256)).max(50),
+  requests: int().min(1),
+  createdAt: Timestamp,
+  seenAt: Timestamp.nullable(),
+  step: int().min(0)
+});
+var WalletOverview = strictObject({
+  state: WalletState,
+  records: array(WalletRecord).max(MAX_WALLET_RECORDS),
+  lockedRecords: int().min(0),
+  pending: array(WalletRequest).max(MAX_WALLET_REQUESTS)
+});
+var ReadWalletRecord = WalletRecord.extend({
+  lastUse: strictObject({ at: Timestamp, outcome: openEnum(WALLET_SIGN_IN_OUTCOMES) }).nullable(),
+  verification: WalletVerification.extend({ state: openEnum(WALLET_VERIFICATION_STATES) }).nullable()
+});
+var ReadWalletOverviewShape = WalletOverview.extend({
+  state: openEnum(WALLET_STATES),
+  records: array(ReadWalletRecord).max(MAX_WALLET_RECORDS),
+  pending: array(WalletRequest.extend({ problem: openEnum(WALLET_REQUEST_PROBLEMS) })).max(MAX_WALLET_REQUESTS)
+});
+var ReadWalletOverview = toTolerant(ReadWalletOverviewShape);
+var ReadWalletRequestSchema = toTolerant(WalletRequest.extend({ problem: openEnum(WALLET_REQUEST_PROBLEMS) }));
+var WalletPassword = string2().min(1).max(MAX_WALLET_PASSWORD_LENGTH);
+var WalletFieldInput = strictObject({
+  label: FieldLabel,
+  value: string2().max(MAX_WALLET_FIELD_VALUE_LENGTH),
+  uncertain: boolean2().default(false)
+});
+var saveShape = {
+  origin: WalletOrigin,
+  username: string2().trim().min(1).max(MAX_WALLET_USERNAME_LENGTH),
+  password: WalletPassword,
+  label: string2().trim().min(1).max(MAX_WALLET_LABEL_LENGTH).optional(),
+  fields: array(WalletFieldInput).max(MAX_WALLET_FIELDS).optional(),
+  requestId: WalletRequestId.optional()
+};
+var AddWalletRecordBody = strictObject(saveShape);
+var UpdateWalletRecordBody = strictObject(saveShape);
+var WalletSaved = strictObject({
+  record: WalletRecord,
+  resolvedRequestIds: array(WalletRequestId).max(MAX_WALLET_REQUESTS)
+});
+var ReadWalletSaved = toTolerant(WalletSaved.extend({ record: ReadWalletRecord }));
+var WalletRecordParams = strictObject({ recordId: WalletRecordId });
+var WalletRequestParams = strictObject({ requestId: WalletRequestId });
+var WalletRequestStepBody = strictObject({ step: int().min(0) });
+var capability8 = KNOWN_CAPABILITIES.wallet;
+var WALLET_ROUTES = {
+  getWallet: defineRoute({
+    id: "getWallet",
+    method: "GET",
+    path: "/wallet",
+    summary: "The Wallet's state, saved logins without secrets and pending agent requests",
+    permission: "wallet.read",
+    capability: capability8,
+    responses: { 200: { kind: "json", schema: WalletOverview, read: ReadWalletOverview } }
+  }),
+  addWalletRecord: defineRoute({
+    id: "addWalletRecord",
+    method: "POST",
+    path: "/wallet/records",
+    summary: "Save a login; its password and field values can never be read back",
+    description: "A login for the same origin and username is updated rather than duplicated. The save resolves the " + "pending requests for that origin (and `requestId`), except one-time code requests. A new or changed " + "login stays unverified until the engine tests it. 409 `wallet-not-ready` unless the Wallet is `ready`.",
+    permission: "wallet.manage",
+    capability: capability8,
+    body: { kind: "json", schema: AddWalletRecordBody },
+    responses: { 200: { kind: "json", schema: WalletSaved, read: ReadWalletSaved } },
+    problems: ["wallet-not-ready"],
+    stepUp: true
+  }),
+  updateWalletRecord: defineRoute({
+    id: "updateWalletRecord",
+    method: "PUT",
+    path: "/wallet/records/{recordId}",
+    summary: "Replace one login’s username and password, and change its label or fields",
+    permission: "wallet.manage",
+    capability: capability8,
+    params: WalletRecordParams,
+    body: { kind: "json", schema: UpdateWalletRecordBody },
+    responses: { 200: { kind: "json", schema: WalletSaved, read: ReadWalletSaved } },
+    problems: ["wallet-not-ready"],
+    stepUp: true
+  }),
+  deleteWalletRecord: defineRoute({
+    id: "deleteWalletRecord",
+    method: "DELETE",
+    path: "/wallet/records/{recordId}",
+    summary: "Remove one saved login; other logins are untouched",
+    permission: "wallet.manage",
+    capability: capability8,
+    params: WalletRecordParams,
+    responses: { 204: { kind: "empty" } },
+    problems: ["wallet-not-ready"],
+    stepUp: true
+  }),
+  markWalletRequestSeen: defineRoute({
+    id: "markWalletRequestSeen",
+    method: "POST",
+    path: "/wallet/requests/{requestId}/seen",
+    summary: "Mark as seen: the request keeps waiting, but stops asking for attention in every client",
+    description: "Neither an answer nor a refusal. Idempotent for the same step; 409 `wallet-request-moved` when the " + "request moved to another step since it was shown, 404 once it is no longer pending.",
+    permission: "wallet.manage",
+    capability: capability8,
+    params: WalletRequestParams,
+    body: { kind: "json", schema: WalletRequestStepBody },
+    responses: { 200: { kind: "json", schema: WalletRequest, read: ReadWalletRequestSchema } },
+    problems: ["wallet-request-moved"]
+  }),
+  rejectWalletRequest: defineRoute({
+    id: "rejectWalletRequest",
+    method: "POST",
+    path: "/wallet/requests/{requestId}/reject",
+    summary: "Reject request: end it; the waiting work learns that nothing was provided",
+    description: "The work is never told it signed in, and the same request is not raised again for it. 409 " + "`wallet-request-moved` for a stale step, 404 once it is no longer pending.",
+    permission: "wallet.manage",
+    capability: capability8,
+    params: WalletRequestParams,
+    body: { kind: "json", schema: WalletRequestStepBody },
+    responses: { 204: { kind: "empty" } },
+    problems: ["wallet-request-moved"]
+  })
+};
+
 // ../../../packages/engine-api/src/capabilities/live-channel.ts
 var LIVE_CHANNEL_VERSIONS = [1];
 var MAX_LIVE_CONTROL_MESSAGE_BYTES = 4096;
@@ -30921,9 +31100,14 @@ function isCanonicalHttpsOrigin(value) {
 var BrowserOrigin = string2().max(300).refine(isCanonicalHttpsOrigin, {
   message: "Expected a canonical https origin: scheme and host, no path"
 });
+var WalletSignInTarget = discriminatedUnion("kind", [
+  strictObject({ kind: literal("record"), id: WalletRecordId }),
+  strictObject({ kind: literal("request"), id: WalletRequestId, step: int().nonnegative() })
+]);
 var OpenBrowserSignInBody = strictObject({
   browser: BrowserToolName.nullable(),
-  origin: BrowserOrigin
+  origin: BrowserOrigin,
+  wallet: WalletSignInTarget.optional()
 });
 var BROWSER_SESSION_KINDS = ["sign-in", "agent-tab"];
 var BrowserSessionKind = _enum(BROWSER_SESSION_KINDS);
@@ -31029,7 +31213,7 @@ var BrowserHelpChangedEvent = strictObject({
   type: literal("browser-help.changed"),
   requestId: BrowserHelpRequestId
 });
-var capability8 = KNOWN_CAPABILITIES.browserTab;
+var capability9 = KNOWN_CAPABILITIES.browserTab;
 var session = { 200: { kind: "json", schema: BrowserSession, read: ReadBrowserSession } };
 var created = { 201: { kind: "json", schema: BrowserSession, read: ReadBrowserSession } };
 var help = { 200: { kind: "json", schema: BrowserHelpRequest, read: ReadBrowserHelpRequest } };
@@ -31053,12 +31237,13 @@ var LIVE_ROUTES = {
     method: "POST",
     path: "/browser-sessions",
     summary: "Open a new engine browser tab at a site for the owner to sign in by hand",
-    description: "The session starts in control of a new tab at `origin`, which no agent uses and no other session " + "reaches; ending it closes the tab, and the login stays in the browser profile. 422 " + "`browser-origin-refused` for the engine’s own origins and origins outside its sign-in allowlist; 409 " + "`browser-busy` while another sign-in session is open on the engine.",
+    description: "The session starts in control of a new tab at `origin`, which no agent uses and no other session " + "reaches; ending it closes the tab, and the login stays in the browser profile. 422 " + "`browser-origin-refused` for the engine’s own origins and origins outside its sign-in allowlist; 409 " + "`browser-busy` while another sign-in session is open on the engine. With wallet-sign-in@1 an owner " + "with Wallet management may open a matching record or current request step. A missing item is 404, a moved request is 409.",
     permission: "browser.control",
-    capability: capability8,
+    capability: capability9,
+    alternateCapability: KNOWN_CAPABILITIES.walletSignIn,
     body: { kind: "json", schema: OpenBrowserSignInBody },
     responses: created,
-    problems: ["browser-origin-refused", "browser-busy"],
+    problems: ["browser-origin-refused", "browser-busy", "wallet-request-moved"],
     stepUp: true,
     draft: true
   }),
@@ -31069,7 +31254,7 @@ var LIVE_ROUTES = {
     summary: "The tabs agents work in now that the member may watch",
     description: "Only tabs of work the member can see (its chat, task or run). Sign-in tabs are never listed. Newest " + "first, at most `MAX_BROWSER_TABS`.",
     permission: "browser.watch",
-    capability: capability8,
+    capability: capability9,
     query: ListBrowserTabsQuery,
     responses: { 200: { kind: "json", schema: BrowserTabList, read: ReadBrowserTabList } },
     draft: true
@@ -31081,7 +31266,7 @@ var LIVE_ROUTES = {
     summary: "Open a session that watches an agent’s tab without controlling it",
     description: "409 `browser-tab-full` when `MAX_BROWSER_PARTICIPANTS` − 1 watchers are open on the tab: the last place " + "is kept for a controller.",
     permission: "browser.watch",
-    capability: capability8,
+    capability: capability9,
     params: BrowserTabParams,
     responses: created,
     problems: ["browser-tab-full"],
@@ -31094,7 +31279,7 @@ var LIVE_ROUTES = {
     summary: "Open a session that takes over an agent’s tab; the agent pauses until it gets the tab back",
     description: "Answers the tab’s open help request, if any. 409 `browser-tab-controlled` while someone else controls " + "the tab; never full, since watchers leave a place for the controller.",
     permission: "browser.control",
-    capability: capability8,
+    capability: capability9,
     params: BrowserTabParams,
     responses: created,
     problems: ["browser-tab-controlled"],
@@ -31107,7 +31292,8 @@ var LIVE_ROUTES = {
     path: "/browser-sessions/{sessionId}",
     summary: "One of the caller’s own browser sessions; 404 for any other gateway session’s",
     permission: "browser.watch",
-    capability: capability8,
+    capability: capability9,
+    alternateCapability: KNOWN_CAPABILITIES.walletSignIn,
     params: BrowserSessionParams,
     responses: session,
     draft: true
@@ -31119,7 +31305,7 @@ var LIVE_ROUTES = {
     summary: "Take control from a watching session; the agent pauses",
     description: "Idempotent while the session controls. 409 `browser-tab-controlled` while someone else controls the " + "tab, `browser-session-ended` once the session ended.",
     permission: "browser.control",
-    capability: capability8,
+    capability: capability9,
     params: BrowserSessionParams,
     responses: session,
     problems: ["browser-tab-controlled", "browser-session-ended"],
@@ -31131,12 +31317,13 @@ var LIVE_ROUTES = {
     method: "POST",
     path: "/browser-sessions/{sessionId}/hand-back",
     summary: "Hand the tab back to the agent; the session keeps watching",
-    description: "The agent resumes with the outcome `handed-back`. Idempotent while the session only watches. A sign-in " + "session has no agent to hand back to, so it ends. 409 `browser-session-ended` once the session ended.",
+    description: "The agent resumes with the outcome `handed-back`. Idempotent while the session only watches. A sign-in " + "session ends on successful hand-back. While Wallet cannot verify the requested service and account, " + "`wallet-sign-in-incomplete` leaves the session open. 409 `browser-session-ended` once the session ended.",
     permission: "browser.control",
-    capability: capability8,
+    capability: capability9,
+    alternateCapability: KNOWN_CAPABILITIES.walletSignIn,
     params: BrowserSessionParams,
     responses: session,
-    problems: ["browser-session-ended"],
+    problems: ["browser-session-ended", "browser-busy", "wallet-sign-in-incomplete"],
     draft: true
   }),
   endBrowserSession: defineRoute({
@@ -31146,7 +31333,8 @@ var LIVE_ROUTES = {
     summary: "End the session and close its channel; a controller’s agent resumes with the outcome `ended`",
     description: "Idempotent: an ended session answers as it is.",
     permission: "browser.watch",
-    capability: capability8,
+    capability: capability9,
+    alternateCapability: KNOWN_CAPABILITIES.walletSignIn,
     params: BrowserSessionParams,
     responses: session,
     draft: true
@@ -31157,7 +31345,7 @@ var LIVE_ROUTES = {
     path: "/browser-help-requests",
     summary: "Agents’ requests for a human to get past a page, for the work the member can see",
     permission: "browser.watch",
-    capability: capability8,
+    capability: capability9,
     query: ListBrowserHelpRequestsQuery,
     responses: { 200: { kind: "json", schema: BrowserHelpRequestList, read: ReadBrowserHelpRequestList } },
     draft: true
@@ -31168,7 +31356,7 @@ var LIVE_ROUTES = {
     path: "/browser-help-requests/{requestId}",
     summary: "One help request with its resolution",
     permission: "browser.watch",
-    capability: capability8,
+    capability: capability9,
     params: BrowserHelpRequestParams,
     responses: help,
     draft: true
@@ -31180,7 +31368,7 @@ var LIVE_ROUTES = {
     summary: "Decline without taking control; the agent resumes with the outcome `dismissed`",
     description: "409 `browser-tab-controlled` while someone controls the tab (they hand back instead), " + "`browser-help-resolved` once it is resolved.",
     permission: "browser.control",
-    capability: capability8,
+    capability: capability9,
     params: BrowserHelpRequestParams,
     responses: help,
     problems: ["browser-tab-controlled", "browser-help-resolved"],
@@ -31385,7 +31573,7 @@ var TriggerChangedEvent = strictObject({
   triggerId: TriggerId,
   agentId: AgentId
 });
-var capability9 = KNOWN_CAPABILITIES.triggers;
+var capability10 = KNOWN_CAPABILITIES.triggers;
 var one2 = { kind: "json", schema: Trigger, read: TriggerReader };
 var TRIGGER_ROUTES = {
   listTriggers: defineRoute({
@@ -31394,7 +31582,7 @@ var TRIGGER_ROUTES = {
     path: "/triggers",
     summary: "List triggers, newest first",
     permission: "triggers.read",
-    capability: capability9,
+    capability: capability10,
     query: TriggerListQuery,
     responses: { 200: { kind: "json", schema: TriggerPage, read: TriggerPageReader } }
   }),
@@ -31404,7 +31592,7 @@ var TRIGGER_ROUTES = {
     path: "/triggers/stats",
     summary: "Count triggers by lifecycle, with the soonest next fire",
     permission: "triggers.read",
-    capability: capability9,
+    capability: capability10,
     query: TriggerStatsQuery,
     responses: { 200: { kind: "json", schema: TriggerStats } }
   }),
@@ -31414,7 +31602,7 @@ var TRIGGER_ROUTES = {
     path: "/triggers",
     summary: "Create a schedule or an inbound email address for an agent",
     permission: "triggers.manage",
-    capability: capability9,
+    capability: capability10,
     body: { kind: "json", schema: CreateTriggerBody },
     responses: { 201: one2 },
     problems: ["invalid-schedule", "agent-deleted"]
@@ -31425,7 +31613,7 @@ var TRIGGER_ROUTES = {
     path: "/triggers/{triggerId}",
     summary: "Get a trigger",
     permission: "triggers.read",
-    capability: capability9,
+    capability: capability10,
     params: TriggerParams,
     responses: { 200: one2 }
   }),
@@ -31435,7 +31623,7 @@ var TRIGGER_ROUTES = {
     path: "/triggers/{triggerId}",
     summary: "Rename a trigger or change a schedule's timing and message",
     permission: "triggers.manage",
-    capability: capability9,
+    capability: capability10,
     params: TriggerParams,
     body: { kind: "json", schema: UpdateTriggerBody },
     responses: { 200: one2 },
@@ -31447,7 +31635,7 @@ var TRIGGER_ROUTES = {
     path: "/triggers/{triggerId}",
     summary: "Delete a trigger; runs it started are kept",
     permission: "triggers.manage",
-    capability: capability9,
+    capability: capability10,
     params: TriggerParams,
     responses: { 204: { kind: "empty" } }
   }),
@@ -31457,7 +31645,7 @@ var TRIGGER_ROUTES = {
     path: "/triggers/{triggerId}/pause",
     summary: "Pause a trigger (idempotent)",
     permission: "triggers.manage",
-    capability: capability9,
+    capability: capability10,
     params: TriggerParams,
     responses: { 200: one2 },
     problems: ["trigger-ended"]
@@ -31468,7 +31656,7 @@ var TRIGGER_ROUTES = {
     path: "/triggers/{triggerId}/resume",
     summary: "Resume a paused or failed trigger (idempotent); an ended one answers 409 `trigger-ended`",
     permission: "triggers.manage",
-    capability: capability9,
+    capability: capability10,
     params: TriggerParams,
     responses: { 200: one2 },
     problems: ["trigger-ended"]
@@ -31479,7 +31667,7 @@ var TRIGGER_ROUTES = {
     path: "/triggers/{triggerId}/fires",
     summary: "List a trigger's fires, newest first, each linked to the run it started",
     permission: "triggers.read",
-    capability: capability9,
+    capability: capability10,
     params: TriggerParams,
     query: PageQuery,
     responses: { 200: { kind: "json", schema: TriggerFirePage, read: TriggerFirePageReader } }
@@ -32063,177 +32251,6 @@ var VOICE_ROUTES = {
       "speech-failed",
       "voice-unavailable"
     ]
-  })
-};
-
-// ../../../packages/engine-api/src/capabilities/wallet.ts
-var WALLET_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
-var WalletRecordId = string2().regex(WALLET_ID_PATTERN).brand();
-var WalletRequestId = string2().regex(WALLET_ID_PATTERN).brand();
-var MAX_WALLET_FIELDS = 12;
-var MAX_WALLET_FIELD_LABEL_LENGTH = 80;
-var MAX_WALLET_FIELD_VALUE_LENGTH = 1000;
-var MAX_WALLET_PASSWORD_LENGTH = 4096;
-var MAX_WALLET_USERNAME_LENGTH = 320;
-var MAX_WALLET_LABEL_LENGTH = 200;
-var MAX_WALLET_RECORDS = 1000;
-var MAX_WALLET_REQUESTS = 200;
-var WALLET_STATES = ["ready", "empty", "setup", "locked", "unavailable"];
-var WalletState = _enum(WALLET_STATES);
-var WalletOrigin = string2().max(2048).regex(/^https?:\/\/[^\s/?#@]+$/).refine((value) => URL.canParse(value) && new URL(value).origin === value, "Not a normalised origin.");
-var FieldLabel = string2().trim().min(1).max(MAX_WALLET_FIELD_LABEL_LENGTH);
-var WalletFieldInfo = strictObject({
-  label: FieldLabel,
-  uncertain: boolean2()
-});
-var WALLET_VERIFICATION_STATES = ["verified", "rejected", "incomplete"];
-var WalletVerification = strictObject({
-  state: _enum(WALLET_VERIFICATION_STATES),
-  at: Timestamp,
-  reason: string2().max(500)
-});
-var WALLET_SIGN_IN_OUTCOMES = ["signed-in", "rejected"];
-var WalletRecord = strictObject({
-  id: WalletRecordId,
-  label: string2().min(1).max(MAX_WALLET_LABEL_LENGTH),
-  origin: WalletOrigin,
-  username: string2().min(1).max(MAX_WALLET_USERNAME_LENGTH).nullable(),
-  fields: array(WalletFieldInfo).max(MAX_WALLET_FIELDS),
-  updatedAt: Timestamp,
-  lastUse: strictObject({ at: Timestamp, outcome: _enum(WALLET_SIGN_IN_OUTCOMES) }).nullable(),
-  verification: WalletVerification.nullable()
-});
-var WALLET_REQUEST_PROBLEMS = ["missing", "rejected", "locked", "code", "field"];
-var WalletRequest = strictObject({
-  id: WalletRequestId,
-  origin: WalletOrigin,
-  account: string2().min(1).max(MAX_WALLET_USERNAME_LENGTH).nullable(),
-  problem: _enum(WALLET_REQUEST_PROBLEMS),
-  fields: array(FieldLabel).max(MAX_WALLET_FIELDS),
-  recordId: WalletRecordId.nullable(),
-  reason: string2().max(1000),
-  tasks: array(string2().min(1).max(256)).max(50),
-  agents: array(string2().min(1).max(256)).max(50),
-  requests: int().min(1),
-  createdAt: Timestamp,
-  seenAt: Timestamp.nullable(),
-  step: int().min(0)
-});
-var WalletOverview = strictObject({
-  state: WalletState,
-  records: array(WalletRecord).max(MAX_WALLET_RECORDS),
-  lockedRecords: int().min(0),
-  pending: array(WalletRequest).max(MAX_WALLET_REQUESTS)
-});
-var ReadWalletRecord = WalletRecord.extend({
-  lastUse: strictObject({ at: Timestamp, outcome: openEnum(WALLET_SIGN_IN_OUTCOMES) }).nullable(),
-  verification: WalletVerification.extend({ state: openEnum(WALLET_VERIFICATION_STATES) }).nullable()
-});
-var ReadWalletOverviewShape = WalletOverview.extend({
-  state: openEnum(WALLET_STATES),
-  records: array(ReadWalletRecord).max(MAX_WALLET_RECORDS),
-  pending: array(WalletRequest.extend({ problem: openEnum(WALLET_REQUEST_PROBLEMS) })).max(MAX_WALLET_REQUESTS)
-});
-var ReadWalletOverview = toTolerant(ReadWalletOverviewShape);
-var ReadWalletRequestSchema = toTolerant(WalletRequest.extend({ problem: openEnum(WALLET_REQUEST_PROBLEMS) }));
-var WalletPassword = string2().min(1).max(MAX_WALLET_PASSWORD_LENGTH);
-var WalletFieldInput = strictObject({
-  label: FieldLabel,
-  value: string2().max(MAX_WALLET_FIELD_VALUE_LENGTH),
-  uncertain: boolean2().default(false)
-});
-var saveShape = {
-  origin: WalletOrigin,
-  username: string2().trim().min(1).max(MAX_WALLET_USERNAME_LENGTH),
-  password: WalletPassword,
-  label: string2().trim().min(1).max(MAX_WALLET_LABEL_LENGTH).optional(),
-  fields: array(WalletFieldInput).max(MAX_WALLET_FIELDS).optional(),
-  requestId: WalletRequestId.optional()
-};
-var AddWalletRecordBody = strictObject(saveShape);
-var UpdateWalletRecordBody = strictObject(saveShape);
-var WalletSaved = strictObject({
-  record: WalletRecord,
-  resolvedRequestIds: array(WalletRequestId).max(MAX_WALLET_REQUESTS)
-});
-var ReadWalletSaved = toTolerant(WalletSaved.extend({ record: ReadWalletRecord }));
-var WalletRecordParams = strictObject({ recordId: WalletRecordId });
-var WalletRequestParams = strictObject({ requestId: WalletRequestId });
-var WalletRequestStepBody = strictObject({ step: int().min(0) });
-var capability10 = KNOWN_CAPABILITIES.wallet;
-var WALLET_ROUTES = {
-  getWallet: defineRoute({
-    id: "getWallet",
-    method: "GET",
-    path: "/wallet",
-    summary: "The Wallet's state, saved logins without secrets and pending agent requests",
-    permission: "wallet.read",
-    capability: capability10,
-    responses: { 200: { kind: "json", schema: WalletOverview, read: ReadWalletOverview } }
-  }),
-  addWalletRecord: defineRoute({
-    id: "addWalletRecord",
-    method: "POST",
-    path: "/wallet/records",
-    summary: "Save a login; its password and field values can never be read back",
-    description: "A login for the same origin and username is updated rather than duplicated. The save resolves the " + "pending requests for that origin (and `requestId`), except one-time code requests. A new or changed " + "login stays unverified until the engine tests it. 409 `wallet-not-ready` unless the Wallet is `ready`.",
-    permission: "wallet.manage",
-    capability: capability10,
-    body: { kind: "json", schema: AddWalletRecordBody },
-    responses: { 200: { kind: "json", schema: WalletSaved, read: ReadWalletSaved } },
-    problems: ["wallet-not-ready"],
-    stepUp: true
-  }),
-  updateWalletRecord: defineRoute({
-    id: "updateWalletRecord",
-    method: "PUT",
-    path: "/wallet/records/{recordId}",
-    summary: "Replace one login’s username and password, and change its label or fields",
-    permission: "wallet.manage",
-    capability: capability10,
-    params: WalletRecordParams,
-    body: { kind: "json", schema: UpdateWalletRecordBody },
-    responses: { 200: { kind: "json", schema: WalletSaved, read: ReadWalletSaved } },
-    problems: ["wallet-not-ready"],
-    stepUp: true
-  }),
-  deleteWalletRecord: defineRoute({
-    id: "deleteWalletRecord",
-    method: "DELETE",
-    path: "/wallet/records/{recordId}",
-    summary: "Remove one saved login; other logins are untouched",
-    permission: "wallet.manage",
-    capability: capability10,
-    params: WalletRecordParams,
-    responses: { 204: { kind: "empty" } },
-    problems: ["wallet-not-ready"],
-    stepUp: true
-  }),
-  markWalletRequestSeen: defineRoute({
-    id: "markWalletRequestSeen",
-    method: "POST",
-    path: "/wallet/requests/{requestId}/seen",
-    summary: "Mark as seen: the request keeps waiting, but stops asking for attention in every client",
-    description: "Neither an answer nor a refusal. Idempotent for the same step; 409 `wallet-request-moved` when the " + "request moved to another step since it was shown, 404 once it is no longer pending.",
-    permission: "wallet.manage",
-    capability: capability10,
-    params: WalletRequestParams,
-    body: { kind: "json", schema: WalletRequestStepBody },
-    responses: { 200: { kind: "json", schema: WalletRequest, read: ReadWalletRequestSchema } },
-    problems: ["wallet-request-moved"]
-  }),
-  rejectWalletRequest: defineRoute({
-    id: "rejectWalletRequest",
-    method: "POST",
-    path: "/wallet/requests/{requestId}/reject",
-    summary: "Reject request: end it; the waiting work learns that nothing was provided",
-    description: "The work is never told it signed in, and the same request is not raised again for it. 409 " + "`wallet-request-moved` for a stale step, 404 once it is no longer pending.",
-    permission: "wallet.manage",
-    capability: capability10,
-    params: WalletRequestParams,
-    body: { kind: "json", schema: WalletRequestStepBody },
-    responses: { 204: { kind: "empty" } },
-    problems: ["wallet-request-moved"]
   })
 };
 
@@ -33560,6 +33577,12 @@ function operationOf(route, components) {
         id: route.capability.id,
         version: route.capability.version,
         label: capabilityLabel(route.capability)
+      }
+    } : {},
+    ...route.alternateCapability ? {
+      "x-alternate-capability": {
+        ...route.alternateCapability,
+        label: capabilityLabel(route.alternateCapability)
       }
     } : {},
     ...route.stepUp ? { "x-step-up": true } : {},

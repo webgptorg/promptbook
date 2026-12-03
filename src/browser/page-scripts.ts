@@ -376,6 +376,8 @@ export function viewportScript(): string {
  * @private browser page scripts
  */
 export type LoginScan = {
+    /** Recognized sign-in choices on visible buttons, never arbitrary page text or credentials. */
+    readonly providers: readonly string[];
     readonly origin: string;
     readonly username: boolean;
     readonly password: boolean;
@@ -461,7 +463,14 @@ export function loginFormScript(): string {
         const approval = text.length > 0 && text.length < 3000 && /(approve|confirm|allow)[^.!?\\n]{0,60}(sign.?in|log.?in|request|it.?s (really )?you)|(check|open)[^.!?\\n]{0,30}(phone|mobile|device|authenticator|app)\\b|(sent|pushed)[^.!?\\n]{0,40}(notification|push|prompt)|waiting for (your )?(approval|confirmation)|(tap|select) the number/i.test(text);
         const captcha = ${PENDING_CAPTCHA_SCRIPT};
         const blank = document.readyState !== 'complete' || (!inputs.length && !text.length);
-        return { origin: location.origin, username: Boolean(username), password: Boolean(password), otp: Boolean(code), fields, approval, captcha, blank };
+        const providers = new Set();
+        for (const element of document.querySelectorAll('button, a, [role="button"], input[type="button"], input[type="submit"]')) {
+            if (!visible(element)) continue;
+            const name = (element.getAttribute('aria-label') || element.innerText || element.value || '').replace(/\\s+/g, ' ').trim();
+            const match = /^(?:sign[ -]?in|log[ -]?in|continue|connect|přihlásit se|pokračovat) (?:with|using|via|through|přes|pomocí)(?: účtu)? (Google|Apple|Microsoft|Facebook|GitHub|Okta|SSO|single sign[ -]on)(?: account)?$/i.exec(name);
+            if (match) providers.add(match[1]);
+        }
+        return { origin: location.origin, providers: [...providers], username: Boolean(username), password: Boolean(password), otp: Boolean(code), fields, approval, captcha, blank };
     })()`;
 }
 

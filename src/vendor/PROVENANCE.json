@@ -1,6 +1,6 @@
 {
     "source": "https://github.com/webgptorg/app",
-    "commit": "37f38f6cfb0d8a5fcfe3e1ea6eaf65e290b88afd",
+    "commit": "cb42362a676ad8e1b4d53e460c65340e4b4d3b57",
     "gatewayPagesCommit": "fddfd05a05bc8a6888760013f86aedea81758be2",
     "generatedBy": "scripts/vendor-app-platform.mjs",
     "bundler": "bun 1.4.3",
