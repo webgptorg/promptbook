@@ -187,7 +187,7 @@ test('npm version refuses a commit whose hosted engine check already failed, and
     assert.equal(await findKnownEngineCheckFailure({ listRuns: async () => [older, run('success')], listJobs: jobs('engine') }), undefined, 'the latest run decides');
 });
 
-test('a newer push cancels a superseded branch check, but never the check of a release commit or of a publication', async () => {
+test('a newer push or the pull request of a branch cancels its superseded check, but never the check of a release commit or of a publication', async () => {
     const workflow = await readFile(join(ROOT, '.github', 'workflows', 'check.yml'), 'utf8');
     const group = /^concurrency:\n(?:\s*#.*\n)*\s+group: (.+)\n\s+cancel-in-progress: true$/m.exec(workflow)?.[1];
     assert.ok(group, 'check.yml cancels superseded runs');
@@ -195,6 +195,7 @@ test('a newer push cancels a superseded branch check, but never the check of a r
     // the branch must not cancel it, and the publication's own validation (inputs.ref) must not share a group either.
     assert.match(group, /inputs\.ref/);
     assert.match(group, /github\.event_name == 'push' && !contains\(github\.event\.head_commit\.message, ' '\)/);
-    assert.match(group, /&& github\.run_id \|\| github\.ref \}\}$/);
+    // The push and the pull request of one branch share a group, so a pushed pull-request branch runs one matrix.
+    assert.match(group, /&& github\.run_id \|\| format\('\{0\}:\{1\}', github\.event\.pull_request\.head\.repo\.full_name \|\| github\.repository, github\.head_ref \|\| github\.ref_name\) \}\}$/);
     assert.doesNotMatch((await readFile(join(ROOT, 'package.json'), 'utf8')), /"version": "[^"]* /, 'a version (and so its commit message) has no space');
 });

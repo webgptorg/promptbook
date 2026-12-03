@@ -29,11 +29,12 @@ on:
       - 'tasks/*.book'
       - 'chats/*.book'
 concurrency:
-  # A newer push to the same branch (or pull request) cancels its superseded check, which otherwise kept up to ~20
-  # Windows/macOS jobs busy and left the release check waiting for runners (45 minutes for one Windows job). Never
-  # cancelled: a release commit (its message is the bare version from npm version, so it has no space), which the
-  # publication reuses as its validation, and the publication's own call of this workflow (inputs.ref).
-  group: check-${{ (inputs.ref || (github.event_name == 'push' && !contains(github.event.head_commit.message, ' '))) && github.run_id || github.ref }}
+  # One check per branch: a newer push, or the pull request of that branch, cancels the superseded check. A push to a
+  # branch with an open pull request used to run the whole ~20-job Windows/macOS matrix twice, and superseded runs
+  # kept going, so the release check waited for runners (45 minutes for one Windows job). Never cancelled: a release
+  # commit (its message is the bare version from npm version, so it has no space), which the publication reuses as
+  # its validation, and the publication's own call of this workflow (inputs.ref).
+  group: check-${{ (inputs.ref || (github.event_name == 'push' && !contains(github.event.head_commit.message, ' '))) && github.run_id || format('{0}:{1}', github.event.pull_request.head.repo.full_name || github.repository, github.head_ref || github.ref_name) }}
   cancel-in-progress: true
 permissions:
   contents: read
