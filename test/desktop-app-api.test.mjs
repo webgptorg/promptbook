@@ -5,6 +5,9 @@ import { AppConnection } from '../dist/app/connection.js';
 import { EngineApi } from '../dist/app/api/engine-api.js';
 import { DESKTOP_OWNER } from '../dist/app/web/access.js';
 import { createDesktopApiServer, startDesktopApi } from '../dist/app/web/desktop-api.js';
+import { commitmentKeywords, matchCommitmentKeyword } from '../dist/book/commitments.js';
+import { MODEL_FIELDS } from '../dist/book/model.js';
+import { HARNESS_VARIANTS, THINKING_LEVELS } from '../dist/tools/model.js';
 import { temporaryDirectory } from './helpers.mjs';
 
 /** Native clients present the engine-issued capability on the local socket only. */
@@ -33,6 +36,14 @@ test('the desktop owner uses real App settings without creating a remote owner, 
     const info = await (await local('/engine')).json();
     assert.equal(info.mode, 'local');
     assert.equal(info.dashboardUrl, 'https://projects.localhost/');
+    assert.deepEqual(info.bookLanguage, {
+        keywords: commitmentKeywords().sort(),
+        modelAliases: matchCommitmentKeyword('MODEL').definition.aliases,
+        modelFields: MODEL_FIELDS,
+        harnesses: HARNESS_VARIANTS,
+        thinkingLevels: THINKING_LEVELS,
+    });
+    assert.equal(info.capabilities.some(({ id }) => id === 'book-editor'), false, 'language hints do not enable writes');
     await access.setDashboardRemovals(false, DESKTOP_OWNER);
     assert.equal(access.dashboardRemovals, false);
     await assert.rejects(access.setDashboardRemovals(true, { ...DESKTOP_OWNER }), /unauthenticated/);

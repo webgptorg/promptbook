@@ -3,6 +3,8 @@ import { AccessDenied, DESKTOP_OWNER } from '../web/access.js';
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { commitmentKeywords, matchCommitmentKeyword } from '../../book/commitments.js';
+import { MODEL_FIELDS } from '../../book/model.js';
 import { commitmentsOf, parseBook, type BookDiagnostic } from '../../book/parse.js';
 import { normalizeAgentName, referenceName } from '../../book/references.js';
 import type { ChatActivity, ChatDetail } from '../../chats/service.js';
@@ -26,6 +28,7 @@ import { walletHandlers } from './wallet.js';
 import { taskHandlers, taskKeyOf } from './tasks.js';
 import type { UiLoader } from '../web/ui-loader.js';
 import type { ProjectAiTools } from '../ai-tools.js';
+import { HARNESS_VARIANTS, THINKING_LEVELS } from '../../tools/model.js';
 
 /**
  * Capabilities this engine advertises in `GET /engine` (every route of each works). The core API needs none.
@@ -56,6 +59,15 @@ const EVENTS_WAIT_MS = 15_000;
  */
 const MAX_CHOICES = 50;
 const MAX_CHOICE_LENGTH = 1000;
+
+/** Public editor hints taken from the same language tables the engine parser uses. */
+const BOOK_LANGUAGE_INFO = {
+    keywords: commitmentKeywords().sort(),
+    modelAliases: matchCommitmentKeyword('MODEL')!.definition.aliases,
+    modelFields: MODEL_FIELDS,
+    harnesses: HARNESS_VARIANTS,
+    thinkingLevels: THINKING_LEVELS,
+};
 
 /**
  * What the engine API needs from the running engine.
@@ -889,6 +901,7 @@ export class EngineApi {
                 dashboardUrl: actor === DESKTOP_OWNER ? 'https://projects.localhost/' : this.deps.dashboardUrl() ?? null,
                 mode: actor === DESKTOP_OWNER ? 'local' : 'tunnel',
                 capabilities: this.capabilities,
+                bookLanguage: BOOK_LANGUAGE_INFO,
             }),
         listAgents: async ({ query, state }) => {
             // Removed agents leave the project (their Books stay in Git history): nothing is listed as deleted.

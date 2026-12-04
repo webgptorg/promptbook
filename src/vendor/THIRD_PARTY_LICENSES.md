@@ -1,6 +1,6 @@
 # Third-party licenses of the vendored App platform bundle
 
-`app-platform.js` is generated from webgptorg/app cb42362a676ad8e1b4d53e460c65340e4b4d3b57. The static files in `gateway-pages/` come from webgptorg/app fddfd05a05bc8a6888760013f86aedea81758be2. They contain the following packages.
+`app-platform.js` is generated from webgptorg/app c336e04aa390, a local merge of webgptorg/app cb42362a676ad8e1b4d53e460c65340e4b4d3b57 (Wallet sign-in, app#375) and 92d334b1eb75ab65fa9c5ee68a2633787ddd256c (Book vocabulary, app#374). The static files in `gateway-pages/` come from webgptorg/app fddfd05a05bc8a6888760013f86aedea81758be2. They contain the following packages.
 
 ## @ptbk/gateway-pages (webgptorg/app fddfd05a05bc, MIT)
 
@@ -28,7 +28,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @ptbk/release-tools (webgptorg/app cb42362a676a, MIT)
+## @ptbk/release-tools (webgptorg/app c336e04aa390, MIT)
 
 ```text
 MIT License
@@ -54,7 +54,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @ptbk/protocol (webgptorg/app cb42362a676a, MIT)
+## @ptbk/protocol (webgptorg/app c336e04aa390, MIT)
 
 ```text
 MIT License
@@ -80,7 +80,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @ptbk/engine-api (webgptorg/app cb42362a676a, MIT)
+## @ptbk/engine-api (webgptorg/app c336e04aa390, MIT)
 
 ```text
 MIT License
