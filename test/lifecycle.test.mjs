@@ -3,7 +3,10 @@ import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { loadEngineIdentity } from '../dist/app/identity.js';
+import { forgetRegistration, storeRegistration } from '../dist/app/registration.js';
 import { executionContextView } from '../dist/engine/agenda.js';
+import { projectAt } from '../dist/project/workspace.js';
 import { BIN, findGenerated, git, initializedProject, ptbk, stopFixtureWatcher, subjects, temporaryDirectory, waitFor } from './helpers.mjs';
 
 /**
@@ -235,6 +238,37 @@ test('global dashboard: works outside any project, keeps stopped known projects,
     await stopFixtureWatcher(view.child, 'SIGINT');
     const single = await ptbk(['dashboard', '--raw'], { cwd: project, env });
     assert.notEqual(single.code, 0, 'a per-project dashboard still reports a missing service');
+});
+
+test('global dashboard shows a saved App URL and reports when the project is unlinked', async (t) => {
+    const { project, env } = await initializedProject(t, { check: CHECK });
+    const { observeHost, plainHostDifference } = await import('../dist/ui/global-dashboard.js');
+    const { app: directory } = projectAt(project).runtime;
+    const { engineId } = await loadEngineIdentity(directory, { create: true });
+    const engineDomain = 'engines.example.test';
+    const hostname = `${engineId}.${engineDomain}`;
+    const unlinked = await observeHost(env);
+    assert.equal(unlinked.rows[0].appUrl, undefined);
+
+    await storeRegistration(directory, {
+        v: 1,
+        engineId,
+        engineDomain,
+        hostname,
+        dashboardUrl: 'https://dashboard.example.test',
+        relays: ['relay.example.test'],
+        memberKey: null,
+        registeredAt: new Date().toISOString(),
+    });
+    const linked = await observeHost(env);
+    assert.equal(linked.rows[0].status, 'stopped');
+    assert.equal(linked.rows[0].appUrl, `https://${hostname}/`);
+    assert.deepEqual(plainHostDifference(unlinked, linked), [
+        `~ my project [stopped] · ${project} · App: https://${hostname}/`,
+    ]);
+
+    await forgetRegistration(directory);
+    assert.deepEqual(plainHostDifference(linked, await observeHost(env)), [`~ my project [stopped] · ${project}`]);
 });
 
 test('lifecycle: an accepted manual pause survives an engine crash; a deliberate stop replaces it', async (t) => {
