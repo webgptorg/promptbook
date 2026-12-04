@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { ComputerControl } from '../dist/computer/session.js';
+import { ComputerControl, WalletDesktopFrameStale } from '../dist/computer/session.js';
 import { computerDirectory, desktopExclusive, desktopProtectionReason, protectDesktop } from '../dist/computer/protection.js';
+import { TabReservations } from '../dist/browser/tab-reservations.js';
 import { recordComputerScreenshot } from '../dist/computer/recording.js';
 import { runtimePaths } from '../dist/project/workspace.js';
 import { temporaryDirectory } from './helpers.mjs';
@@ -214,6 +215,72 @@ test('Wallet protection and human browser reservations block desktop observation
     assert.equal(backend.calls.length, 0);
     await rm(reservation);
     await control.execute({ op: 'screenshot' }, { agent: 'Developer' });
+});
+
+test('Wallet desktop bypass is scoped to the exact protected tab, never other desktop or raw browser callers', async (t) => {
+    const { env, make } = await fixture(t);
+    const first = make('wallet');
+    const second = make('other');
+    const profile = 'project-profile';
+    const tabs = new TabReservations(env);
+    const tab = { targetId: 'target-1', generation: 'generation-1', purpose: 'wallet', instanceId: 'wallet', project: 'wallet' };
+    await tabs.reserve(profile, tab);
+    t.after(() => tabs.release(profile, tab.targetId, tab.generation));
+    assert.equal(await first.control.openWalletDesktop('wrong-tab-claim', [{ ...tab, generation: 'wrong' }], () => true, async () => true), 'busy');
+    const unprotect = await protectDesktop(env, 'A protected operation is already in progress.');
+    assert.equal(await first.control.openWalletDesktop('secret-conflict', [tab], () => true, async () => true), 'busy');
+    await unprotect();
+    assert.equal(await first.control.openWalletDesktop('raw-owner-conflict', [tab], () => true, async () => false), 'busy');
+    const takeOver = await first.control.openWalletDesktop('wallet', [tab], () => true, async () => true);
+    assert.equal(typeof takeOver, 'object');
+    first.backend.onExecute = async (command) => command.op === 'screenshot' ? {
+        data: 'cHJpdmF0ZQ==', mimeType: 'image/png', width: 1000, height: 800, context: first.backend.state.context, topology: first.backend.state.primaryScreen.topology,
+    } : {};
+    const signal = new AbortController().signal;
+    const frame = await takeOver.frame(signal);
+    assert.equal(frame.data, 'cHJpdmF0ZQ==');
+    assert.equal(typeof frame.id, 'string');
+    await assert.rejects(second.control.execute({ op: 'accessibility' }, { agent: 'Developer' }), /protected Wallet owner/);
+    await assert.rejects(second.control.ownerScreenshot(), /protected Wallet owner/);
+    await assert.rejects(second.control.ownerInput({ op: 'click', x: 2, y: 3 }), /protected Wallet owner/);
+    await assert.rejects(protectDesktop(env, 'Someone else needs their Wallet'), /desktop for Wallet sign-in/);
+    await assert.rejects(tabs.grantRawEndpoint(profile, 'waiting-agent', 'other'), /protected owner control/);
+    await assert.rejects(tabs.reserve('unrelated-profile', { ...tab, targetId: 'other' }), /desktop takeover is active/);
+    assert.equal(second.backend.calls.length, 0);
+    first.backend.state.context = 'a different window';
+    await assert.rejects(takeOver.input(frame.id, { op: 'type', text: 'not dispatched' }, signal), WalletDesktopFrameStale);
+    assert.equal(first.backend.calls.length, 1);
+    const current = await takeOver.frame(signal);
+    await takeOver.input(current.id, { op: 'click', x: 2, y: 4 }, signal);
+    await assert.rejects(takeOver.input(current.id, { op: 'key', keys: ['Enter'] }, signal), WalletDesktopFrameStale);
+    await assert.rejects(takeOver.input(current.id, { op: 'clipboardRead' }, signal), /Unsupported Wallet desktop action/);
+    await takeOver.end();
+    assert.ok(first.backend.releases > 0);
+    assert.equal(first.backend.indicator.state, 'idle');
+    await assert.rejects(takeOver.frame(signal), /interrupted|aborted/);
+    await assert.rejects(second.control.execute({ op: 'screenshot' }, { agent: 'Developer' }), /browser tab.*protected human/i, 'ending desktop leaves browser isolation active');
+    assert.equal((await second.control.status()).state, 'running', 'the desktop lease never created or cleared a manual pause latch');
+});
+
+test('Wallet desktop requires a real native desktop, aborts on owner revocation, and preserves local stop', { timeout: 5000 }, async (t) => {
+    const { make } = await fixture(t);
+    const first = make('wallet');
+    const second = make('other');
+    first.backend.state.available = false;
+    assert.equal(await first.control.walletAvailability([]), 'native-unavailable');
+    assert.equal(await first.control.openWalletDesktop('headless', [], () => true, async () => true), 'native-unavailable');
+    assert.equal(first.backend.calls.length, 0);
+    first.backend.state.available = true;
+    let active = true;
+    const takeOver = await first.control.openWalletDesktop('active', [], () => active, async () => true);
+    const began = interruptible(first.backend, 'screenshot');
+    const denied = assert.rejects(takeOver.frame(new AbortController().signal), /interrupted/i);
+    await began;
+    active = false;
+    await denied;
+    await second.control.stop();
+    await takeOver.end();
+    assert.equal((await first.control.status()).state, 'stopped');
 });
 
 test('coordinates and timings are bounded, and release cannot remove another agent desktop lease', async (t) => {

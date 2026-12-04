@@ -1,6 +1,6 @@
 // @ts-nocheck
 /* eslint-disable */
-// Vendored by scripts/vendor-app-platform.mjs from webgptorg/app c336e04aa3909a48f07986dba37c7c71591d54be. Do not edit; regenerate.
+// Vendored by scripts/vendor-app-platform.mjs from webgptorg/app 807c020744a2c47509e9e80bc8b9362ae65ede1e. Do not edit; regenerate.
 // Licenses: see THIRD_PARTY_LICENSES.md next to this file.
 import { createRequire } from "node:module";
 var __create = Object.create;
@@ -21169,6 +21169,10 @@ __export(exports_src, {
   MAX_USER_AGENT_LENGTH: () => MAX_USER_AGENT_LENGTH,
   MAX_VOICE_CLIP_BYTES: () => MAX_VOICE_CLIP_BYTES,
   MAX_VOICE_CLIP_MS: () => MAX_VOICE_CLIP_MS,
+  MAX_WALLET_DESKTOP_COORDINATE: () => MAX_WALLET_DESKTOP_COORDINATE,
+  MAX_WALLET_DESKTOP_FRAME_BASE64: () => MAX_WALLET_DESKTOP_FRAME_BASE64,
+  MAX_WALLET_DESKTOP_SCROLL: () => MAX_WALLET_DESKTOP_SCROLL,
+  MAX_WALLET_DESKTOP_TEXT: () => MAX_WALLET_DESKTOP_TEXT,
   MAX_WALLET_FIELDS: () => MAX_WALLET_FIELDS,
   MAX_WALLET_FIELD_LABEL_LENGTH: () => MAX_WALLET_FIELD_LABEL_LENGTH,
   MAX_WALLET_FIELD_VALUE_LENGTH: () => MAX_WALLET_FIELD_VALUE_LENGTH,
@@ -21323,6 +21327,7 @@ __export(exports_src, {
   SendMessageBody: () => SendMessageBody,
   SendMessageResult: () => SendMessageResult,
   SendMessageResultReader: () => SendMessageResultReader,
+  SendWalletDesktopInputBody: () => SendWalletDesktopInputBody,
   Session: () => Session,
   SessionId: () => SessionId,
   SessionListQuery: () => SessionListQuery,
@@ -21438,11 +21443,16 @@ __export(exports_src, {
   VOICE_ROUTES: () => VOICE_ROUTES,
   ValidateBookBody: () => ValidateBookBody,
   VoiceClip: () => VoiceClip,
+  WALLET_DESKTOP_ROUTES: () => WALLET_DESKTOP_ROUTES,
   WALLET_REQUEST_PROBLEMS: () => WALLET_REQUEST_PROBLEMS,
   WALLET_ROUTES: () => WALLET_ROUTES,
   WALLET_SIGN_IN_OUTCOMES: () => WALLET_SIGN_IN_OUTCOMES,
   WALLET_STATES: () => WALLET_STATES,
   WALLET_VERIFICATION_STATES: () => WALLET_VERIFICATION_STATES,
+  WalletDesktopFrame: () => WalletDesktopFrame,
+  WalletDesktopInput: () => WalletDesktopInput,
+  WalletDesktopStatus: () => WalletDesktopStatus,
+  WalletDesktopUnavailableReason: () => WalletDesktopUnavailableReason,
   WalletFieldInfo: () => WalletFieldInfo,
   WalletFieldInput: () => WalletFieldInput,
   WalletOrigin: () => WalletOrigin,
@@ -24637,6 +24647,129 @@ function handleIntersectionResults(result, left, right) {
   result.value = merged.data;
   return result;
 }
+var $ZodTuple = /* @__PURE__ */ $constructor("$ZodTuple", (inst, def) => {
+  $ZodType.init(inst, def);
+  const items = def.items;
+  const memo = globalConfig.memoizer;
+  memo?.attach(inst);
+  inst._zod.parse = (payload, ctx) => {
+    const input = payload.value;
+    if (!Array.isArray(input)) {
+      payload.issues.push({
+        input,
+        inst,
+        expected: "tuple",
+        code: "invalid_type"
+      });
+      return payload;
+    }
+    payload.value = memo ? memo.alloc(inst, payload, [], ctx) : [];
+    const proms = [];
+    const optinStart = getTupleOptStart(items, "optin");
+    const optoutStart = getTupleOptStart(items, "optout");
+    if (!def.rest) {
+      if (input.length < optinStart) {
+        payload.issues.push({
+          code: "too_small",
+          minimum: optinStart,
+          inclusive: true,
+          input,
+          inst,
+          origin: "array"
+        });
+        return payload;
+      }
+      if (input.length > items.length) {
+        payload.issues.push({
+          code: "too_big",
+          maximum: items.length,
+          inclusive: true,
+          input,
+          inst,
+          origin: "array"
+        });
+      }
+    }
+    const itemResults = new Array(items.length);
+    const abortEarly = def.rest ? ctx?.abortEarly : undefined;
+    let itemAborted = false;
+    for (let i = 0;i < items.length; i++) {
+      const r = items[i]._zod.run({ value: input[i], issues: [] }, ctx);
+      if (r instanceof Promise) {
+        proms.push(r.then((rr) => {
+          itemResults[i] = rr;
+        }));
+      } else {
+        itemResults[i] = r;
+        if (abortEarly && !itemAborted && r.issues.length)
+          itemAborted = aborted(r);
+      }
+    }
+    if (def.rest && !itemAborted) {
+      let i = items.length - 1;
+      const rest = input.slice(items.length);
+      let seen = payload.issues.length;
+      for (const el of rest) {
+        if (abortEarly && payload.issues.length !== seen) {
+          if (aborted(payload, seen))
+            break;
+          seen = payload.issues.length;
+        }
+        i++;
+        const result = def.rest._zod.run({ value: el, issues: [] }, ctx);
+        if (result instanceof Promise) {
+          proms.push(result.then((r) => handleTupleResult(r, payload, i)));
+        } else {
+          handleTupleResult(result, payload, i);
+        }
+      }
+    }
+    if (proms.length) {
+      return Promise.all(proms).then(() => handleTupleResults(itemResults, payload, items, input, optoutStart));
+    }
+    return handleTupleResults(itemResults, payload, items, input, optoutStart);
+  };
+});
+function getTupleOptStart(items, key) {
+  for (let i = items.length - 1;i >= 0; i--) {
+    const omittable = key === "optin" ? items[i]._zod.optin !== undefined : items[i]._zod.optout === "optional";
+    if (!omittable)
+      return i + 1;
+  }
+  return 0;
+}
+function handleTupleResult(result, final, index) {
+  if (result.issues.length) {
+    final.issues.push(...prefixIssues(index, result.issues));
+  }
+  final.value[index] = result.value;
+}
+function handleTupleResults(itemResults, final, items, input, optoutStart) {
+  for (let i = 0;i < items.length; i++) {
+    const r = itemResults[i];
+    const isPresent = i < input.length;
+    if (!isPresent && i >= optoutStart && items[i]._zod.optin === "optional") {
+      final.value.length = i;
+      break;
+    }
+    if (r.issues.length) {
+      if (!isPresent && i >= optoutStart) {
+        final.value.length = i;
+        break;
+      }
+      final.issues.push(...prefixIssues(i, r.issues));
+    }
+    final.value[i] = r.value;
+  }
+  for (let i = final.value.length - 1;i >= input.length; i--) {
+    if (items[i]._zod.optout === "optional" && final.value[i] === undefined) {
+      final.value.length = i;
+    } else {
+      break;
+    }
+  }
+  return final;
+}
 var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
   $ZodType.init(inst, def);
   const memo = globalConfig.memoizer;
@@ -27778,6 +27911,9 @@ var ZodBase64 = /* @__PURE__ */ $constructor("ZodBase64", (inst, def) => {
   $ZodBase64.init(inst, def);
   ZodStringFormat.init(inst, def);
 });
+function base642(params) {
+  return _base64(ZodBase64, params);
+}
 var ZodBase64URL = /* @__PURE__ */ $constructor("ZodBase64URL", (inst, def) => {
   $ZodBase64URL.init(inst, def);
   ZodStringFormat.init(inst, def);
@@ -28084,6 +28220,39 @@ function intersection(left, right) {
     type: "intersection",
     left,
     right
+  });
+}
+var ZodTuple = /* @__PURE__ */ $constructor("ZodTuple", (inst, def) => {
+  _ensureDefaultMemoizer();
+  $ZodTuple.init(inst, def);
+  ZodType.init(inst, def);
+  inst._zod.processJSONSchema = (ctx, json, params) => tupleProcessor(inst, ctx, json, params);
+}, {
+  rest(rest) {
+    return this.clone({
+      ...this._zod.def,
+      rest
+    });
+  },
+  partial() {
+    const def = this._zod.def;
+    if (def.checks?.length)
+      throw new Error(".partial() cannot be used on tuple schemas containing refinements");
+    return this.clone({
+      ...def,
+      items: def.items.map((item) => new ZodOptional({ type: "optional", innerType: item }))
+    });
+  }
+});
+function tuple(items, _paramsOrRest, _params) {
+  const hasRest = _paramsOrRest instanceof $ZodType;
+  const params = hasRest ? _params : _paramsOrRest;
+  const rest = hasRest ? _paramsOrRest : null;
+  return new ZodTuple({
+    type: "tuple",
+    items,
+    rest,
+    ...normalizeParams(params)
   });
 }
 var ZodRecord = /* @__PURE__ */ $constructor("ZodRecord", (inst, def) => {
@@ -28654,7 +28823,7 @@ var KNOWN_CAPABILITIES = {
   onboarding: { id: "onboarding", version: 1 },
   wallet: { id: "wallet", version: 1 },
   walletSignIn: { id: "wallet-sign-in", version: 1 },
-  computerControl: { id: "computer-control", version: 1 },
+  walletDesktop: { id: "wallet-desktop", version: 1 },
   browserTab: { id: "browser-tab", version: 1 },
   voiceInput: { id: "voice-input", version: 1 },
   voiceOutput: { id: "voice-output", version: 1 },
@@ -32389,6 +32558,127 @@ var VOICE_ROUTES = {
   })
 };
 
+// ../../../packages/engine-api/src/capabilities/wallet-desktop.ts
+var MAX_WALLET_DESKTOP_COORDINATE = 32768;
+var MAX_WALLET_DESKTOP_SCROLL = 4000;
+var MAX_WALLET_DESKTOP_TEXT = 256;
+var MAX_WALLET_DESKTOP_FRAME_BASE64 = 16777216;
+var DesktopId = string2().regex(/^[A-Za-z0-9_-]{1,64}$/);
+var Coordinate2 = number2().min(0).max(MAX_WALLET_DESKTOP_COORDINATE);
+var Delta = number2().min(-MAX_WALLET_DESKTOP_SCROLL).max(MAX_WALLET_DESKTOP_SCROLL);
+var Dimension = int().min(1).max(MAX_WALLET_DESKTOP_COORDINATE);
+var WalletDesktopUnavailableReason = _enum([
+  "headless",
+  "not-pending",
+  "disabled",
+  "native-unavailable",
+  "busy"
+]);
+var WalletDesktopStatus = discriminatedUnion("state", [
+  strictObject({ state: literal("available"), reason: _null3(), leaseId: _null3(), endsAt: _null3() }),
+  strictObject({
+    state: literal("unavailable"),
+    reason: WalletDesktopUnavailableReason,
+    leaseId: _null3(),
+    endsAt: _null3()
+  }),
+  strictObject({ state: literal("active"), reason: _null3(), leaseId: DesktopId, endsAt: Timestamp })
+]);
+var WalletDesktopFrame = strictObject({
+  id: DesktopId,
+  width: Dimension,
+  height: Dimension,
+  mimeType: literal("image/png"),
+  data: base642().min(4).max(MAX_WALLET_DESKTOP_FRAME_BASE64)
+});
+var WalletDesktopKeys = union([tuple([LiveKey]), tuple([literal("Shift"), LiveKey])]);
+var WalletDesktopInput = discriminatedUnion("op", [
+  strictObject({
+    op: literal("click"),
+    x: Coordinate2,
+    y: Coordinate2,
+    button: _enum(["left", "right", "middle"]).optional(),
+    count: union([literal(1), literal(2)]).optional()
+  }),
+  strictObject({ op: literal("scroll"), deltaX: Delta, deltaY: Delta }),
+  strictObject({ op: literal("key"), keys: WalletDesktopKeys }),
+  strictObject({
+    op: literal("type"),
+    text: string2().min(1).max(MAX_WALLET_DESKTOP_TEXT).regex(/^[^\p{C}]+$/u)
+  })
+]);
+var SendWalletDesktopInputBody = strictObject({ frameId: DesktopId, input: WalletDesktopInput });
+var LeaseParams = BrowserSessionParams.extend({ leaseId: DesktopId });
+var capability12 = KNOWN_CAPABILITIES.walletDesktop;
+var status = { 200: { kind: "json", schema: WalletDesktopStatus } };
+var desktopPath = "/live-sessions/{sessionId}/desktop";
+var leasePath = `${desktopPath}/{leaseId}`;
+var WALLET_DESKTOP_ROUTES = {
+  getWalletDesktop: defineRoute({
+    id: "getWalletDesktop",
+    method: "GET",
+    path: desktopPath,
+    summary: "Check the desktop fallback for the caller’s own Wallet sign-in session",
+    description: "Reading availability never grants control or starts capturing. 404 for another gateway session.",
+    permission: "browser.control",
+    capability: capability12,
+    params: BrowserSessionParams,
+    responses: status,
+    problems: ["browser-session-ended"]
+  }),
+  startWalletDesktop: defineRoute({
+    id: "startWalletDesktop",
+    method: "POST",
+    path: desktopPath,
+    summary: "Take exclusive, expiring control of the engine host desktop for this Wallet sign-in",
+    description: "Requires a fresh passkey assertion, the owner’s own attached Wallet sign-in tab and the same Wallet record or current request step. " + "The tab is kept open without handing it back. The host must provide a visible project browser and native desktop.",
+    permission: "browser.control",
+    capability: capability12,
+    params: BrowserSessionParams,
+    body: { kind: "json", schema: strictObject({}) },
+    responses: status,
+    problems: ["browser-busy", "browser-session-ended"],
+    stepUp: true
+  }),
+  endWalletDesktop: defineRoute({
+    id: "endWalletDesktop",
+    method: "DELETE",
+    path: leasePath,
+    summary: "End only the desktop lease and return to the same Wallet browser session",
+    description: "Never hands back the browser tab nor resolves or advances its pending Wallet request.",
+    permission: "browser.control",
+    capability: capability12,
+    params: LeaseParams,
+    responses: status,
+    problems: ["browser-session-ended"]
+  }),
+  getWalletDesktopFrame: defineRoute({
+    id: "getWalletDesktopFrame",
+    method: "GET",
+    path: `${leasePath}/frame`,
+    summary: "Read one private PNG of the primary desktop for the active owner lease",
+    description: "Not cacheable. The frame identifier is scoped to the owner lease and the current desktop state.",
+    permission: "browser.control",
+    capability: capability12,
+    params: LeaseParams,
+    responses: { 200: { kind: "json", schema: WalletDesktopFrame } },
+    problems: ["browser-busy", "browser-session-ended"]
+  }),
+  sendWalletDesktopInput: defineRoute({
+    id: "sendWalletDesktopInput",
+    method: "POST",
+    path: `${leasePath}/input`,
+    summary: "Send one private desktop input tied to a recent frame of the active owner lease",
+    description: "No replay after an uncertain result. Inputs and their contents never go to an agent or audit log.",
+    permission: "browser.control",
+    capability: capability12,
+    params: LeaseParams,
+    body: { kind: "json", schema: SendWalletDesktopInputBody },
+    responses: { 200: { kind: "json", schema: strictObject({ accepted: literal(true) }) } },
+    problems: ["browser-busy", "browser-session-ended"]
+  })
+};
+
 // ../../../packages/engine-api/src/engine.ts
 var ENGINE_MODES = ["tunnel", "direct", "local"];
 var BookKeyword = string2().max(96).regex(/^[A-Z][A-Z0-9_]*(?: [A-Z][A-Z0-9_]*)*$/);
@@ -32699,6 +32989,7 @@ var ENGINE_API_ROUTES = {
   ...LIVE_ROUTES,
   ...ONBOARDING_ROUTES,
   ...WALLET_ROUTES,
+  ...WALLET_DESKTOP_ROUTES,
   ...VOICE_ROUTES,
   ...AI_TOOL_ROUTES,
   ...UPDATES_ROUTES,
@@ -32832,6 +33123,13 @@ function createEngineApiClient(transport) {
       listHelpRequests: (query, signal) => call(ENGINE_API_ROUTES.listBrowserHelpRequests, { query }, signal),
       getHelpRequest: (requestId, signal) => call(ENGINE_API_ROUTES.getBrowserHelpRequest, { params: { requestId } }, signal),
       dismissHelpRequest: (requestId, signal) => call(ENGINE_API_ROUTES.dismissBrowserHelpRequest, { params: { requestId } }, signal)
+    },
+    walletDesktop: {
+      status: (sessionId, signal) => call(ENGINE_API_ROUTES.getWalletDesktop, { params: { sessionId } }, signal),
+      start: (sessionId, signal) => call(ENGINE_API_ROUTES.startWalletDesktop, { params: { sessionId }, body: {} }, signal),
+      end: (sessionId, leaseId, signal) => call(ENGINE_API_ROUTES.endWalletDesktop, { params: { sessionId, leaseId } }, signal),
+      frame: (sessionId, leaseId, signal) => call(ENGINE_API_ROUTES.getWalletDesktopFrame, { params: { sessionId, leaseId } }, signal),
+      input: (sessionId, leaseId, body, signal) => call(ENGINE_API_ROUTES.sendWalletDesktopInput, { params: { sessionId, leaseId }, body }, signal)
     },
     files: {
       list: (query, signal) => call(ENGINE_API_ROUTES.listFiles, { query }, signal),
@@ -38856,8 +39154,8 @@ var lookup = genLookup(chars);
 var lookupUrl = genLookup(charsUrl);
 var base64UrlPattern = /^[-A-Za-z0-9\-_]*$/;
 var base64Pattern = /^[-A-Za-z0-9+/]*={0,3}$/;
-var base642 = {};
-base642.toArrayBuffer = (data, urlMode) => {
+var base643 = {};
+base643.toArrayBuffer = (data, urlMode) => {
   const len = data.length;
   let bufferLength = data.length * 0.75, i, p = 0, encoded1, encoded2, encoded3, encoded4;
   if (data[data.length - 1] === "=") {
@@ -38878,7 +39176,7 @@ base642.toArrayBuffer = (data, urlMode) => {
   }
   return arraybuffer;
 };
-base642.fromArrayBuffer = (arrBuf, urlMode) => {
+base643.fromArrayBuffer = (arrBuf, urlMode) => {
   const bytes = new Uint8Array(arrBuf);
   let i, result = "";
   const len = bytes.length, target = urlMode ? charsUrl : chars;
@@ -38896,13 +39194,13 @@ base642.fromArrayBuffer = (arrBuf, urlMode) => {
   }
   return result;
 };
-base642.toString = (str, urlMode) => {
-  return new TextDecoder().decode(base642.toArrayBuffer(str, urlMode));
+base643.toString = (str, urlMode) => {
+  return new TextDecoder().decode(base643.toArrayBuffer(str, urlMode));
 };
-base642.fromString = (str, urlMode) => {
-  return base642.fromArrayBuffer(new TextEncoder().encode(str), urlMode);
+base643.fromString = (str, urlMode) => {
+  return base643.fromArrayBuffer(new TextEncoder().encode(str), urlMode);
 };
-base642.validate = (encoded, urlMode) => {
+base643.validate = (encoded, urlMode) => {
   if (!(typeof encoded === "string" || encoded instanceof String)) {
     return false;
   }
@@ -38912,8 +39210,8 @@ base642.validate = (encoded, urlMode) => {
     return false;
   }
 };
-base642.base64 = base642;
-var base64_default = base642;
+base643.base64 = base643;
+var base64_default = base643;
 
 // ../../../node_modules/.bun/@simplewebauthn+server@14.0.3/node_modules/@simplewebauthn/server/esm/helpers/iso/isoBase64URL.js
 function toBuffer(base64urlString, from = "base64url") {

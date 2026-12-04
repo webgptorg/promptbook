@@ -279,6 +279,8 @@ export class TabControlSession {
     private scanning = false;
     private lastScan = 0;
     private claimed = false;
+    private desktopHeld = false;
+    private unsettledAtClaim = false;
 
     private constructor(
         private readonly browser: ProjectBrowser,
@@ -350,6 +352,25 @@ export class TabControlSession {
     /** Whether a presented viewer grant is the current one. */
     public authorized(grant: string): boolean {
         return !this.over && sameSecret(grant, this.grantValue);
+    }
+
+    /** A physical takeover can only reuse an actual protected browser window and an exact reservation. */
+    public async desktopReservation(grant: string): Promise<{ targetId: string; generation: string } | undefined> {
+        const profile = this.browser.profile;
+        if (!this.authorized(grant) || this.stateValue !== 'controlled' || !this.browser.headful || !profile || !this.generation ||
+            this.unsettledAtClaim || (await this.browser.reservations.rawEndpoints(profile, true)).length)
+            return undefined;
+        return { targetId: this.targetId, generation: this.generation };
+    }
+
+    /** Keep this reservation attached, with tab input and hand-back unavailable during the native desktop lease. */
+    public async holdForDesktop(grant: string): Promise<() => void> {
+        this.require(grant);
+        this.desktopHeld = true;
+        this.viewerSeenAt = Date.now();
+        await this.queue;
+        await this.stopScreencast();
+        return () => { this.desktopHeld = false; this.viewerSeenAt = Date.now(); };
     }
 
     /** Direct popup targets opened by this tab. A viewer may never adopt an unrelated tab of the shared profile. */
@@ -470,7 +491,10 @@ export class TabControlSession {
         const settleUntil = Date.now() + SETTLE_MS;
         await new Promise((resolve) => setTimeout(resolve, RESERVATION_CACHE_MS + 100));
         while (this.browser.busyOn(this.targetId) && Date.now() < settleUntil) await new Promise((resolve) => setTimeout(resolve, 100));
-        if (this.browser.busyOn(this.targetId)) this.limitations.push('An agent operation was still running in this tab when you took it; it may finish its last step.');
+        if (this.browser.busyOn(this.targetId)) {
+            this.unsettledAtClaim = true;
+            this.limitations.push('An agent operation was still running in this tab when you took it; it may finish its last step.');
+        }
         // This engine's task working in the tab gives it up now (its recording pauses with a labelled gap).
         await this.browser.yieldToUser(this.targetId);
         const attached = await this.link.send('Target.attachToTarget', { targetId: this.targetId, flatten: true });
@@ -602,7 +626,7 @@ export class TabControlSession {
             await this.endUse();
             return;
         }
-        if (this.viewer === 'connected' && Date.now() - this.viewerSeenAt > VIEWER_LEASE_MS) this.viewerDetached();
+        if (!this.desktopHeld && this.viewer === 'connected' && Date.now() - this.viewerSeenAt > VIEWER_LEASE_MS) this.viewerDetached();
         if (this.wallet && !this.scanning && this.stateValue === 'controlled' && Date.now() - this.lastScan >= SIGN_IN_POLL_MS) {
             this.scanning = true;
             this.lastScan = Date.now();
@@ -695,6 +719,7 @@ export class TabControlSession {
      */
     public async poll(grant: string, after: { readonly version: number; readonly frame: number }, waitMs: number): Promise<{ readonly version: number; readonly view: TabControlView; readonly frame?: TabFrame }> {
         if (!sameSecret(grant, this.grantValue)) throw new PtbkError('This viewer is no longer authorized for the tab.', { kind: 'not-found' });
+        if (this.desktopHeld) throw new PtbkError('Return from the desktop to use this tab viewer.', { kind: 'conflict' });
         this.viewerSeenAt = Date.now();
         if (this.version <= after.version && !this.over && waitMs > 0) {
             await new Promise<void>((resolve) => {
@@ -708,6 +733,7 @@ export class TabControlSession {
                 waiters.add(done);
             });
         }
+        if (this.desktopHeld) throw new PtbkError('Return from the desktop to use this tab viewer.', { kind: 'conflict' });
         this.viewerSeenAt = Date.now();
         const frame = this.frame && this.frame.seq > after.frame && this.viewer === 'connected' ? this.frame : undefined;
         return { version: this.version, view: this.view(), ...(frame ? { frame } : {}) };
@@ -754,6 +780,7 @@ export class TabControlSession {
     /** Fresh access for reopening control after the viewer was closed (the previous grant stops working). */
     public reopen(): string {
         if (this.over) throw new PtbkError('This tab control has ended.', { kind: 'conflict' });
+        if (this.desktopHeld) throw new PtbkError('Return from the desktop to use this tab viewer.', { kind: 'conflict' });
         this.claimed = true;
         this.grantValue = randomBytes(18).toString('base64url');
         this.viewer = 'waiting';
@@ -765,6 +792,7 @@ export class TabControlSession {
     /** Refuses a viewer operation without the current grant. */
     private require(grant: string): void {
         if (!this.authorized(grant)) throw new PtbkError('This viewer is no longer authorized for the tab.', { kind: 'not-found' });
+        if (this.desktopHeld) throw new PtbkError('Return from the desktop to use this tab viewer.', { kind: 'conflict' });
     }
 
     /** Starts the stream at the viewer's size. */
@@ -970,6 +998,7 @@ export class TabControlSession {
      */
     public async handBack(requireVerifiedAccess = false, closeOnReturn = false): Promise<TabControlView> {
         if (this.over) return this.view();
+        if (this.desktopHeld) throw new PtbkError('Return from the desktop before handing back this tab.', { kind: 'conflict' });
         if (this.stateValue !== 'controlled') throw new PtbkError('The tab is not under your control yet.', { kind: 'conflict' });
         if (requireVerifiedAccess && this.wallet && !(await this.revalidate())) {
             this.changed();

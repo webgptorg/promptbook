@@ -12,7 +12,7 @@ import type { BrowserDetailView } from '../engine/snapshot.js';
 import type { ControlOutcome } from '../service/actions.js';
 import { createRedactor } from '../common/redact.js';
 import { promptbookAppData } from '../common/app-data.js';
-import { protectDesktop } from '../computer/protection.js';
+import { protectDesktop, walletDesktopBlocked } from '../computer/protection.js';
 import { BrowserRecorder, type ScreencastPort } from './recording.js';
 import { BROWSER_STARTUP_TIMEOUT_MS, BrowserPools, profileOwnerPid, type PoolRecord } from './pool.js';
 import { TabReservations } from './tab-reservations.js';
@@ -1515,6 +1515,7 @@ export class TaskBrowser {
         if (!/^[A-Z][A-Za-z]*\.[a-z][A-Za-z]*$/.test(method.trim())) throw new PtbkError('Name a DevTools protocol method such as Page.printToPDF or Emulation.setGeolocationOverride.', { kind: 'usage' });
         const { connection, sessionId } = await this.active();
         if (scope === 'browser') {
+            if (await walletDesktopBlocked(this.env)) throw new PtbkError('Browser-wide DevTools commands are unavailable during protected Wallet desktop control. Use your own tabs.', { kind: 'conflict' });
             // While a user controls a tab of this browser, browser-wide commands cannot reach it: none naming it, none
             // attaching to every target and none ending the browser under the user.
             const reserved = await this.browser.reservedTabs();
@@ -1535,9 +1536,10 @@ export class TaskBrowser {
         const devtools = this.browser.devtools;
         if (!devtools) throw new PtbkError(`The browser "${this.name}" exposes no DevTools endpoint right now; try again.`, { kind: 'technical' });
         const profile = this.browser.profile;
-        if (profile && !this.rawEndpoint) {
+        if (!profile) throw new PtbkError('The browser endpoint has no verifiable profile. Use the managed browser tools.', { kind: 'conflict' });
+        if (!this.rawEndpoint) {
+            await this.browser.reservations.grantRawEndpoint(profile, `${this.browser.instanceId}/${this.scope}`, this.browser.projectRoot);
             this.rawEndpoint = true;
-            await this.browser.reservations.grantRawEndpoint(profile, `${this.browser.instanceId}/${this.scope}`, this.browser.projectRoot).catch(() => undefined);
         }
         const http = `http://127.0.0.1:${devtools.port}`;
         return [

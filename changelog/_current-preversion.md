@@ -2,6 +2,8 @@
 
 - Wallet can use an existing identity-provider session before asking for a replacement password, and offers manual sign-in from the selected Wallet item. Returning the tab now tells the owner when the provider or account still needs attention. A paired local Console keeps its local sign-in viewer and also shows the link to the Wallet item in the App.
 
+- An owner can explicitly switch a private Wallet sign-in to the primary desktop of a supported interactive engine host. Returning from the desktop goes back to the same reserved tab. Only a separate, verified tab hand-back can complete a pending login.
+
 # Unreleased
 
 - The Wallet works on Windows when the engine was started from PowerShell 7. It showed "Unavailable on this computer" with `Windows data protection failed: ConvertTo-SecureString ... the module could not be loaded`: Windows PowerShell inherited PowerShell 7's `PSModulePath` and could not load its own security module. The Wallet key is now protected through .NET DPAPI directly, without that module and without the inherited module path. Keys saved by earlier versions still load.

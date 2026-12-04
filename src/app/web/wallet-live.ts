@@ -5,11 +5,33 @@ import { acceptWebSocket, refuseUpgrade, type ServerWebSocket } from '../../comm
 import { api, type ContractResponse, type LiveInput } from '../../vendor/app-platform.js';
 import type { TabControlSession } from '../../browser/tab-control.js';
 import type { Actor } from './access.js';
+import { computerCommand } from '../../computer/agent-tools.js';
+import { WalletDesktopFrameStale, type ComputerControl, type WalletDesktopAccess, type WalletDesktopBlocked } from '../../computer/session.js';
 
 /** The wallet item selected by the owner, checked again by the host before reserving the tab. */
 export type WalletTarget = { kind: 'request'; id: string; step: number } | { kind: 'record'; id: string };
 type Binding = { origin: string; target: WalletTarget; tab: TabControlSession };
 type Result = { kind: 'problem'; code: string } | { kind: 'open'; binding: Binding };
+/** Host adapter permits only the private native owner path and rechecks the exact Wallet object. */
+type DesktopHost = {
+    readonly computer: Pick<ComputerControl, 'walletAvailability' | 'openWalletDesktop'>;
+    readonly current: (origin: string, target: WalletTarget) => boolean;
+};
+/** A nested lease bound to the open Wallet tab, never an independent desktop session. */
+type DesktopEntry = {
+    id: string;
+    access?: WalletDesktopAccess;
+    endsAt: number;
+    seenAt: number;
+    inputAt: number;
+    frameAt: number;
+    pending: boolean;
+    closing: boolean;
+    finishing?: Promise<void>;
+    unhold: (() => void)[];
+};
+/** A safe machine-readable result conveys eligibility without native diagnostic details. */
+type DesktopStatus = { state: 'available' | 'unavailable' | 'active'; reason: WalletDesktopBlocked | 'headless' | 'not-pending' | null; leaseId: string | null; endsAt: string | null };
 type EndReason = 'ended' | 'idle' | 'not-attached' | 'expired' | 'revoked' | 'protocol-error' | 'tab-closed' | 'engine-stopped';
 type Entry = {
     id: string;
@@ -26,6 +48,12 @@ type Entry = {
     popup?: TabControlSession;
     timer?: NodeJS.Timeout;
     finishing?: Promise<void>;
+    desktop?: DesktopEntry;
+    desktopOpening?: Promise<ContractResponse>;
+    authenticate?: () => Actor | undefined;
+    tabReady?: boolean;
+    tabInput?: Promise<boolean>;
+    tabFrame?: Promise<void>;
     busy: boolean;
     origin: string | null;
 };
@@ -47,6 +75,12 @@ const permitted = (actor: Actor | undefined): actor is Actor =>
     actor.permissions.includes('wallet.manage');
 /** The four implemented browser routes. The general browser feature stays independently negotiated. */
 export const walletLiveRoutes = new Set(['openBrowserSignIn', 'getBrowserSession', 'endBrowserSession', 'handBackBrowserTab']);
+/** Separately negotiated from both the old tab capability and the Wallet sign-in tab capability. @private Wallet */
+export const walletDesktopRoutes = new Set(['getWalletDesktop', 'startWalletDesktop', 'endWalletDesktop', 'getWalletDesktopFrame', 'sendWalletDesktopInput']);
+/** At most two minutes per freshly authorized takeover; no frame or input renews this absolute limit. */
+const DESKTOP_LIMIT_MS = 120_000;
+/** A lost or hidden viewer that stops requesting frames does not keep native control. */
+const DESKTOP_IDLE_MS = 45_000;
 
 /** One private, bounded sign-in session on the existing project browser, tied to the opening gateway session. */
 export class WalletLive {
@@ -58,7 +92,11 @@ export class WalletLive {
         private readonly bind: (origin: string, target: WalletTarget) => Promise<Result>,
         private readonly ownOrigin: (origin: string) => boolean,
         private readonly additionalProviders: ReadonlySet<string> = new Set(),
+        private readonly desktopHost?: DesktopHost,
     ) {}
+
+    /** Separate engine capability; native host availability remains a per-lease runtime question. */
+    public get hasDesktop(): boolean { return Boolean(this.desktopHost); }
 
     /** Public contract data contains only the currently permitted origin and opaque resource identities. */
     private resource(e: Entry) {
@@ -79,13 +117,13 @@ export class WalletLive {
     }
 
     /** This is called after the contract's body, route permissions, CSRF and passkey step-up checks. */
-    public async route(id: string, actor: Actor, params: Readonly<Record<string, unknown>>, data: unknown): Promise<ContractResponse> {
+    public async route(id: string, actor: Actor, params: Readonly<Record<string, unknown>>, data: unknown, signal: AbortSignal = new AbortController().signal): Promise<ContractResponse> {
         if (!permitted(actor)) return problem('forbidden');
         if (id === 'openBrowserSignIn') {
             const input = data as { origin: string; browser: string | null; wallet?: WalletTarget };
             if (!actor.stepUpFresh) return problem('step-up-required');
             if (!input.wallet || input.browser !== null || this.ownOrigin(input.origin)) return problem('browser-origin-refused');
-            if (this.opening || (this.entry && (!this.entry.reason || this.entry.finishing))) return problem('browser-busy');
+            if (this.opening || (this.entry && (!this.entry.reason || this.entry.finishing || this.entry.desktop))) return problem('browser-busy');
             this.opening = true;
             const generation = this.generation;
             try {
@@ -110,6 +148,7 @@ export class WalletLive {
                 this.entry = entry;
                 entry.timer = setInterval(() => {
                     const now = Date.now();
+                    if (entry.desktop && !this.desktopCurrent(entry, entry.desktop)) void this.finishDesktop(entry).catch(() => undefined);
                     const end =
                         now >= entry.opened + api.MAX_BROWSER_TAB_SESSION_MS
                             ? 'expired'
@@ -131,8 +170,9 @@ export class WalletLive {
         }
         const entry = this.entry;
         if (!entry || entry.owner !== actor.sessionId || entry.id !== params.sessionId) return problem('not-found');
+        if (walletDesktopRoutes.has(id)) return this.desktopRoute(id, entry, actor, params, data, signal);
         if (id === 'handBackBrowserTab' && !entry.reason) {
-            if (entry.busy) return problem('browser-busy');
+            if (entry.busy || entry.desktop) return problem('browser-busy');
             entry.busy = true;
             try {
                 if (!entry.binding.tab.authorized(entry.grant)) return problem('browser-session-ended');
@@ -148,6 +188,126 @@ export class WalletLive {
         return ok(this.resource(entry));
     }
 
+    /** Derive eligibility from the current host and the session that opened the protected Wallet tab. */
+    private async desktopStatus(e: Entry): Promise<DesktopStatus> {
+        if (e.desktop && this.desktopCurrent(e, e.desktop) && e.desktop.access)
+            return { state: 'active', reason: null, leaseId: e.desktop.id, endsAt: new Date(e.desktop.endsAt).toISOString() };
+        const unavailable = (reason: DesktopStatus['reason']): DesktopStatus => ({ state: 'unavailable', reason, leaseId: null, endsAt: null });
+        if (!this.desktopHost?.current(e.binding.origin, e.binding.target)) return unavailable('not-pending');
+        if (e.binding.tab.view().mode !== 'headful') return unavailable('headless');
+        if (!e.tabReady || !e.socket || !this.desktopActor(e) || e.desktop || e.busy) return unavailable('busy');
+        const tabs = await this.desktopReservations(e).catch(() => undefined);
+        if (!tabs) return unavailable('busy');
+        const reason = await this.desktopHost.computer.walletAvailability(tabs).catch(() => 'native-unavailable' as const);
+        return reason ? unavailable(reason) : { state: 'available', reason: null, leaseId: null, endsAt: null };
+    }
+
+    /** Keep the existing tab and its already attached provider popup guarded throughout desktop control. */
+    private async desktopReservations(e: Entry) {
+        const root = await e.binding.tab.desktopReservation(e.grant);
+        if (!root) return undefined;
+        if (!e.popup || e.popup.over) return [root];
+        const popup = await e.popup.desktopReservation(e.popupGrant!);
+        return popup ? [root, popup] : undefined;
+    }
+
+    /** The browser socket owns the current authentication function, including revocation and expiry during a capture. */
+    private desktopActor(e: Entry): boolean {
+        const actor = e.authenticate?.();
+        return Boolean(permitted(actor) && actor.sessionId === e.owner);
+    }
+
+    /** All routes and the native operation watchdog share the same fail-closed authorization. */
+    private desktopCurrent(e: Entry, d: DesktopEntry): boolean {
+        const now = Date.now();
+        return !e.reason && e.desktop === d && !d.closing && now < d.endsAt && now - d.seenAt < DESKTOP_IDLE_MS &&
+            Boolean(e.tabReady && e.socket && !e.socket.closed && this.desktopActor(e) && e.binding.tab.authorized(e.grant) &&
+                (!e.popup || e.popup.over || e.popup.authorized(e.popupGrant!)) && this.desktopHost?.current(e.binding.origin, e.binding.target));
+    }
+
+    /** Desktop API calls are independently bound to the private tab and the exact native lease token. */
+    private async desktopRoute(id: string, e: Entry, actor: Actor, params: Readonly<Record<string, unknown>>, data: unknown, signal: AbortSignal): Promise<ContractResponse> {
+        if (!this.desktopHost) return problem('capability-not-supported');
+        if (e.reason || !e.binding.tab.authorized(e.grant)) return problem('browser-session-ended');
+        if (id === 'getWalletDesktop') return ok(await this.desktopStatus(e));
+        if (id === 'startWalletDesktop') {
+            if (!actor.stepUpFresh) return problem('step-up-required');
+            if (e.desktop || e.busy || e.desktopOpening) return problem('browser-busy');
+            const opening = this.openDesktop(e, signal);
+            e.desktopOpening = opening;
+            try { return await opening; } finally { e.desktopOpening = undefined; }
+        }
+        const d = e.desktop;
+        if (!d || d.id !== params.leaseId || !d.access) return problem('not-found');
+        if (id === 'endWalletDesktop') {
+            try { await this.finishDesktop(e); } catch { return problem('unavailable'); }
+            return ok(await this.desktopStatus(e));
+        }
+        if (!this.desktopCurrent(e, d)) return problem('not-found');
+        const now = Date.now();
+        const capturing = id === 'getWalletDesktopFrame';
+        if (d.pending || now - (capturing ? d.frameAt : d.inputAt) < (capturing ? 200 : 80)) return problem('browser-busy');
+        if (capturing) d.frameAt = now; else d.inputAt = now;
+        d.pending = true;
+        try {
+            const value = capturing ? await d.access.frame(signal) : await (async () => {
+                const { frameId, input } = data as { frameId: string; input: Readonly<Record<string, unknown>> };
+                await d.access!.input(frameId, computerCommand(input), signal);
+                return { accepted: true };
+            })();
+            if (signal.aborted || !this.desktopCurrent(e, d)) return problem('not-found');
+            d.seenAt = e.inputAt = Date.now();
+            return ok(value);
+        } catch (error) { return problem(error instanceof WalletDesktopFrameStale ? 'browser-busy' : 'unavailable'); } // Never log native input or frame data.
+        finally { d.pending = false; }
+    }
+
+    /** Explicitly reserve before allowing any desktop pixel or input. Do not steal focus from an open native dialog. */
+    private async openDesktop(e: Entry, signal: AbortSignal): Promise<ContractResponse> {
+        if (!e.tabReady || !e.socket || !this.desktopActor(e)) return problem('browser-busy');
+        if (!this.desktopHost!.current(e.binding.origin, e.binding.target) || e.binding.tab.view().mode !== 'headful') return problem('unavailable');
+        const now = Date.now();
+        const d: DesktopEntry = { id: randomUUID(), endsAt: Math.min(now + DESKTOP_LIMIT_MS, e.opened + api.MAX_BROWSER_TAB_SESSION_MS), seenAt: now, inputAt: 0, frameAt: 0, pending: false, closing: false, unhold: [] };
+        e.desktop = d;
+        e.shown = undefined;
+        let opened = false;
+        try {
+            // A card capture can be adopting a provider popup. Let it keep that reservation, without sending a frame,
+            // before taking native control. Also drain any browser input already dispatched.
+            await Promise.all([e.tabInput, e.tabFrame]);
+            const tabs = await this.desktopReservations(e);
+            if (!tabs || signal.aborted || !this.desktopCurrent(e, d)) return problem('browser-busy');
+            d.unhold.push(await e.binding.tab.holdForDesktop(e.grant));
+            if (e.popup && !e.popup.over) d.unhold.push(await e.popup.holdForDesktop(e.popupGrant!));
+            const access = await this.desktopHost!.computer.openWalletDesktop(d.id, tabs, () => this.desktopCurrent(e, d), async () => !signal.aborted && Boolean(await this.desktopReservations(e)));
+            if (typeof access === 'string') return problem(access === 'busy' ? 'browser-busy' : 'unavailable');
+            d.access = access;
+            if (signal.aborted || !this.desktopCurrent(e, d)) return problem('browser-session-ended');
+            e.inputAt = Date.now();
+            opened = true;
+            return ok({ state: 'active', reason: null, leaseId: d.id, endsAt: new Date(d.endsAt).toISOString() } satisfies DesktopStatus);
+        } catch { return problem('unavailable'); }
+        finally {
+            if (!opened) await this.finishDesktop(e, true).catch(() => undefined);
+        }
+    }
+
+    /** End desktop input and observation before unpausing tab frames. The Wallet request is untouched. */
+    private async finishDesktop(e: Entry, openingSettled = false): Promise<void> {
+        const d = e.desktop;
+        if (!d) return;
+        d.closing = true;
+        if (d.finishing) return d.finishing;
+        if (!d.access && e.desktopOpening && !openingSettled) return; // Opening rechecks closing, then cleans up before returning.
+        d.finishing = (async () => {
+            await d.access?.end();
+            for (const release of d.unhold) release();
+            e.shown = undefined;
+            if (e.desktop === d) e.desktop = undefined;
+        })();
+        try { await d.finishing; } finally { d.finishing = undefined; }
+    }
+
     /** Closing or timing out leaves an unresolved Wallet request pending. */
     private async finish(e: Entry, reason: EndReason): Promise<void> {
         if (e.reason) return e.finishing;
@@ -155,10 +315,16 @@ export class WalletLive {
         clearInterval(e.timer);
         e.socket?.sendText(JSON.stringify({ type: 'end', reason }));
         e.socket?.close(reason === 'protocol-error' ? 1008 : 1000);
-        e.finishing = Promise.allSettled([
-            e.popup && e.popup.authorized(e.popupGrant ?? '') ? e.popup.endUse() : undefined,
-            e.binding.tab.over || !e.binding.tab.authorized(e.grant) ? undefined : e.binding.tab.endUse(),
-        ]).then(() => undefined);
+        e.finishing = (async () => {
+            await this.finishDesktop(e).catch(() => undefined);
+            await e.desktopOpening;
+            // If cleanup is indeterminate, keep the still-protected tab outside agent control.
+            if (e.desktop) return;
+            await Promise.allSettled([
+                e.popup && e.popup.authorized(e.popupGrant ?? '') ? e.popup.endUse() : undefined,
+                e.binding.tab.over || !e.binding.tab.authorized(e.grant) ? undefined : e.binding.tab.endUse(),
+            ]);
+        })();
         await e.finishing;
         e.finishing = undefined;
     }
@@ -176,7 +342,7 @@ export class WalletLive {
         if (!actor) return refuseUpgrade(socket, 401, 'Unauthorized');
         if (!permitted(actor)) return refuseUpgrade(socket, 403, 'Forbidden');
         if (!e || e.id !== id || e.owner !== actor.sessionId) return refuseUpgrade(socket, 404, 'Not Found');
-        if (e.socket || e.reason || !e.binding.tab.authorized(e.grant)) return refuseUpgrade(socket, 409, 'Conflict');
+        if (e.socket || e.reason || e.desktop || !e.binding.tab.authorized(e.grant)) return refuseUpgrade(socket, 409, 'Conflict');
         if (Date.now() >= e.attachBy || request.headers['sec-websocket-protocol'] !== api.LIVE_CHANNEL_SUBPROTOCOL)
             return refuseUpgrade(socket, 403, 'Forbidden');
         let hello = false,
@@ -195,6 +361,7 @@ export class WalletLive {
             lastViewport = '';
         const credits = new Set<number>();
         const active = () => !e.reason && channel && !channel.closed && e.socket === channel;
+        const desktopPastOpening = () => Boolean(e.desktop?.access || e.desktop?.closing);
         const send = (message: unknown) => {
             if (active()) channel!.sendText(JSON.stringify(message));
         };
@@ -207,7 +374,7 @@ export class WalletLive {
             return false;
         };
         const frame = async (): Promise<void> => {
-            if (!active() || !authorized() || !hello || !visible || frames || e.busy || credits.size >= api.MAX_UNACKED_FRAMES) return;
+            if (!active() || !authorized() || !hello || !visible || frames || e.busy || e.desktop || credits.size >= api.MAX_UNACKED_FRAMES) return;
             if (channel!.pending > api.MAX_LIVE_SEND_BUFFER_BYTES) {
                 await this.finish(e, 'protocol-error');
                 return;
@@ -224,7 +391,7 @@ export class WalletLive {
                     if (popup) {
                         e.shown = undefined;
                         const child = await root.openSignInPopup(popup.targetId);
-                        if (!active() || e.busy) {
+                        if (!active() || e.busy || desktopPastOpening()) {
                             await child.endUse();
                             return;
                         }
@@ -235,7 +402,7 @@ export class WalletLive {
                 }
                 const tab = e.popup ?? root;
                 const snap = await tab.remoteFrame(e.popup ? e.popupGrant! : e.grant, allowed, true);
-                if (!active() || e.busy || !authorized() || !visible) return;
+                if (!active() || e.busy || e.desktop || !authorized() || !visible) return;
                 e.origin = snap.origin ?? null;
                 if (lastOrigin !== e.origin) {
                     send(e.origin ? { type: 'navigated', origin: e.origin } : { type: 'blocked', origin: null, reason: 'origin-not-allowed' });
@@ -257,7 +424,7 @@ export class WalletLive {
                 }
             } catch {
                 e.shown = undefined;
-                if (active()) {
+                if (active() && !e.desktop) {
                     lastOrigin = null;
                     e.origin = null;
                     send({ type: 'blocked', origin: null, reason: 'browser-page' });
@@ -265,6 +432,10 @@ export class WalletLive {
             } finally {
                 frames = false;
             }
+        };
+        const requestFrame = () => {
+            if (e.tabFrame || e.desktop) return;
+            e.tabFrame = frame().finally(() => { e.tabFrame = undefined; });
         };
         const receive = async (text: string): Promise<void> => {
             if (!active() || !authorized()) return;
@@ -274,6 +445,7 @@ export class WalletLive {
             if (!hello) {
                 if (m.type !== 'hello' || !m.versions.includes(1)) return this.finish(e, 'protocol-error');
                 hello = true;
+                e.tabReady = true;
                 send({ type: 'hello', version: 1 });
                 send({ type: 'state', mode: 'controlling', agent: 'none', others: 1, viewport: { width, height } });
                 return;
@@ -292,8 +464,9 @@ export class WalletLive {
                         e.shown = undefined;
                         return;
                     }
+                    if (e.desktop) return;
                     await (e.popup ?? e.binding.tab).resize(e.popup ? e.popupGrant! : e.grant, { width: m.width, height: m.height, scale: 1 });
-                    void frame();
+                    requestFrame();
                     return;
                 case 'input': {
                     if (Date.now() - windowAt >= 1000) {
@@ -302,7 +475,7 @@ export class WalletLive {
                     }
                     if (++inputCount > api.MAX_LIVE_INPUT_PER_S) return this.finish(e, 'protocol-error');
                     const tab = e.popup ?? e.binding.tab;
-                    if (!visible || e.busy || !e.shown) {
+                    if (!visible || e.busy || e.desktop || !e.shown) {
                         send({ type: 'input-refused', reason: 'blocked' });
                         return;
                     }
@@ -311,17 +484,18 @@ export class WalletLive {
                         return;
                     }
                     const input = remoteInput(m.event);
-                    if (
-                        await tab.remoteInput(
-                            e.popup ? e.popupGrant! : e.grant,
-                            e.shown,
-                            input.method,
-                            input.params,
-                            () => Boolean(active()) && !e.busy && authorized(),
-                        )
-                    )
-                        e.inputAt = Date.now();
-                    else send({ type: 'input-refused', reason: 'blocked' });
+                    const sending = tab.remoteInput(
+                        e.popup ? e.popupGrant! : e.grant,
+                        e.shown,
+                        input.method,
+                        input.params,
+                        () => Boolean(active()) && !e.busy && !e.desktop && authorized(),
+                    );
+                    e.tabInput = sending;
+                    try {
+                        if (await sending) e.inputAt = Date.now();
+                        else send({ type: 'input-refused', reason: 'blocked' });
+                    } finally { e.tabInput = undefined; }
                 }
             }
         };
@@ -348,9 +522,13 @@ export class WalletLive {
                     clearInterval(pump);
                     if (e.socket === channel) {
                         e.socket = undefined;
-                        if (e.binding.tab.authorized(e.grant)) e.binding.tab.viewerDetached(e.grant);
+                        e.authenticate = undefined;
+                        e.tabReady = false;
                         e.shown = undefined;
                         e.attachBy = Date.now() + api.LIVE_SESSION_ATTACH_MS;
+                        void this.finishDesktop(e).catch(() => undefined).finally(() => {
+                            if (!e.socket && !e.desktop && e.binding.tab.authorized(e.grant)) e.binding.tab.viewerDetached(e.grant);
+                        });
                     }
                 },
             },
@@ -359,10 +537,11 @@ export class WalletLive {
         );
         if (!channel) return;
         e.socket = channel;
+        e.authenticate = authenticate;
         e.binding.tab.remoteAttached(e.grant);
         pump = setInterval(() => {
             if (!hello && Date.now() >= e.attachBy) void this.finish(e, 'not-attached');
-            else void frame();
+            else requestFrame();
         }, 220);
         pump.unref();
     }

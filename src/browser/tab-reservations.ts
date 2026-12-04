@@ -5,6 +5,7 @@ import { PtbkError } from '../common/errors.js';
 import { ensureDirectory, readJsonIfExists } from '../common/fs.js';
 import { shortHash } from '../common/ids.js';
 import { isProcessAlive } from '../common/process.js';
+import { desktopExclusive, walletDesktopBlocked } from '../computer/protection.js';
 
 /**
  * One user-controlled tab of a shared browser profile: while it exists, no engine connected to that profile lets
@@ -56,6 +57,14 @@ export class TabReservations {
 
     /** Reserves a tab for a user (refused while a live reservation of it exists). */
     public async reserve(profile: string, entry: Omit<TabReservation, 'version' | 'pid' | 'since'>): Promise<TabReservation> {
+        return desktopExclusive(this.env, async () => {
+            if (await walletDesktopBlocked(this.env)) throw new PtbkError('A Wallet desktop takeover is active. Return to its tab before opening another manual viewer.', { kind: 'conflict' });
+            return this.reserveTab(profile, entry);
+        });
+    }
+
+    /** Create the reservation while holding the same short lock as a competing desktop claim. */
+    private async reserveTab(profile: string, entry: Omit<TabReservation, 'version' | 'pid' | 'since'>): Promise<TabReservation> {
         await ensureDirectory(this.directory(profile));
         const reservation: TabReservation = { version: 1, ...entry, pid: process.pid, since: new Date().toISOString() };
         const file = this.file(profile, entry.targetId);
@@ -99,9 +108,13 @@ export class TabReservations {
 
     /** Records that an agent task received the raw DevTools endpoint of this profile's browser. */
     public async grantRawEndpoint(profile: string, holder: string, project: string): Promise<void> {
-        await ensureDirectory(this.directory(profile));
-        const grant: RawEndpointGrant = { version: 1, holder, pid: process.pid, project, since: new Date().toISOString() };
-        await writeFile(join(this.directory(profile), `raw-${shortHash(holder, 12)}.json`), JSON.stringify(grant));
+        await desktopExclusive(this.env, async () => {
+            if (await walletDesktopBlocked(this.env) || (await this.list(profile)).length)
+                throw new PtbkError('The raw browser endpoint is unavailable during protected owner control.', { kind: 'conflict' });
+            await ensureDirectory(this.directory(profile));
+            const grant: RawEndpointGrant = { version: 1, holder, pid: process.pid, project, since: new Date().toISOString() };
+            await writeFile(join(this.directory(profile), `raw-${shortHash(holder, 12)}.json`), JSON.stringify(grant));
+        });
     }
 
     /** The task's grant ended (its browser use ended). */
@@ -110,12 +123,19 @@ export class TabReservations {
     }
 
     /** Live raw endpoint grants of a profile. */
-    public async rawEndpoints(profile: string): Promise<RawEndpointGrant[]> {
+    public async rawEndpoints(profile: string, strict = false): Promise<RawEndpointGrant[]> {
         const directory = this.directory(profile);
-        const names = await readdir(directory).catch(() => [] as string[]);
+        const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
+            if (strict && error.code !== 'ENOENT') throw error;
+            return [] as string[];
+        });
         const live: RawEndpointGrant[] = [];
         for (const name of names.filter((candidate) => candidate.startsWith('raw-') && candidate.endsWith('.json'))) {
-            const entry = await readJsonIfExists<RawEndpointGrant>(join(directory, name)).catch(() => undefined);
+            const entry = await readJsonIfExists<RawEndpointGrant>(join(directory, name)).catch((error) => {
+                if (strict) throw error;
+                return undefined;
+            });
+            if (strict && entry && (!Number.isInteger(entry.pid) || entry.pid <= 0)) throw new Error('Raw browser ownership is unreadable.');
             if (entry && isProcessAlive(entry.pid)) live.push(entry);
             else await rm(join(directory, name), { force: true }).catch(() => undefined);
         }

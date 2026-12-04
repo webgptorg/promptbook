@@ -1,8 +1,8 @@
 {
     "source": "https://github.com/webgptorg/app",
-    "commit": "c336e04aa3909a48f07986dba37c7c71591d54be",
+    "commit": "807c020744a2c47509e9e80bc8b9362ae65ede1e",
     "mergeOf": [
-        "cb42362a676ad8e1b4d53e460c65340e4b4d3b57",
+        "3433a19370fe0233786050c6ef93a40c3850c362",
         "92d334b1eb75ab65fa9c5ee68a2633787ddd256c"
     ],
     "gatewayPagesCommit": "fddfd05a05bc8a6888760013f86aedea81758be2",

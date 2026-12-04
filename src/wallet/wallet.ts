@@ -1996,6 +1996,13 @@ export class WalletSubEngine {
         return action ? { state: action.state, origin: action.origin, problem: action.problem, ...(action.resolvedBy ? { resolvedBy: action.resolvedBy } : {}) } : undefined;
     }
 
+    /** A desktop lease may only extend the same live Wallet item, never a later request step. */
+    public manualSignInTargetMatches(origin: string, target: { kind: 'record'; id: string } | { kind: 'request'; id: string; step: number }): boolean {
+        return target.kind === 'record'
+            ? this.records.some(record => record.id === target.id && record.origin === origin)
+            : this.actions.some(action => action.id === target.id && action.state === 'pending' && action.origin === origin && (action.step ?? 0) === target.step);
+    }
+
     /**
      * The context of a pending request for **Sign in manually**: its service, account and the browser it needs. It
      * works whatever the Wallet's readiness (a locked Wallet only cannot remember the password afterwards).
