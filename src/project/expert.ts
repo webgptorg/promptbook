@@ -1,5 +1,7 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import type { EffectiveAgent } from './agents.js';
+import type { EngineKnowledgeName } from '../book/references.js';
+import { readdir, readFile } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
 import { ENGINE_ROOT, ENGINE_VERSION } from '../common/version.js';
 import { COMMITMENTS } from '../book/commitments.js';
 
@@ -11,13 +13,13 @@ import { COMMITMENTS } from '../book/commitments.js';
 export const EXPERT_DOCUMENTATION_DIRECTORY = join(ENGINE_ROOT, 'dist', 'expert');
 
 /**
- * Builds the engine-supplied Expert instructions for the running version.
+ * Builds the role-independent operating manual for the running version.
  *
  * Expert is never materialized into the project; its knowledge always matches the running engine.
  *
  * @private Expert system agent
  */
-export async function expertInstructions(): Promise<string> {
+async function manualKnowledge(): Promise<string> {
     const commitments = COMMITMENTS.map(
         (commitment) => `- \`${commitment.keyword}\`${commitment.aliases.length ? ` (aliases ${commitment.aliases.map((alias) => `\`${alias}\``).join(', ')})` : ''}: ${commitment.description}`,
     ).join('\n');
@@ -28,10 +30,10 @@ export async function expertInstructions(): Promise<string> {
         dictionary = '';
     }
     return [
-        `You are Expert, the Promptbook specialist supplied by the running ptbk engine version ${ENGINE_VERSION}.`,
-        'You understand Promptbook, the Book language, agents, tasks, project operation and the capabilities of this exact engine version.',
+        `Promptbook manual for ptbk ${ENGINE_VERSION}.`,
         '',
         'Key facts:',
+        '- In an agent, chat or task, IMPORT @Manual includes this manual and IMPORT @Specs includes the full specifications bundled with this engine release. KNOWLEDGE @Manual and KNOWLEDGE @Specs also work.',
         '- A project is a directory in a Git working tree. `ptbk.json` holds versioned configuration; `.ptbk/` is Git-ignored runtime state.',
         '- Agents are Books under `agents/`. Core agents Adam, Router, Tasker, Teacher, Fixer and Chatter live in `agents/.core/`; they are ordinary editable project agents the engine expects to exist. Router chooses the responsible agent and concrete execution of tasks and chats that do not determine them (its own MODEL is concrete); Tasker creates and maintains tasks without routing them; Chatter is the default partner of new human chats and consults its TEAM for specialist questions.',
         '- `MODEL` (agents, tasks and chats) states allowed execution combinations independent of any tool/account: named fields `harness=OPENAI_CODEX model=<id> thinking=high provider=OpenAI origin=USA runtime=official|local|default|<base URL>`; fields on one line apply together, several lines are alternatives, an omitted field or `*` allows anything, `MODEL *` is unconstrained. An agent\'s MODEL (intersected along FROM) and a task\'s MODEL intersect; Router specializes the task\'s single MODEL in place before it runs (earlier values stay in Git). Harness plugins own the default model/thinking level; named tools only define connection, authentication and endpoint (`baseUrl`).',
@@ -73,4 +75,47 @@ export async function expertInstructions(): Promise<string> {
     ]
         .filter((line) => line !== undefined)
         .join('\n');
+}
+
+/** Reads every released specification in stable project-relative path order. */
+async function specifications(): Promise<string> {
+    const directory = EXPERT_DOCUMENTATION_DIRECTORY;
+    const entries = await readdir(directory, { recursive: true, withFileTypes: true });
+    const files = entries.filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
+        .map((entry) => relative(directory, join(entry.parentPath, entry.name)).split(sep).join('/')).sort();
+    if (!files.length) throw new Error(`No specifications shipped in ${directory}.`);
+    const chapters = await Promise.all(files.map(async (file) => `## specs/${file}\n\n${await readFile(join(directory, file), 'utf8')}`));
+    return [`Promptbook specifications for ptbk ${ENGINE_VERSION}.`, ...chapters].join('\n\n');
+}
+
+/** Loads the installed engine's immutable knowledge, retrying failed reads. @private Book resolution */
+export function engineKnowledge(name: EngineKnowledgeName): Promise<string> {
+    const existing = knowledgeCache.get(name);
+    if (existing) return existing;
+    const loading = (name === 'Manual' ? manualKnowledge() : specifications()).catch((error) => {
+        knowledgeCache.delete(name);
+        throw error;
+    });
+    knowledgeCache.set(name, loading);
+    return loading;
+}
+
+/** Successful snapshots live as long as this engine process. */
+const knowledgeCache = new Map<EngineKnowledgeName, Promise<string>>();
+
+/** Role-specific layer of the built-in Expert. */
+const EXPERT_PERSONA = `You are Expert, the Promptbook specialist supplied by the running ptbk engine version ${ENGINE_VERSION}.`;
+
+/** Source shown by the Book editor before expanding Expert's inheritance and knowledge. @private Expert system agent */
+export const EXPERT_BOOK = `AGENT Expert\nFROM @Adam\nPERSONA ${EXPERT_PERSONA}\nIMPORT @Manual\nCLOSED\n`;
+
+/** Expert uses the same manual as every Book importing @Manual. @private Expert system agent */
+export async function expertInstructions(): Promise<string> {
+    return `${EXPERT_PERSONA}\n\n${await engineKnowledge('Manual')}`;
+}
+
+/** Read access to the exact package snapshot referred to by the manual or specifications. @private harness context */
+export function documentationDirectories(agent: EffectiveAgent): string[] {
+    return agent.chain.includes('Expert') || agent.instructions.some((item) => item.source === 'engine' && (item.agent === 'Specs' || item.agent === 'Manual'))
+        ? [EXPERT_DOCUMENTATION_DIRECTORY] : [];
 }

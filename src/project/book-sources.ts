@@ -2,19 +2,24 @@ import { readFile } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import { PtbkError } from '../common/errors.js';
 import { confinePath, sha256, toProjectRelative } from '../common/fs.js';
-import { modelOfDocument } from '../book/model.js';
+import { normalizeAgentName } from '../book/references.js';
+import { renderCommitment, renderDeclaration } from '../book/write.js';
+import { renderModelLines, modelOfDocument } from '../book/model.js';
 import { parseBook, type BookDiagnostic, type EntityKind } from '../book/parse.js';
 import { parseChatBook } from '../chats/chat-book.js';
 import { readTaskBook } from '../tasks/book-task.js';
-import { resolveEffectiveAgent, type AgentCatalog } from './agents.js';
-import { expertInstructions } from './expert.js';
+import { resolveEffectiveAgent, type EffectiveAgent, type AgentCatalog } from './agents.js';
+import { engineKnowledge, EXPERT_BOOK } from './expert.js';
 import { RUNTIME_DIRECTORY_NAME } from './workspace.js';
 
 /**
- * The readable source of one Book as an editor shows it.
+ * A source request. A draft is transient and used only for a resolved preview.
  *
  * @private Book sources
  */
+export type BookSourceQuery = { readonly reference?: string; readonly path?: string; readonly resolved?: boolean; readonly draft?: string };
+
+/** A Book or immutable engine source for the shared viewer. @private Book sources */
 export type BookSource = {
     /** Project-relative source path (`engine` for Expert). */
     readonly path: string;
@@ -66,14 +71,19 @@ function editablePath(relativePath: string): boolean {
  *
  * @private Book sources
  */
-export async function readBookSource(projectRoot: string, catalog: AgentCatalog, input: { readonly reference?: string; readonly path?: string }): Promise<BookSource> {
+export async function readBookSource(projectRoot: string, catalog: AgentCatalog, input: BookSourceQuery): Promise<BookSource> {
     let path: string | undefined;
     if (input.path) path = await confinePath(projectRoot, resolve(projectRoot, input.path));
     else if (input.reference) {
         const resolution = await catalog.index.resolve(input.reference);
+        if (resolution.kind === 'engine-knowledge') {
+            const text = await engineKnowledge(resolution.name);
+            return { path: `engine/@${resolution.name}`, name: resolution.name, kind: 'engine', text, revision: sha256(text), editable: false, diagnostics: [] };
+        }
         if (resolution.kind === 'system-agent') {
             if (resolution.name !== 'Expert') throw new PtbkError(`${resolution.name} is an engine system agent without a source.`, { kind: 'usage' });
-            const text = await expertInstructions();
+            if (input.resolved) return resolvedSource(await resolveEffectiveAgent(catalog, 'Expert'), 'engine');
+            const text = EXPERT_BOOK;
             return { path: 'engine', name: 'Expert', kind: 'engine', text, revision: sha256(text), editable: false, reason: 'Expert is engine-owned (updated with ptbk itself); inherit it with FROM @Expert to customize.', diagnostics: [] };
         }
         if (resolution.kind !== 'book') throw new PtbkError(`No Book named ${input.reference}.`, { kind: 'not-found' });
@@ -84,7 +94,13 @@ export async function readBookSource(projectRoot: string, catalog: AgentCatalog,
     const text = await readFile(path, 'utf8').catch(() => {
         throw new PtbkError(`The Book ${relativePath} cannot be read.`, { kind: 'not-found' });
     });
-    const document = parseBook(text);
+    const document = parseBook(input.resolved ? input.draft ?? text : text);
+    if (input.resolved) {
+        const entry = catalog.index.all().find((item) => item.path === path);
+        if (document.kind !== 'agent' || !entry) throw new PtbkError('The preview needs an AGENT declaration in an indexed Book.', { kind: 'usage' });
+        const effective = await resolveEffectiveAgent(catalog, document.name, { ...entry, kind: 'agent', name: document.name, normalized: normalizeAgentName(document.name), document });
+        return resolvedSource(effective, relativePath, document.diagnostics);
+    }
     const diagnostics = bookContentDiagnostics(text, relativePath);
     // Effective-agent problems (inheritance, references, inherited MODEL) are reported with the agent's own source.
     if (document.kind === 'agent') {
@@ -95,4 +111,18 @@ export async function readBookSource(projectRoot: string, catalog: AgentCatalog,
         }
     }
     return { path: relativePath, name: document.name, kind: document.kind === 'empty' ? 'invalid' : document.kind, text, revision: sha256(text), editable: true, diagnostics };
+}
+
+/** Serializes the same effective instructions, model and learning policy used for execution. */
+function resolvedSource(agent: EffectiveAgent, path: string, local: readonly BookDiagnostic[] = []): BookSource {
+    const lines = [renderDeclaration('agent', agent.name), 'FROM @Void'];
+    for (const item of agent.instructions) lines.push(...renderCommitment(item.keyword, item.text));
+    for (const item of agent.definition?.document.commitments ?? []) {
+        if (item.keyword === 'NOTE' || item.keyword === 'LINK') lines.push(...renderCommitment(item.keyword, item.body));
+    }
+    if (agent.model.explicit) lines.push(...renderModelLines(agent.model));
+    lines.push(...renderCommitment(agent.learning.open ? 'OPEN' : 'CLOSED', agent.learning.open ? agent.learning.limits ?? '' : ''));
+    const text = lines.join('\n') + '\n';
+    const diagnostics = [...local, ...agent.diagnostics.map((item) => ({ ...item, message: `${item.path}:${item.line} ${item.message}` }))];
+    return { name: agent.name, path, kind: 'agent', text, revision: sha256(text), editable: false, diagnostics };
 }

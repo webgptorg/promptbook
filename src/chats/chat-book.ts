@@ -1,6 +1,6 @@
 import { legacyReplySteps, parseReplySteps, type ReplyStep } from './reply-steps.js';
 import { modelOfDocument, renderModelLines, type ModelConstraint } from '../book/model.js';
-import { commitmentsOf, parseBook, type BookDiagnostic, type BookDocument } from '../book/parse.js';
+import { commitmentsOf, knowledgeCommitments, parseBook, type BookDiagnostic, type BookDocument } from '../book/parse.js';
 import { formatAgentReference, invalidReferenceMessage, normalizeAgentName, parseReferenceValue } from '../book/references.js';
 import { needsLiteralEscape, renderDeclaration } from '../book/write.js';
 import { messageAudioGroups, type MessageAudio } from './message-audio.js';
@@ -60,6 +60,8 @@ export type ChatMessagePhase = 'progress' | 'final';
  * @private chats
  */
 export type ChatBook = {
+    /** Context declared by this chat, excluding its chronological messages. */
+    readonly knowledge?: BookDocument['commitments'];
     /** Declared name (the opening `CHAT` line): the chat's identity. */
     readonly name: string;
     /** Normalized name. */
@@ -294,7 +296,9 @@ export function parseChatBook(source: string): ChatBook {
     const titles = commitmentsOf(document, 'CHAT TITLE').map((commitment) => commitment.value.split('\n')[0]!.trim());
     for (const commitment of commitmentsOf(document, 'CHAT TITLE')) if (!commitment.value.split('\n')[0]!.trim()) diagnostics.push({ line: commitment.startLine + 1, message: 'CHAT TITLE needs a nonempty single-line title.', severity: 'warning' });
     const title = titles.filter(Boolean).at(-1);
+    const knowledge = knowledgeCommitments(document);
     return {
+        ...(knowledge.length ? { knowledge } : {}),
         name: document.name,
         key: normalizeAgentName(document.name),
         ...(title ? { title } : {}),

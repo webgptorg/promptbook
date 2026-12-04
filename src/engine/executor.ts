@@ -10,7 +10,7 @@ import { isCheckPlaceholder, setting, type EffectiveSettings } from '../project/
 import { runCheck } from '../project/checks.js';
 import type { AgentCatalog, EffectiveAgent } from '../project/agents.js';
 import { BookIndex } from '../project/books.js';
-import { EXPERT_DOCUMENTATION_DIRECTORY } from '../project/expert.js';
+import { documentationDirectories } from '../project/expert.js';
 import { agentSubject, commitPaths, findCommitWithTrailer, gitStatus, readAtHead, stageableFiles } from '../project/git.js';
 import type { Project } from '../project/workspace.js';
 import type { HarnessToolRecord } from '../tools/model.js';
@@ -27,6 +27,7 @@ import { ToolBridge, type BridgeTool } from './bridge.js';
 import { createLearningTask, isTeacher } from './generated.js';
 import { QUOTA_BACKOFF_MS, type HarnessPool } from './harnesses.js';
 import { resolveAgentKnowledge, type MethodologyEvidence } from './knowledge.js';
+import { withBookKnowledge } from '../project/agents.js';
 import { buildTaskPrompt } from './prompt.js';
 import type { ChatStore } from '../chats/store.js';
 import { taskChats } from '../chats/task-chats.js';
@@ -618,7 +619,8 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
             hooks.emit({ type: 'attempt', attempt, budget: repairBudget });
             const attemptLabel = `${record.runId}-a${attempt}${record.technicalRetries ? `-t${record.technicalRetries}` : ''}`;
             // Referenced knowledge is resolved once per attempt, so its rules cannot change halfway through its evaluations.
-            const knowledge = await resolveAgentKnowledge(project, environment.env, agent, { inline: true });
+            const taskAgent = task.source.kind === 'book' ? await withBookKnowledge(agent, environment.catalog, parseBook(task.text), task.source.relativePath) : agent;
+            const knowledge = await resolveAgentKnowledge(project, environment.env, taskAgent, { inline: true });
             const conversations: Array<{ chat: string; messages: Array<{ sender: string; text: string }> }> = [];
             for (const name of record.chats ?? []) {
                 const stored = await environment.chats.find(name);
@@ -756,7 +758,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
                         interruptSignal: environment.interruptSignal,
                         allowCredits: setting<boolean>(settings, 'execution.isCreditFallbackAllowed'),
                         authentication: item.route.inspection.authentication,
-                        readableDirectories: agent.name === 'Expert' || agent.chain.includes('Expert') ? [EXPERT_DOCUMENTATION_DIRECTORY] : [],
+                        readableDirectories: documentationDirectories(taskAgent),
                         onEvent: (event) => {
                             // The first event of the provider shows that it accepted this turn's exact input.
                             if (receivedChanges.size && !inputAccepted) {

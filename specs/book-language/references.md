@@ -23,12 +23,14 @@ Automatically created task/chat names follow [generated-name policy](../cli/gene
 
 Resolve a name in the selected project directory, not another current directory, package installation or arbitrary parent. Use the same algorithm regardless of the source entity kind. No source wins by matching the reference's original case, accents, separators or filename more closely; **normalize before comparing** and use only precedence to select the winner. Ask in this order and stop at the first match:
 
-1. **Is it a built-in system agent?** `@Void`/`@Null` (also legacy `0`), `@Expert` and `@User`, equally `{Void}`, `{Null}`, `{Expert}` and `{User}`, are reserved, unshadowable, Book-like [system agent](../agents/system-agents.md) references supplied by the running engine.
+1. **Is it a built-in reference?** `@Void`/`@Null` (also legacy `0`), `@Expert` and `@User` resolve to [system agents](../agents/system-agents.md). `@Manual` and `@Specs` resolve to engine-owned knowledge in [IMPORT](commitments/import.md) and [KNOWLEDGE](commitments/knowledge.md). The equivalent brace forms work for all built-ins.
 2. **The `agents/` folder:** every Book in the agents directory (`paths.agents`, `agents/` by default), recursively, including hidden supporting definitions such as `agents/.core/`. Shallow before deep, then by stable lexical path.
 3. **The rest of the project not ignored by Git:** `tasks/`, `chats/` and every other location. Shallow before deep (depth below `tasks/` or `chats/` for Books inside them, otherwise below the project root), then `tasks/`, `chats/`, other locations, then stable lexical path.
 4. **Git-ignored project content:** only after both nonignored tiers, search eligible ignored `.book` definitions, including generated artifacts and `node_modules`, with the same depth, folder and path order.
 
 Never let exact surface spelling alter that rank. An agents-folder Book therefore wins over a same-named Book anywhere else, however shallow, and any nonignored Book wins over ignored content.
+
+Every built-in name is reserved in every project loaded by the running engine, including projects created by older releases. A project Book whose normalized name collides with a built-in is diagnosed and excluded from name resolution. The engine leaves its file in place so the owner can inspect it, rename its declaration and update references that should still use the project Book.
 
 The first definition whose **normalized declared name** matches wins. There is no merge of Books and no automatic fallback to another definition because it spells the name more precisely. Folder names determine lookup precedence, not entity kind or identity; the opening commitment supplies kind. An explicit source path can be used where an API requires unambiguous source inspection, but it is not an alternate entity ID or permission to evade the logical resolver.
 

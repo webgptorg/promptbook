@@ -7,9 +7,9 @@ import { ensureDirectory, readTextIfExists } from '../common/fs.js';
 import { shortId } from '../common/ids.js';
 import { describeModel, determinedRow, formatModelRow, intersectModels, isImpossible, type ModelRow } from '../book/model.js';
 import { formatAgentReference, normalizeAgentName, parseReferenceValue, pingsUser } from '../book/references.js';
-import { resolveEffectiveAgent, type AgentCatalog, type EffectiveAgent } from '../project/agents.js';
+import { withBookKnowledge, resolveEffectiveAgent, type AgentCatalog, type EffectiveAgent } from '../project/agents.js';
 import { setting, type EffectiveSettings } from '../project/config.js';
-import { EXPERT_DOCUMENTATION_DIRECTORY } from '../project/expert.js';
+import { documentationDirectories } from '../project/expert.js';
 import type { Project } from '../project/workspace.js';
 import { runHarnessInSession, type HarnessSessions } from '../harness/sessions.js';
 import type { HarnessEvent } from '../harness/types.js';
@@ -238,7 +238,7 @@ async function routeWithRouter(context: ConversationContext, stored: StoredChat,
                 signal: context.signal,
                 allowCredits: setting<boolean>(context.settings, 'execution.isCreditFallbackAllowed'),
                 authentication: routerRoute.inspection.authentication,
-                readableDirectories: [],
+                readableDirectories: documentationDirectories(routerAgentDefinition),
                 model: routerRoute.selection.model,
                 thinkingLevel: routerRoute.selection.thinkingLevel,
                 baseUrl: routerRoute.selection.baseUrl,
@@ -525,6 +525,13 @@ export async function voiceSpeaker(context: Pick<ConversationContext, 'chats' | 
     };
 }
 
+/** Reads the chat's own Book commitments for text and voice turns. */
+async function chatAgentWithKnowledge(context: ConversationContext, stored: StoredChat, agent: EffectiveAgent): Promise<EffectiveAgent> {
+    const document = { name: stored.chat.name, commitments: stored.chat.knowledge ?? [] };
+    const composed = await withBookKnowledge(agent, context.catalog, document, stored.relativePath);
+    return (await resolveAgentKnowledge(context.project, context.env, composed, { inline: false })).agent;
+}
+
 /**
  * The effective context of a voice call: the backing agent's instructions (role, project, conversation so far and the
  * same tool guidance as a written reply) and the voice frontend's instructions, plus the chat's tools on a ptbk MCP
@@ -541,7 +548,7 @@ export async function voiceContext(context: ConversationContext, stored: StoredC
     const { tools, created } = chatTools(context, stored, agent, { mcp: harness.mcp, harness: harness.id, usageFile: chatUsageFile(context.project, stored.path) });
     const instructions = [
         `# Voice conversation\n\nYou are **${agent.name}**, talking with the user (the project owner) **by voice** in the persistent chat {${chat.name}} of the project at \`${context.project.root}\`. A realtime voice frontend speaks your answers aloud and hands you what the user said; you are its backing agent. Everything said is saved in this same chat.`,
-        `## Your role\n\n${renderAgentInstructions((await resolveAgentKnowledge(context.project, context.env, agent, { inline: false })).agent) || '_No additional instructions._'}`,
+        `## Your role\n\n${renderAgentInstructions(await chatAgentWithKnowledge(context, stored, agent)) || '_No additional instructions._'}`,
         projectInstructions ? `## Project instructions (${contextFile})\n\n${projectInstructions.slice(0, 16_000)}` : '',
         chat.links.length ? `## Linked Books\n\n${chat.links.join(', ')}` : '',
         `## Conversation so far\n\n${transcript || '_No messages yet._'}`,
@@ -608,10 +615,11 @@ export async function replyInChat(context: ConversationContext, chatName: string
     if (transcript.length > MAX_TRANSCRIPT_CHARACTERS) transcript = `[… earlier messages omitted; read ${stored.relativePath} for the full chat]\n\n${transcript.slice(-MAX_TRANSCRIPT_CHARACTERS)}`;
     // Raw usage of this chat's work is the chat's own evidence (never a task invented to hold it).
     const usageFile = chatUsageFile(context.project, stored.path);
+    const composed = await chatAgentWithKnowledge(context, stored, agent);
     const { tools, created, consultations } = chatTools(context, stored, agent, { mcp: plugin.capabilities.mcp, harness: harnessId, usageFile });
     const prompt = [
         `# Conversation\n\nYou are **${agent.name}**, talking with the user (the project owner) in the persistent chat {${chat.name}} of the project at \`${context.project.root}\`.${isMain ? '' : ` You were addressed or invited directly; ${mainReference} is the chat's main agent and stays so. Answer the request meant for you, under your own name, and leave requests meant for other agents to them.`}`,
-        `## Your role\n\n${renderAgentInstructions((await resolveAgentKnowledge(context.project, context.env, agent, { inline: false })).agent) || '_No additional instructions._'}`,
+        `## Your role\n\n${renderAgentInstructions(composed) || '_No additional instructions._'}`,
         projectInstructions ? `## Project instructions (${contextFile})\n\n${projectInstructions.slice(0, 16_000)}` : '',
         chat.links.length ? `## Linked Books\n\n${chat.links.join(', ')}` : '',
         `## Conversation so far\n\n${transcript}`,
@@ -669,7 +677,7 @@ export async function replyInChat(context: ConversationContext, chatName: string
                 signal: context.signal,
                 allowCredits: setting<boolean>(context.settings, 'execution.isCreditFallbackAllowed'),
                 authentication: inspection.authentication,
-                readableDirectories: agent.name === 'Expert' || agent.chain.includes('Expert') ? [EXPERT_DOCUMENTATION_DIRECTORY] : [],
+                readableDirectories: documentationDirectories(composed),
                 model: route.selection.model,
                 thinkingLevel: route.selection.thinkingLevel,
                 baseUrl: route.selection.baseUrl,
@@ -806,7 +814,7 @@ export async function composeProjectBrief(context: Pick<ConversationContext, 'pr
                 signal: context.signal,
                 allowCredits: setting<boolean>(context.settings, 'execution.isCreditFallbackAllowed'),
                 authentication: route.inspection.authentication,
-                readableDirectories: [],
+                readableDirectories: documentationDirectories(agent),
                 model: route.selection.model,
                 thinkingLevel: route.selection.thinkingLevel,
                 baseUrl: route.selection.baseUrl,
@@ -944,7 +952,7 @@ export async function assessAttentionRelevance(
                 signal: context.signal,
                 allowCredits: setting<boolean>(context.settings, 'execution.isCreditFallbackAllowed'),
                 authentication: route.inspection.authentication,
-                readableDirectories: [],
+                readableDirectories: documentationDirectories(agent),
                 model: route.selection.model,
                 thinkingLevel: route.selection.thinkingLevel,
                 baseUrl: route.selection.baseUrl,
@@ -1085,7 +1093,7 @@ export async function findLoginCode(context: Pick<ConversationContext, 'project'
                 signal: context.signal,
                 allowCredits: setting<boolean>(context.settings, 'execution.isCreditFallbackAllowed'),
                 authentication: route.inspection.authentication,
-                readableDirectories: [],
+                readableDirectories: documentationDirectories(agent),
                 model: route.selection.model,
                 thinkingLevel: route.selection.thinkingLevel,
                 baseUrl: route.selection.baseUrl,

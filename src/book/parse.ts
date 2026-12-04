@@ -310,3 +310,8 @@ export function singleValue(document: BookDocument, keyword: string): { value?: 
     }
     return { value: found[0]!.value, commitment: found[0] };
 }
+
+/** Explicit context imports shared by agent, task and chat Books. @private Book language */
+export function knowledgeCommitments(document: Pick<BookDocument, 'commitments'>): readonly BookCommitment[] {
+    return document.commitments.filter((item) => item.keyword === 'IMPORT' || item.keyword === 'KNOWLEDGE');
+}

@@ -1,8 +1,8 @@
 import { errorMessage } from '../common/errors.js';
 import type { BookSaveOutcome } from '../engine/agenda.js';
-import type { BookSource } from '../project/book-sources.js';
+import type { BookSource, BookSourceQuery } from '../project/book-sources.js';
 import { highlightKinds, type BookHighlightKind } from '../book/highlight.js';
-import { bookHighlightStyle, fit, truncate, wrap } from './ansi.js';
+import { bookHighlightStyle, fit, terminalSafe, truncate, wrap } from './ansi.js';
 import type { ComposedSegment } from './composer.js';
 import { KeyboardSession, type KeyEvent } from './keys.js';
 import { renderPanel } from './panels.js';
@@ -16,7 +16,7 @@ import { symbols, type TerminalProfile } from './terminal.js';
  * @private Book editor
  */
 export type BookSourceClient = {
-    readonly read: (input: { readonly reference?: string; readonly path?: string }) => Promise<BookSource>;
+    readonly read: (input: BookSourceQuery) => Promise<BookSource>;
     readonly save: (input: { readonly path: string; readonly text: string; readonly revision: string; readonly segments?: readonly ComposedSegment[] }) => Promise<BookSaveOutcome>;
 };
 
@@ -60,7 +60,16 @@ export async function runBookEditor(
         return;
     }
     if (options.readOnly && source.editable) source = { ...source, editable: false, reason: 'Opened for viewing; edit it from its Agents, Tasks or Chats page.' };
-    const draft = options.drafts?.get(source.path);
+    const draft = source.editable ? options.drafts?.get(source.path) : undefined;
+    const engineKnowledge = source.kind === 'engine' && source.name !== 'Expert';
+    const canPreview = source.kind === 'agent' || source.kind === 'engine' && source.name === 'Expert';
+    let preview: { readonly lines: string[]; readonly title: string; row: number; column: number } | undefined;
+    /** A static source is paged by line so even a full release of Specs stays cheap to scroll. */
+    const inspect = (book: BookSource, title: string): void => {
+        const warnings = book.diagnostics.map((item) => `[${item.severity}] ${item.message}`);
+        preview = { lines: [...warnings, ...book.text.split(/\r?\n/)], title, row: 0, column: 0 };
+    };
+    if (engineKnowledge) inspect(source, `@${source.name} · engine knowledge`);
     // A kept draft based on the current revision is restored; a stale one is offered as the editor content but its
     // base revision makes the save a visible conflict instead of silently overwriting another edit.
     let revision = draft?.revision ?? source.revision;
@@ -104,9 +113,16 @@ export async function runBookEditor(
         if (!options.embedded) terminal.title.update({ mode: 'Book', detail: source.name || source.path });
         const width = Math.min(terminal.columns(), 160);
         const height = terminal.rows();
+        if (preview) {
+            const room = Math.max(1, height - 2);
+            preview.row = Math.max(0, Math.min(preview.row, preview.lines.length - room));
+            const body = preview.lines.slice(preview.row, preview.row + room).map((line) => truncate(terminalSafe(line.slice(preview!.column)), width));
+            screen.draw([style.bold(truncate(preview.title + ' · read-only', width)), ...body, style.muted(truncate(`Line ${preview.row + 1}/${preview.lines.length} · ↑↓ PgUp/PgDn · ←→ pan · Esc back`, width))]);
+            return;
+        }
         const header = renderPanel({
             title: `${marks.bullet} ${source.kind === 'engine' ? 'Expert (engine-owned)' : `${source.kind === 'invalid' ? 'Book' : source.kind[0]!.toUpperCase()}${source.kind === 'invalid' ? '' : source.kind.slice(1)} source`}`,
-            titleRight: source.editable ? 'Ctrl+S save · Esc leave' : 'read-only · Esc leave',
+            titleRight: [canPreview ? 'Ctrl+R resolved' : '', source.editable ? 'Ctrl+S save' : 'read-only', 'Esc leave'].filter(Boolean).join(' · '),
             lines: [`${style.bold(truncate(source.name || '(unnamed)', width - 6))}`, style.muted(`${source.path}${source.editable ? ` · revision ${source.revision.slice(0, 8)}` : ''}${source.editable ? (dirty() ? ' · unsaved changes' : saved ? ` · ${saved}` : '') : ''}`)],
             width,
             tone: 'accent',
@@ -136,7 +152,7 @@ export async function runBookEditor(
         const scroll = layout.hiddenAbove || layout.hiddenBelow ? style.muted(fit(`  ${layout.hiddenAbove ? `↑ ${layout.hiddenAbove} line(s) above` : ''}${layout.hiddenBelow ? `  ↓ ${layout.hiddenBelow} below` : ''}`, width)) : '';
         screen.draw([...header, ...warningPanel, ...body, scroll, ...attachLines, ...statusLines, legend], attaching ? undefined : { row: top + layout.cursor.row, column: 2 + layout.cursor.column });
     };
-    input = new RichInput({ mode: 'source', attachments: source.editable, literal: true, initial: draft?.segments ?? source.text, refresh: () => draw() });
+    input = new RichInput({ mode: 'source', attachments: source.editable, literal: true, initial: engineKnowledge ? '' : draft?.segments ?? source.text, refresh: () => draw() });
     const keepDraft = (): void => {
         if (!source.editable || !options.drafts) return;
         if (!dirty()) options.drafts.delete(source.path);
@@ -183,6 +199,39 @@ export async function runBookEditor(
         }
     };
     const onKey = (event: KeyEvent): void => {
+        if (preview) {
+            const step = Math.max(1, terminal.rows() - 2);
+            if (event.type === 'pointer') preview.row += event.action === 'wheel-up' ? -3 : event.action === 'wheel-down' ? 3 : 0;
+            if (event.type === 'key') {
+                if (event.name === 'c' && event.ctrl) return close();
+                if (event.name === 'escape' || event.name === 'r' && event.ctrl) {
+                    if (engineKnowledge) return close();
+                    preview = undefined;
+                    return draw();
+                }
+                if (event.name === 'up') preview.row--;
+                if (event.name === 'down') preview.row++;
+                if (event.name === 'pageup') preview.row -= step;
+                if (event.name === 'pagedown') preview.row += step;
+                if (event.name === 'home') { preview.row = 0; preview.column = 0; }
+                if (event.name === 'end') preview.row = preview.lines.length;
+                if (event.name === 'left') preview.column = Math.max(0, preview.column - 20);
+                if (event.name === 'right') preview.column += 20;
+            }
+            return draw();
+        }
+        if (event.type === 'key' && event.ctrl && event.name === 'r' && canPreview) {
+            if (busy) return;
+            busy = 'Resolving…';
+            draw();
+            const draftText = source.editable ? input.segments().map((item) => item.type === 'text' ? item.text : item.path).join('') : undefined;
+            const query = source.kind === 'engine' ? { reference: '@Expert' } : { path: source.path };
+            void books.read({ ...query, resolved: true, draft: draftText }).then((book) => {
+                if (book.editable) throw new Error('The running engine does not support resolved sources.');
+                inspect(book, `${book.name} · resolved Book`);
+            }).catch((error) => { notice = errorMessage(error); }).finally(() => { busy = ''; draw(); });
+            return;
+        }
         if (event.type === 'pointer') {
             input.point(event, field, attachField);
             return draw();

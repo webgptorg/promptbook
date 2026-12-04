@@ -303,5 +303,5 @@ export async function resolveAgentKnowledge(project: Pick<Project, 'root' | 'run
         const bytes = await readFile(resolve(project.root, path)).catch(() => undefined);
         if (bytes) books.push({ agent: agent.instructions.find((instruction) => instruction.source === path)!.agent, path, revision: sourceRevision(bytes) });
     }
-    return { agent: { ...agent, instructions }, evidence: { sources, books, ...(agent.chain.includes('Expert') ? { engine: ENGINE_VERSION } : {}) } };
+    return { agent: { ...agent, instructions }, evidence: { sources, books, ...(agent.instructions.some((item) => item.source === 'engine') ? { engine: ENGINE_VERSION } : {}) } };
 }

@@ -17,7 +17,7 @@ import { appendCommitment } from '../book/edit.js';
 import { formatAgentReference, normalizeAgentName, parseReferenceValue, referenceName, toReference } from '../book/references.js';
 import { isCheckPlaceholder, loadSettings, setting, SETTING_SPECS, serializeSettingValue, updatePolicyOf, updateProjectConfig, type BrowserOverrides, type EffectiveSettings, type LoadedSettings } from '../project/config.js';
 import { AgentCatalog, learningPolicyOf, resolveEffectiveAgent, validateAgents, type AgentDefinition } from '../project/agents.js';
-import { readBookSource, type BookSource } from '../project/book-sources.js';
+import { readBookSource, type BookSource, type BookSourceQuery } from '../project/book-sources.js';
 import { validateAttachments } from '../chats/store.js';
 import { materializeAttachments } from '../ui/attachments.js';
 import type { TaskInventoryItem } from '../tasks/views.js';
@@ -3756,7 +3756,7 @@ export class Agenda {
     }
 
     /** A Book's source with its revision and detected problems (read-only). */
-    public async bookSource(input: { readonly reference?: string; readonly path?: string }): Promise<BookSource> {
+    public async bookSource(input: BookSourceQuery): Promise<BookSource> {
         return await readBookSource(this.options.project.root, this.catalog, input);
     }
 
