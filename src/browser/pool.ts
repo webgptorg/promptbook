@@ -152,6 +152,8 @@ export class BrowserPools {
         readonly args: readonly string[];
         readonly project: string;
         readonly instanceId: string;
+        /** Checks the caller's active work and tab reservations before replacing an unresponsive managed process. */
+        readonly canRestart?: () => Promise<boolean>;
         /** Absolute end of the caller's shared startup/recovery budget. */
         readonly startupDeadline?: number;
     }): Promise<{ readonly record: PoolRecord; readonly launched: boolean }> {
@@ -171,6 +173,17 @@ export class BrowserPools {
                     reason: 'Promptbook never takes over or terminates a browser it did not launch.',
                     next: ['Close that browser to let Promptbook start the profile, or choose another profile (ptbk tool modify <name> --profile-source …).'],
                 });
+            }
+            if (existing && (await verifyRecordedProcess(existing.pid, existing.launchedAt)) === 'verified') {
+                const shared = Object.keys(this.live(existing)).some((id) => id !== input.instanceId);
+                if (shared || !existing.headless || !(await input.canRestart?.())) {
+                    throw new PtbkError('The managed browser is unresponsive and cannot be restarted automatically.', {
+                        kind: 'technical',
+                        reason: 'The browser is shared or may be in active use.',
+                    });
+                }
+                await closeBrowser(existing);
+                await rm(this.file(input.profile), { force: true });
             }
             const launched = await launchBrowser(input.executable, input.profile, input.headless, input.args, deadline);
             const record: PoolRecord = { version: 1, profile: input.profile, executable: input.executable, ...launched, headless: input.headless, args: input.args, connections: { [input.instanceId]: connection } };

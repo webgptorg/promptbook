@@ -47,7 +47,7 @@ When a page presents a CAPTCHA, the agent keeps responsibility for the task. Bro
 
 For each named tool show saved/effective variant, profile source/path, mode, actual process/connection health, connected engines, active task tabs/uses and retained context. Paths/endpoints are diagnostics for authorized control, never permission to export profile/secret contents. The home tile keeps a compact failure/count summary.
 
-Use bounded automatic diagnosis/reconnect/retry and ordinary [automatic repair](../concepts/automatic-repair.md) with zero viewers. Unknown recovery times use shared [progressive waiting](../concepts/progressive-waiting.md), relevant profile/connectivity events and domain-safe checks rather than a tight retry loop. Manual controls call those same engine-owned operations:
+Use bounded automatic diagnosis/reconnect/retry and ordinary [automatic repair](../concepts/automatic-repair.md) with zero viewers. When the pool finds a verified Promptbook-owned process whose DevTools endpoint has stopped responding, it can replace the process within the connection recovery budget. Automatic restart applies to a headless managed profile with no other connected engine, no user-controlled tab and at most one task using the browser. The replacement reuses the profile. Unknown recovery times use shared [progressive waiting](../concepts/progressive-waiting.md), relevant profile/connectivity events and domain-safe checks rather than a tight retry loop. Manual controls call those same engine-owned operations:
 
 - recheck/retry-start;
 - **Restart browser**, preserving profile/session data;

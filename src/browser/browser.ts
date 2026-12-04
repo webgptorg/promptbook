@@ -846,7 +846,13 @@ export class ProjectBrowser {
         }
         // A headless browser gets a desktop-sized window, so websites show the layout a person at a desktop sees.
         const args = ['--no-first-run', '--no-default-browser-check', '--disable-background-networking', ...(headless ? ['--headless=new', `--window-size=${HEADLESS_WINDOW_SIZE}`] : []), 'about:blank'];
-        const { record, launched } = await this.pools.connect({ profile, executable, headless, args, project: this.project.root, instanceId: this.instanceId, startupDeadline });
+        const { record, launched } = await this.pools.connect({
+            profile, executable, headless, args, project: this.project.root, instanceId: this.instanceId, startupDeadline,
+            canRestart: async () => (source === 'PROJECT' || source === 'MANAGED_GLOBAL')
+                && (await this.reservations.list(profile)).length === 0
+                && (await this.reservations.rawEndpoints(profile)).length === 0
+                && this.sessions.size <= 1,
+        });
         if (record.headless !== headless) this.note = `The shared browser already runs ${record.headless ? 'headless' : 'with a visible window'} for other projects; it keeps that mode until it restarts.`;
         let connection: CdpConnection;
         try {
