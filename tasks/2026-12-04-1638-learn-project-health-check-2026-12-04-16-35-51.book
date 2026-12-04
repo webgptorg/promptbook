@@ -1,0 +1,6 @@
+TASK Learn from: Project health check — 2026-12-04 16:35:51 — 2026-12-04 16:38:13
+GOAL Review how Fixer performed {Project health check — 2026-12-04 16:35:51} and improve `agents/.core/fixer.book` where the available evidence justifies it and its learning permission allows. Making no change is a valid result.
+TASK AGENT @Teacher
+TASK PARENT {Project health check — 2026-12-04 16:35:51}
+TASK ORIGIN learning from {Project health check — 2026-12-04 16:35:51} by @Fixer
+TASK NOTE Evidence: traces/2026-12-04-1635-project-health-check/harness.log
