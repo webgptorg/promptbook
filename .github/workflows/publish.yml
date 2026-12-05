@@ -11,109 +11,64 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: npm-ptbk-publish
+  # A retry of the same tag must not race itself, but every distinct tag can check and build.
+  group: ptbk-release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 jobs:
-  commit-check:
-    # The release commit is pushed with its tag, so the branch push already runs check.yml on this exact commit.
-    # Its passing run is reused. A failed one gets one re-run of its failed jobs; failing again, only its engine jobs
-    # decide npm, VS Code and Android (`passed`), and the desktop installers need its desktop jobs too (`desktop`).
-    # With no usable run and no known engine failure, `validate` checks the tag here. A desktop candidate
-    # whose compiled App is no longer App main is rebuilt by `revalidate-desktop`.
+  release-source:
     if: github.repository == 'webgptorg/promptbook'
     runs-on: ubuntu-latest
-    # Waits up to 300 minutes for a queued branch check (scripts/await-commit-check.mjs) instead of duplicating it.
-    timeout-minutes: 310
-    permissions:
-      actions: write
-      contents: read
+    timeout-minutes: 5
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     outputs:
-      passed: ${{ steps.candidate.outputs.passed }}
-      desktop: ${{ steps.candidate.outputs.desktop }}
-      revalidate: ${{ steps.candidate.outputs.revalidate }}
-      run-id: ${{ steps.candidate.outputs.run-id }}
-      app-sha: ${{ steps.app.outputs.sha }}
+      sha: ${{ steps.source.outputs.sha }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - id: await
-        run: node scripts/await-commit-check.mjs "$(git rev-parse HEAD)"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-      - name: Resolve the current App main for all release installers
-        id: app
-        env:
-          GH_TOKEN: ${{ secrets.PROMPTBOOK_APP_READ_TOKEN }}
-        # Without the secret the engine is still released; only the desktop installers, which bundle the App, are not.
+      - id: source
+        name: Pin and verify the tag once for all release jobs
         run: |
-          if [[ -z "$GH_TOKEN" ]]; then
-            echo "::warning::Repository secret PROMPTBOOK_APP_READ_TOKEN is not set: the desktop installers of this release cannot be built."
-          elif ! sha=$(gh api repos/webgptorg/app/commits/main --jq .sha); then
-            echo "::warning::App main could not be resolved: the desktop installers of this release cannot be built."
-          else
-            echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Reuse the engine check, and the desktop candidate only when its compiled App is still current
-        id: candidate
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-          APP_SHA: ${{ steps.app.outputs.sha }}
-          RUN_ID: ${{ steps.await.outputs.run-id }}
-          PASSED: ${{ steps.await.outputs.passed }}
-          DESKTOP: ${{ steps.await.outputs.desktop }}
-        run: |
-          if [[ "$PASSED" != true ]]; then exit 0; fi
-          { echo 'passed=true'; echo "run-id=$RUN_ID"; } >> "$GITHUB_OUTPUT"
-          if [[ "$DESKTOP" != true || -z "$APP_SHA" ]]; then exit 0; fi
-          if gh run download "$RUN_ID" --name desktop-engine-ui --dir "$RUNNER_TEMP/ui" && [[ $(jq -r .commit "$RUNNER_TEMP/ui/bundle.json") == "$APP_SHA" ]]; then
-            echo 'desktop=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'revalidate=true' >> "$GITHUB_OUTPUT"
-          fi
-  validate:
-    needs: commit-check
-    if: github.repository == 'webgptorg/promptbook' && needs.commit-check.outputs.passed != 'true'
+          npm run release:validate
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  validate-engine:
+    needs: release-source
     uses: ./.github/workflows/check.yml
     permissions:
       contents: read
       actions: read
-    secrets:
-      PROMPTBOOK_APP_READ_TOKEN: ${{ secrets.PROMPTBOOK_APP_READ_TOKEN }}
     with:
-      app-ref: ${{ needs.commit-check.outputs.app-sha }}
-      ref: refs/tags/${{ inputs.tag || github.ref_name }}
-  revalidate-desktop:
-    # The exact engine commit already passed. Only the installers depend on the newer App bundle.
-    needs: commit-check
-    if: github.repository == 'webgptorg/promptbook' && needs.commit-check.outputs.revalidate == 'true'
+      ref: ${{ needs.release-source.outputs.sha }}
+      scope: engine
+  validate-desktop:
+    needs: release-source
     uses: ./.github/workflows/check.yml
     permissions:
       contents: read
       actions: read
+    with:
+      ref: ${{ needs.release-source.outputs.sha }}
+      scope: desktop
+      release-tag: ${{ inputs.tag || github.ref_name }}
     secrets:
       PROMPTBOOK_APP_READ_TOKEN: ${{ secrets.PROMPTBOOK_APP_READ_TOKEN }}
-    with:
-      app-ref: ${{ needs.commit-check.outputs.app-sha }}
-      desktop-only: true
-      ref: refs/tags/${{ inputs.tag || github.ref_name }}
+      MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+      MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
   computer-native:
     # The engine's npm package also owns native desktop control: end users must not need Xcode or Electron.
     # It only compiles, so it runs alongside the validation; nothing is published before that passes.
-    if: github.repository == 'webgptorg/promptbook'
+    needs: release-source
     runs-on: macos-15
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          ref: ${{ needs.release-source.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -130,14 +85,14 @@ jobs:
   computer-native-intel:
     # The same arm64 helper cross-compiled on an Intel Mac when no Apple Silicon runner was available: in 0.119.0-120
     # `computer-native` was never assigned a runner and the npm package, which ships the helper, was not released.
-    if: ${{ !cancelled() && github.repository == 'webgptorg/promptbook' && needs.computer-native.result != 'success' }}
-    needs: computer-native
+    if: ${{ !cancelled() && needs.release-source.result == 'success' && needs.computer-native.result != 'success' }}
+    needs: [release-source, computer-native]
     runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          ref: ${{ needs.release-source.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -151,10 +106,49 @@ jobs:
           path: .ptbk/computer-native/macos-arm64/
           include-hidden-files: true
           if-no-files-found: error
+  npm-candidate:
+    # Build the package outside the registry lock. It stays private until the checks pass.
+    if: ${{ !cancelled() && needs.release-source.result == 'success' && (needs.computer-native.result == 'success' || needs.computer-native-intel.result == 'success') }}
+    needs: [release-source, computer-native, computer-native-intel]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      PTBK_BUILD_PROFILE: staging
+      PTBK_REQUIRE_NATIVE_HELPER: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release-source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/download-artifact@v6
+        with:
+          name: computer-native-macos-arm64
+          path: .ptbk/computer-native/macos-arm64/
+      - run: npm ci
+      - name: Pack the exact npm release candidate
+        run: |
+          npm run release:validate
+          mkdir -p "$RUNNER_TEMP/ptbk-package"
+          npm pack --pack-destination "$RUNNER_TEMP/ptbk-package"
+          test -s "$RUNNER_TEMP/ptbk-package/ptbk-${RELEASE_TAG#v}.tgz"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: npm-release-candidate
+          path: ${{ runner.temp }}/ptbk-package/*.tgz
+          if-no-files-found: error
+          retention-days: 7
   publish:
-    # `validate` is skipped when the branch check is reused: `!cancelled()` keeps a skipped need from skipping this job.
-    if: ${{ !cancelled() && github.repository == 'webgptorg/promptbook' && (needs.computer-native.result == 'success' || needs.computer-native-intel.result == 'success') && (needs.commit-check.outputs.passed == 'true' || needs.validate.result == 'success') }}
-    needs: [commit-check, validate, computer-native, computer-native-intel]
+    # Serialize updates of npm's mutable latest tag, not the validation or installers.
+    concurrency:
+      group: npm-ptbk-publish
+      queue: max
+    if: ${{ !cancelled() && needs.validate-engine.result == 'success' && contains(fromJSON('["success", "failure"]'), needs.validate-desktop.result) && needs.npm-candidate.result == 'success' }}
+    needs: [release-source, validate-engine, validate-desktop, npm-candidate]
     runs-on: ubuntu-latest
     # Covers npm's registry processing after the upload, which `release:publish` waits for (up to 35 minutes).
     timeout-minutes: 50
@@ -163,11 +157,10 @@ jobs:
       id-token: write
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-      PTBK_REQUIRE_NATIVE_HELPER: '1'
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ needs.release-source.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -176,22 +169,21 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@v6
         with:
-          name: computer-native-macos-arm64
-          path: .ptbk/computer-native/macos-arm64/
-      - run: npm ci
-      - name: Validate release tag and package version
-        run: npm run release:validate
+          name: npm-release-candidate
+          path: ${{ runner.temp }}/ptbk-package
       # npm trusted publishing (OIDC, `id-token: write`): npmjs.com trusts webgptorg/promptbook `publish.yml` for ptbk,
       # so no long-lived NPM_TOKEN is needed (an expired one made 0.119.0-134/135 fail with `404 Not Found - PUT`).
       - name: Publish the single ptbk package
-        run: npm run release:publish -- --provenance
+        run: |
+          export PTBK_RELEASE_TARBALL="$RUNNER_TEMP/ptbk-package/ptbk-${RELEASE_TAG#v}.tgz"
+          test -s "$PTBK_RELEASE_TARBALL"
+          npm run release:publish -- --provenance
   windows-installer:
     # The matching Windows installer is an additional output of the same release; npm publication stays separate. A
     # missing, corrupt or mismatched installer makes the release incomplete (this job fails) without republishing npm.
-    # check.yml already built and tested this installer from the exact release commit (desktop payload, Inno Setup,
-    # compiled-installer runs): that validated candidate is published instead of being rebuilt here.
-    if: ${{ !cancelled() && github.repository == 'webgptorg/promptbook' && needs.publish.result == 'success' && (needs.commit-check.outputs.desktop == 'true' || needs.validate.result == 'success' || needs.revalidate-desktop.result == 'success') }}
-    needs: [commit-check, validate, revalidate-desktop, publish]
+    # Reuse the compiled, tested candidate from the desktop check in this same tag run.
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.validate-desktop.result == 'success' }}
+    needs: [release-source, validate-desktop, publish]
     runs-on: windows-latest
     timeout-minutes: 20
     permissions:
@@ -204,7 +196,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ needs.release-source.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -221,8 +213,6 @@ jobs:
         with:
           name: windows-desktop-installer-candidate
           path: dist-installer
-          run-id: ${{ needs.commit-check.outputs.desktop == 'true' && needs.commit-check.outputs.run-id || github.run_id }}
-          github-token: ${{ github.token }}
       - name: The bootstrap installs and reports the exact published ptbk version
         shell: powershell
         run: |
@@ -246,77 +236,11 @@ jobs:
       - name: Publish and verify the installer on the GitHub Release
         shell: pwsh
         run: node scripts/publish-desktop-installer.mjs "dist-installer/Promptbook-Setup-$env:PTBK_VERSION-windows-x64.exe"
-  macos-desktop:
-    # Use exactly the UI that passed in the Windows installer candidate and both macOS smoke tests.
-    if: ${{ !cancelled() && github.repository == 'webgptorg/promptbook' && (needs.computer-native.result == 'success' || needs.computer-native-intel.result == 'success') && (needs.commit-check.outputs.desktop == 'true' || needs.validate.result == 'success' || needs.revalidate-desktop.result == 'success') }}
-    needs: [computer-native, computer-native-intel, commit-check, validate, revalidate-desktop]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-15, arch: arm64 }
-          - { os: macos-15-intel, arch: x64 }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    env:
-      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-      # Read-only here: packaging matches check.yml's environment (electron-builder detects token-based publishers).
-      GH_TOKEN: ${{ github.token }}
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-          architecture: ${{ matrix.arch }}
-          cache: npm
-      - run: npm run release:validate
-      - run: npm ci
-      - uses: actions/download-artifact@v6
-        with:
-          name: computer-native-macos-arm64
-          path: .ptbk/computer-native/macos-arm64/
-      - run: npm run build
-        env:
-          PTBK_BUILD_PROFILE: staging
-      - uses: actions/download-artifact@v6
-        with:
-          name: desktop-engine-ui
-          run-id: ${{ needs.commit-check.outputs.desktop == 'true' && needs.commit-check.outputs.run-id || github.run_id }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/desktop-engine-ui
-      - run: npm ci --prefix apps/desktop
-      - name: Package the matching macOS application
-        run: npm --prefix apps/desktop run package:macos -- --release
-        env:
-          PTBK_DESKTOP_UI_BUNDLE: ${{ runner.temp }}/desktop-engine-ui
-          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      - name: Verify the downloadable DMG
-        run: |
-          dmg=(apps/desktop/release/Promptbook-*-macos-${{ matrix.arch }}*.dmg)
-          bash apps/desktop/test/macos-dmg.sh "${dmg[0]}"
-          mkdir -p "$RUNNER_TEMP/dmg" && cp "${dmg[0]}" "$RUNNER_TEMP/dmg/"
-      - uses: actions/upload-artifact@v6
-        with:
-          name: macos-release-dmg-${{ matrix.arch }}
-          path: ${{ runner.temp }}/dmg/*.dmg
-          if-no-files-found: error
-          retention-days: 7
   macos-desktop-release:
-    # Publishes the DMGs verified by `macos-desktop` once the release commit is validated; no macOS runner needed. One
-    # architecture failing, or cancelled because GitHub found no macOS arm64 runner (0.119.0-122), still publishes the
-    # other, and this job then fails so the incomplete release is visible.
-    if: ${{ !cancelled() && github.repository == 'webgptorg/promptbook' && contains(fromJSON('["success", "failure", "cancelled"]'), needs.macos-desktop.result) && (needs.commit-check.outputs.desktop == 'true' || needs.validate.result == 'success' || needs.revalidate-desktop.result == 'success') }}
-    needs: [commit-check, validate, revalidate-desktop, macos-desktop]
+    # Linux uploads the exact signed or preview DMGs that were exercised in the macOS check.
+    # An architecture missing after a failed validation stays visibly failed.
+    if: ${{ !cancelled() && needs.validate-engine.result == 'success' && contains(fromJSON('["success", "failure"]'), needs.validate-desktop.result) }}
+    needs: [release-source, validate-engine, validate-desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -328,7 +252,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ needs.release-source.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -336,7 +260,7 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@v6
         with:
-          pattern: macos-release-dmg-*
+          pattern: macos-desktop-candidate-*
           path: dist-dmg
           merge-multiple: true
       - name: Publish the downloadable DMGs and checksums
@@ -344,11 +268,14 @@ jobs:
           shopt -s nullglob
           dmgs=(dist-dmg/*.dmg)
           for dmg in "${dmgs[@]}"; do node scripts/publish-desktop-installer.mjs "$dmg"; done
-          if [[ ${#dmgs[@]} -ne 2 ]]; then echo "::error::Expected the arm64 and x64 DMGs, got ${#dmgs[@]}."; exit 1; fi
+          for arch in arm64 x64; do
+            candidates=(dist-dmg/Promptbook-"${RELEASE_TAG#v}"-macos-"$arch"*.dmg)
+            if [[ ${#candidates[@]} -ne 1 ]]; then echo "::error::Expected one verified $arch DMG."; exit 1; fi
+          done
   android-apk:
     # Android embeds the exact tagged engine and shares the existing release asset publisher.
-    if: ${{ !cancelled() && github.repository == 'webgptorg/promptbook' && (needs.commit-check.outputs.passed == 'true' || needs.validate.result == 'success') }}
-    needs: [commit-check, validate]
+    if: ${{ !cancelled() && needs.validate-engine.result == 'success' && contains(fromJSON('["success", "failure"]'), needs.validate-desktop.result) }}
+    needs: [release-source, validate-engine, validate-desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -360,7 +287,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ needs.release-source.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -393,10 +320,12 @@ jobs:
           fi
           node scripts/publish-desktop-installer.mjs "$apk"
   vscode-extension:
-    # The extension is built from source and needs neither npm nor the installer.
-    # Both asset publishers tolerate concurrent creation of the matching GitHub Release.
-    if: ${{ !cancelled() && github.repository == 'webgptorg/promptbook' && (needs.commit-check.outputs.passed == 'true' || needs.validate.result == 'success') }}
-    needs: [commit-check, validate]
+    # Promote the VSIX prepared during validation. Its Marketplace lock is independent of npm.
+    if: ${{ !cancelled() && needs.validate-engine.result == 'success' && contains(fromJSON('["success", "failure"]'), needs.validate-desktop.result) }}
+    needs: [release-source, validate-engine, validate-desktop]
+    concurrency:
+      group: ptbk-vscode-publish
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -409,7 +338,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ needs.release-source.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -417,19 +346,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run release:validate
-      - run: npm run package:vscode
+      - uses: actions/download-artifact@v6
+        with:
+          name: vscode-release-candidate
+          path: dist-vscode/
       - name: Publish matching VSIX to GitHub Release and existing Marketplace listing
         run: npm run release:vscode
-  desktop-withheld:
-    # The engine was released from a check run whose desktop jobs failed (for example without the
-    # PROMPTBOOK_APP_READ_TOKEN secret): the desktop installers are skipped, and this job fails so that the
-    # incomplete release stays visible. Once fixed, `gh workflow run publish.yml -f tag=<tag>` adds them;
-    # every publisher of this workflow is idempotent.
-    if: ${{ !cancelled() && github.repository == 'webgptorg/promptbook' && needs.commit-check.outputs.passed == 'true' && needs.commit-check.outputs.desktop != 'true' && needs.commit-check.outputs.revalidate != 'true' }}
-    needs: commit-check
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: |
-          echo "::error::The desktop installers of this release were not built: the desktop jobs of check run ${{ needs.commit-check.outputs.run-id }} failed or App main could not be resolved. npm, VS Code and Android are released."
-          exit 1
