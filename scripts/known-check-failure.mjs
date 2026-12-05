@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { isEngineJob } from './await-commit-check.mjs';
 
 /** Runs the GitHub CLI without a shell. */
 const execute = promisify(execFile);
@@ -18,7 +17,7 @@ const execute = promisify(execFile);
 export async function findKnownEngineCheckFailure({ listRuns, listJobs }) {
     const run = (await listRuns()).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
     if (run?.status !== 'completed' || run.conclusion !== 'failure') return undefined;
-    const jobs = (await listJobs(run.id)).filter((job) => isEngineJob(job.name) && job.conclusion === 'failure').map((job) => job.name);
+    const jobs = (await listJobs(run.id)).filter((job) => /^check \(/.test(job.name) && job.conclusion === 'failure').map((job) => job.name);
     return jobs.length ? { url: run.html_url, jobs } : undefined;
 }
 

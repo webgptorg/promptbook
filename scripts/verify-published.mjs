@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { compareVersions } from '../src/common/semver.ts';
 import { validateRelease } from './validate-release.mjs';
 
 /** Executes registry reads and installations without a shell. */
@@ -35,6 +36,22 @@ function assertPublishedArtifact(release, metadata) {
 export function assertPublishedMetadata(release, metadata) {
     assertPublishedArtifact(release, metadata);
     assert.equal(metadata['dist-tags']?.[release.tag], release.version, `The ${release.tag} dist-tag does not point to this release.`);
+}
+
+/**
+ * A release that completes after a newer version keeps its exact install available without moving npm's default tag
+ * backwards. Refuse to write if the existing default could not be established.
+ */
+export function publicationChannel(release, defaultVersion) {
+    const order = typeof defaultVersion === 'string' ? compareVersions(release.version, defaultVersion) : undefined;
+    if (order === undefined) throw new Error('Cannot determine the current npm latest version safely.');
+    return order < 0 ? { tag: 'archive', exactOnly: true } : { tag: release.tag, exactOnly: false };
+}
+
+/** Read the current public default without relying on the runner's npm metadata cache. */
+export async function readDefaultVersion() {
+    const { stdout } = await executeNpm(['view', 'ptbk', 'dist-tags', '--json', ...registryArguments], { timeout: 30_000 });
+    return JSON.parse(stdout).latest;
 }
 
 /** Reads the exact release without npm's separate, hidden fetch retry delays. */
@@ -90,11 +107,12 @@ function propagationError(release, timeoutMs, attempts, pending) {
 }
 
 /**
- * Polls until the exact artifact and release channel are public, with a bounded deadline.
+ * Polls until the exact artifact and (unless superseded) release channel are public, with a bounded deadline.
  * Authentication failures and inconsistent artifact metadata fail immediately; an old
  * dist-tag can be a stale registry replica and is retried within the same deadline.
  */
 export async function waitForPublishedMetadata(release, {
+    exactOnly = false,
     readMetadata = readPublishedMetadata,
     wait = waitForRetry,
     now = () => performance.now(),
@@ -121,7 +139,7 @@ export async function waitForPublishedMetadata(release, {
         }
         if (!registryFailed) {
             assertPublishedArtifact(release, metadata);
-            if (metadata['dist-tags']?.[release.tag] === release.version) return metadata;
+            if (exactOnly || metadata['dist-tags']?.[release.tag] === release.version) return metadata;
             pending = new Error(`The ${release.tag} dist-tag does not point to ${release.version}.`);
         }
         const remaining = deadline - now();
@@ -134,31 +152,35 @@ export async function waitForPublishedMetadata(release, {
     }
 }
 
-/** Verifies exact registry metadata and the version selected by default local/global installs. */
-export async function verifyPublished(release) {
+/** Verifies exact registry metadata and local/global installs through the default tag or the exact older version. */
+export async function verifyPublished(release, { exactOnly = false } = {}) {
     release ||= await validateRelease();
-    await waitForPublishedMetadata(release);
+    await waitForPublishedMetadata(release, { exactOnly });
     const temporary = await mkdtemp(join(tmpdir(), 'ptbk-registry-'));
     try {
         const local = join(temporary, 'local project');
         const prefix = join(temporary, 'global prefix');
         await mkdir(local);
         await writeFile(join(local, 'package.json'), '{"name":"ptbk-registry-fixture","version":"0.0.0","private":true}\n');
-        // Verify the package users receive without a version selector. Explicitly selecting
-        // npm's default tag prevents an ambient npm configuration from verifying another channel.
-        const installArguments = ['--ignore-scripts', '--no-audit', '--no-fund', '--tag=latest', ...registryArguments, 'ptbk'];
+        // Check the default received by users, or the exact version when it did not move latest.
+        // Set the default tag explicitly so ambient npm configuration cannot select another channel.
+        const installArguments = ['--ignore-scripts', '--no-audit', '--no-fund', '--tag=latest', ...registryArguments, exactOnly ? `ptbk@${release.version}` : 'ptbk'];
+        const selector = exactOnly ? 'version-pinned' : 'default';
         await executeNpm(['install', ...installArguments], { cwd: local, timeout: 60_000 });
         const localExecutable = process.platform === 'win32' ? join(local, 'node_modules', 'ptbk', 'bin', 'ptbk.js') : join(local, 'node_modules', '.bin', 'ptbk');
         const installed = await execute(process.platform === 'win32' ? process.execPath : localExecutable, process.platform === 'win32' ? [localExecutable, '--version'] : ['--version'], { cwd: local, timeout: 15_000 });
-        assert.equal(installed.stdout.trim(), release.version, 'The default registry-installed local executable reports a different version.');
+        assert.equal(installed.stdout.trim(), release.version, `The ${selector} registry-installed local executable reports a different version.`);
         await executeNpm(['install', '--global', '--prefix', prefix, ...installArguments], { cwd: local, timeout: 60_000 });
         const globalExecutable = process.platform === 'win32' ? join(prefix, 'node_modules', 'ptbk', 'bin', 'ptbk.js') : join(prefix, 'bin', 'ptbk');
         const installedGlobal = await execute(process.platform === 'win32' ? process.execPath : globalExecutable, process.platform === 'win32' ? [globalExecutable, '--version'] : ['--version'], { cwd: local, timeout: 15_000 });
-        assert.equal(installedGlobal.stdout.trim(), release.version, 'The default registry-installed global executable reports a different version.');
-        process.stdout.write(`Verified published ptbk@${release.version} (${release.tag}), artifact integrity, and default local/global executable installations.\n`);
+        assert.equal(installedGlobal.stdout.trim(), release.version, `The ${selector} registry-installed global executable reports a different version.`);
+        process.stdout.write(`Verified published ptbk@${release.version} (${exactOnly ? 'superseded, exact version' : release.tag}), artifact integrity, and ${selector} local/global executable installations.\n`);
     } finally {
         await rm(temporary, { recursive: true, force: true });
     }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await verifyPublished();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    const release = await validateRelease();
+    await verifyPublished(release, publicationChannel(release, await readDefaultVersion()));
+}

@@ -4,18 +4,27 @@ on:
     secrets:
       PROMPTBOOK_APP_READ_TOKEN:
         required: false
+      MAC_CSC_LINK:
+        required: false
+      MAC_CSC_KEY_PASSWORD:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_APP_SPECIFIC_PASSWORD:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
     inputs:
-      app-ref:
-        description: Exact engine-ui commit for a release build
-        required: false
-        type: string
-      desktop-only:
-        description: Revalidate installers after App main changes, with the engine already checked
-        required: false
-        type: boolean
-        default: false
       ref:
-        description: Commit or release tag to check
+        description: Immutable release commit to validate
+        required: true
+        type: string
+      scope:
+        description: Engine or desktop portion of the full tag check
+        required: true
+        type: string
+      release-tag:
+        description: Use the final release packaging and signing for the macOS candidates
         required: false
         type: string
         default: ''
@@ -25,39 +34,63 @@ on:
   push:
     branches: ['**']
     # Promptbook runs in this repository too. Project activity alone does not change the engine or installers.
-    # PRs still get every check. A release always has the exact-tag validation fallback.
+    # PRs still get check runs. Each publication validates its exact tag independently.
     paths-ignore:
       - 'report.book'
       - 'tasks/*.book'
       - 'chats/*.book'
 concurrency:
-  # One check per branch: a newer push, or the pull request of that branch, cancels the superseded check. A push to a
-  # branch with an open pull request used to run the whole ~20-job Windows/macOS matrix twice, and superseded runs
-  # kept going, so the release check waited for runners (45 minutes for one Windows job). Never cancelled: a release
-  # commit (its message is the bare version from npm version, so it has no space), which the publication reuses as
-  # its validation, and the publication's own call of this workflow (inputs.ref).
-  group: check-${{ (inputs.ref || (github.event_name == 'push' && !contains(github.event.head_commit.message, ' '))) && github.run_id || format('{0}:{1}', github.event.pull_request.head.repo.full_name || github.repository, github.head_ref || github.ref_name) }}
+  # Push and PR checks of a branch share a slot. The two full checks embedded in each tag
+  # workflow use distinct groups and cannot be cancelled by pushes or by one another.
+  group: check-${{ inputs.ref && format('{0}:{1}', github.run_id, inputs.scope) || format('{0}:{1}', github.event.pull_request.head.repo.full_name || github.repository, github.head_ref || github.ref_name) }}
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
+  tagged-version:
+    # npm version pushes the branch and tag atomically. Confirm the tag owns the *exact*
+    # commit before skipping the redundant branch check; an ordinary one-word push still runs.
+    if: ${{ !inputs.ref && github.repository == 'webgptorg/promptbook' && github.event_name == 'push' && !contains(github.event.head_commit.message, ' ') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      matched: ${{ steps.tag.outputs.matched }}
+    steps:
+      - id: tag
+        name: Find the exact tag that owns the full release check
+        shell: bash
+        env:
+          PUSH_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          version='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          [[ "$PUSH_MESSAGE" =~ $version ]] || exit 0
+          tag="refs/tags/v$PUSH_MESSAGE"
+          for delay in 0 1 4; do
+            sleep "$delay"
+            if refs=$(git ls-remote --tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$tag" "$tag^{}") &&
+               awk -v sha="$GITHUB_SHA" '$1 == sha { found=1 } END { exit !found }' <<< "$refs"; then
+              echo 'matched=true' >> "$GITHUB_OUTPUT"
+              echo "The workflow for $tag validates this exact commit."
+              exit 0
+            fi
+          done
   check:
-    if: ${{ !inputs.desktop-only }}
+    needs: tagged-version
+    if: ${{ !cancelled() && needs.tagged-version.outputs.matched != 'true' && inputs.scope != 'desktop' }}
     name: check (${{ matrix.os }}, ${{ matrix.node }}${{ matrix.shard && format(', {0}', matrix.shard) || '' }})
     strategy:
       fail-fast: false
       # The organization is on GitHub's free plan: 20 concurrent jobs, 5 of them macOS, for every repository and branch.
       # The full matrix below is ~22 jobs with the desktop ones, so running it for every push and pull request queued
       # release checks for hours behind feature branches (0.119.0-146 waited 83 minutes for one Windows runner). The
-      # full matrix therefore runs where it gates something: a release commit (its message is the bare version, with
-      # no space), the publication's own validation (inputs.ref) and a manual run. Other pushes and pull requests get
+      # full matrix belongs to the release workflow (inputs.ref) and to manual checks. Other pushes and pull requests get
       # the light matrix: Linux on Node 22 and 24 and Windows on Node 24, which catch nearly every regression quickly.
       # The test suite is split into shards of similar measured duration (scripts/test-durations.json) where it is
       # slowest: unsplit, Windows took 25-40 minutes. The first shard also runs the rest of check:full (type checks,
       # VS Code and package tests) and the real-browser tests; `head-start` is that work in seconds, so the first shard
       # gets fewer test files. macOS is checked on Node.js 24 only (scarce runners; every release also builds two DMGs).
       matrix:
-        include: ${{ fromJSON((inputs.ref || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !contains(github.event.head_commit.message, ' '))) && '[{"os":"ubuntu-latest","node":"22","shard":""},{"os":"ubuntu-latest","node":"24","shard":""},{"os":"macos-latest","node":"24","shard":"1/2","head-start":60},{"os":"macos-latest","node":"24","shard":"2/2","head-start":60},{"os":"windows-latest","node":"22","shard":"1/5","head-start":340},{"os":"windows-latest","node":"22","shard":"2/5","head-start":340},{"os":"windows-latest","node":"22","shard":"3/5","head-start":340},{"os":"windows-latest","node":"22","shard":"4/5","head-start":340},{"os":"windows-latest","node":"22","shard":"5/5","head-start":340},{"os":"windows-latest","node":"24","shard":"1/5","head-start":340},{"os":"windows-latest","node":"24","shard":"2/5","head-start":340},{"os":"windows-latest","node":"24","shard":"3/5","head-start":340},{"os":"windows-latest","node":"24","shard":"4/5","head-start":340},{"os":"windows-latest","node":"24","shard":"5/5","head-start":340}]' || '[{"os":"ubuntu-latest","node":"22","shard":""},{"os":"ubuntu-latest","node":"24","shard":""},{"os":"windows-latest","node":"24","shard":"1/2","head-start":340},{"os":"windows-latest","node":"24","shard":"2/2","head-start":340}]') }}
+        include: ${{ fromJSON((inputs.ref || github.event_name == 'workflow_dispatch') && '[{"os":"ubuntu-latest","node":"22","shard":""},{"os":"ubuntu-latest","node":"24","shard":""},{"os":"macos-latest","node":"24","shard":"1/2","head-start":60},{"os":"macos-latest","node":"24","shard":"2/2","head-start":60},{"os":"windows-latest","node":"22","shard":"1/5","head-start":340},{"os":"windows-latest","node":"22","shard":"2/5","head-start":340},{"os":"windows-latest","node":"22","shard":"3/5","head-start":340},{"os":"windows-latest","node":"22","shard":"4/5","head-start":340},{"os":"windows-latest","node":"22","shard":"5/5","head-start":340},{"os":"windows-latest","node":"24","shard":"1/5","head-start":340},{"os":"windows-latest","node":"24","shard":"2/5","head-start":340},{"os":"windows-latest","node":"24","shard":"3/5","head-start":340},{"os":"windows-latest","node":"24","shard":"4/5","head-start":340},{"os":"windows-latest","node":"24","shard":"5/5","head-start":340}]' || '[{"os":"ubuntu-latest","node":"22","shard":""},{"os":"ubuntu-latest","node":"24","shard":""},{"os":"windows-latest","node":"24","shard":"1/2","head-start":340},{"os":"windows-latest","node":"24","shard":"2/2","head-start":340}]') }}
     runs-on: ${{ matrix.os }}
     # Each current shard takes about 8-12 minutes on a healthy runner. Don't let a stuck fixture hold CI for an hour.
     timeout-minutes: 30
@@ -88,16 +121,24 @@ jobs:
       - name: Real browser startup, full interaction, shared pools, Wallet codes and device approval
         if: ${{ startsWith(matrix.shard, '1/') }}
         run: npm run test:browser
+      # check:full on Node 24 already packaged this exact, tested extension.
+      - uses: actions/upload-artifact@v6
+        if: inputs.ref && matrix.os == 'ubuntu-latest' && matrix.node == '24'
+        with:
+          name: vscode-release-candidate
+          path: dist-vscode/*.vsix
+          if-no-files-found: error
+          retention-days: 7
   desktop-ui:
     # Desktop installers are checked in the full check only (see the check matrix).
-    if: ${{ (inputs.ref || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !contains(github.event.head_commit.message, ' '))) }}
+    if: ${{ inputs.scope != 'engine' && (inputs.ref || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
       actions: read
     env:
-      FRESH_UI: ${{ github.repository == 'webgptorg/promptbook' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/reborn/2026-10' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/tags/v')) }}
+      FRESH_UI: ${{ github.repository == 'webgptorg/promptbook' && github.event_name != 'pull_request' && (inputs.release-tag || github.ref == 'refs/heads/reborn/2026-10' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/tags/v')) }}
     steps:
       - if: env.FRESH_UI == 'true'
         uses: actions/checkout@v6
@@ -118,7 +159,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: webgptorg/app
-          ref: ${{ inputs.app-ref || 'main' }}
+          ref: main
           token: ${{ secrets.PROMPTBOOK_APP_READ_TOKEN }}
           path: app-source
           persist-credentials: false
@@ -163,7 +204,9 @@ jobs:
           - { os: macos-15, arch: arm64 }
           - { os: macos-15-intel, arch: x64 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: ${{ inputs.release-tag != '' && 45 || 25 }}
+    env:
+      RELEASE_TAG: ${{ inputs.release-tag }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -174,29 +217,56 @@ jobs:
           node-version: '24'
           architecture: ${{ matrix.arch }}
           cache: npm
+      - if: inputs.release-tag != ''
+        run: npm run release:validate
       - run: npm ci
+      - name: Cross-compile the engine-owned helper for the release bundle
+        if: inputs.release-tag != '' && matrix.arch == 'x64'
+        run: node scripts/build-computer-helper.mjs --cross
       - run: npm run build
+        env:
+          PTBK_BUILD_PROFILE: ${{ inputs.release-tag != '' && 'staging' || 'development' }}
+          PTBK_REQUIRE_NATIVE_HELPER: ${{ inputs.release-tag != '' && '1' || '0' }}
       - uses: actions/download-artifact@v6
         with:
           name: desktop-engine-ui
           path: ${{ runner.temp }}/desktop-engine-ui
       - run: npm ci --prefix apps/desktop
       - run: npm --prefix apps/desktop test
-      - run: npm --prefix apps/desktop run package:macos
+      - name: Package the unsigned manual-check candidate
+        if: inputs.release-tag == ''
+        run: npm --prefix apps/desktop run package:macos
         env:
           PTBK_DESKTOP_UI_BUNDLE: ${{ runner.temp }}/desktop-engine-ui
-          # Match the release environment, including electron-builder's token-based publisher detection.
           GH_TOKEN: ${{ github.token }}
+      - name: Package the final release DMG once
+        if: inputs.release-tag != ''
+        run: npm --prefix apps/desktop run package:macos -- --release
+        env:
+          PTBK_DESKTOP_UI_BUNDLE: ${{ runner.temp }}/desktop-engine-ui
+          GH_TOKEN: ${{ github.token }}
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       - name: Verify the DMG and run the packaged application
-        run: bash apps/desktop/test/macos-dmg.sh apps/desktop/release/Promptbook-*-macos-${{ matrix.arch }}-unsigned.dmg
+        shell: bash
+        run: |
+          shopt -s nullglob
+          dmgs=(apps/desktop/release/Promptbook-*-macos-${{ matrix.arch }}*.dmg)
+          if [[ ${#dmgs[@]} -ne 1 ]]; then echo "::error::Expected one DMG for this architecture."; exit 1; fi
+          bash apps/desktop/test/macos-dmg.sh "${dmgs[0]}"
       - uses: actions/upload-artifact@v6
         with:
           name: macos-desktop-candidate-${{ matrix.arch }}
           path: apps/desktop/release/*.dmg
           if-no-files-found: error
+          retention-days: 7
+
   windows-installer-regressions:
     # Desktop installers are checked in the full check only (see the check matrix).
-    if: ${{ (inputs.ref || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !contains(github.event.head_commit.message, ' '))) }}
+    if: ${{ inputs.scope != 'engine' && (inputs.ref || github.event_name == 'workflow_dispatch') }}
     # Run the focused regressions early, including the real native dialog and Unicode Windows clipboard.
     runs-on: windows-latest
     timeout-minutes: 15

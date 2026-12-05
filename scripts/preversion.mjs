@@ -31,7 +31,7 @@ if (dependencyProblems.length) {
 }
 
 // The complete test suite is no longer repeated here: the hosted check of the tagged commit runs it on every platform
-// before npm gets the release (scripts/await-commit-check.mjs). A commit whose engine check already failed is refused,
+// inside the tag workflow before npm gets the release. A commit whose engine check already failed is refused,
 // because tagging it would only burn a version number on a known failure.
 if (!gitTaggingDisabled && !['1', 'true'].includes(process.env.PTBK_RELEASE_IGNORE_FAILED_CHECK ?? '')) {
     const { stdout: head } = await execute('git', ['rev-parse', 'HEAD'], { cwd: repositoryRoot });
