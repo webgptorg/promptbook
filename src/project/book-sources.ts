@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import { PtbkError } from '../common/errors.js';
 import { confinePath, sha256, toProjectRelative } from '../common/fs.js';
+import { convertLegacyBook } from '../book/convert.js';
 import { normalizeAgentName } from '../book/references.js';
 import { renderCommitment, renderDeclaration } from '../book/write.js';
 import { renderModelLines, modelOfDocument } from '../book/model.js';
@@ -55,6 +56,38 @@ export function bookContentDiagnostics(text: string, relativePath: string): Book
     else if (document.kind === 'task') add(readTaskBook({ source: text, path: relativePath, relativePath, order: 0, timeZone: 'UTC' })?.diagnostics ?? []);
     else if (document.kind === 'chat') add(parseChatBook(text).diagnostics);
     return diagnostics.sort((a, b) => a.line - b.line);
+}
+
+/**
+ * Parses an App draft with the engine's Book grammar. The old name-line syntax is accepted just as it is when
+ * creating an agent. The result is a project agent Book, never another Book kind or executable UI code.
+ *
+ * @private Book sources
+ */
+export function agentBookDraft(source: string, addressedAgent?: string): {
+    readonly text: string;
+    readonly diagnostics: readonly BookDiagnostic[];
+} {
+    let text = source;
+    let document = parseBook(text);
+    if (document.kind !== 'agent') {
+        const converted = convertLegacyBook(source, 'agents');
+        if (converted.kind === 'converted' && converted.entity === 'agent') {
+            text = converted.content;
+            document = parseBook(text);
+        }
+    }
+    const diagnostics = bookContentDiagnostics(text, 'draft.book');
+    if (document.kind !== 'agent' || !document.name.trim()) {
+        diagnostics.unshift({ line: 1, message: 'The first line must name the agent (AGENT <name>).', severity: 'error' });
+    } else if (addressedAgent !== undefined && normalizeAgentName(document.name) !== normalizeAgentName(addressedAgent)) {
+        diagnostics.unshift({
+            line: document.headerLine + 1,
+            message: 'Keep the name of the selected agent. Renaming a Book changes its identity and references.',
+            severity: 'error',
+        });
+    }
+    return { text, diagnostics };
 }
 
 /**
