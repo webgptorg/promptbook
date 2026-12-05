@@ -1,5 +1,5 @@
 import { legacyReplySteps, replyStep } from '../../chats/reply-steps.js';
-import { AccessDenied, DESKTOP_OWNER } from '../web/access.js';
+import { AccessDenied, DESKTOP_OWNER, newOpaqueId } from '../web/access.js';
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -10,18 +10,21 @@ import { normalizeAgentName, referenceName } from '../../book/references.js';
 import type { ChatActivity, ChatDetail } from '../../chats/service.js';
 import type { ChatSummary } from '../../chats/store.js';
 import { PtbkError, errorMessage } from '../../common/errors.js';
+import { Mutex } from '../../common/mutex.js';
 import { ENGINE_VERSION } from '../../common/version.js';
 import type { ProjectHarnessRecovery } from '../../onboarding/recovery.js';
 import { completedOnboarding } from '../../onboarding/contract.js';
 import type { OnboardingSession } from '../../onboarding/session.js';
 import { MAX_ONBOARDING_UPLOAD_BYTES, type OnboardingFile } from '../../onboarding/uploads.js';
 import type { Agenda } from '../../engine/agenda.js';
+import { agentBookDraft, type BookSource } from '../../project/book-sources.js';
 import type { AgentView, ServiceSnapshot } from '../../engine/snapshot.js';
 import { api, createEngineApiHttpHandler, protocol, type ContractProblem, type ContractResponse, type ContractRoute, type ContractTransportRequest } from '../../vendor/app-platform.js';
 import type { AppSecurityFacts } from '../connection.js';
 import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
 import type { AccessStore, Actor, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
 import { EngineApiState, textDigest, type AgentVisibility } from './state.js';
+import { AppBookHistory, type AppBookRevision } from './book-history.js';
 import { memberHandlers, memberView, MEMBER_ACTIONS } from './members.js';
 import { walletDesktopRoutes, walletLiveRoutes, type WalletLive } from '../web/wallet-live.js';
 import { walletHandlers } from './wallet.js';
@@ -59,6 +62,9 @@ const EVENTS_WAIT_MS = 15_000;
  */
 const MAX_CHOICES = 50;
 const MAX_CHOICE_LENGTH = 1000;
+
+/** A Book in JSON can use up to six wire bytes per source unit, plus the small request envelope. */
+const MAX_BOOK_BODY_BYTES = api.MAX_BOOK_SOURCE_LENGTH * 6 + 4_096;
 
 /** Public editor hints taken from the same language tables the engine parser uses. */
 const BOOK_LANGUAGE_INFO = {
@@ -308,9 +314,18 @@ type Participant = { readonly kind: 'agent' | 'user'; readonly key: string; read
 export class EngineApi {
     private readonly startedAt = new Date().toISOString();
     private readonly agentNames = new Map<string, string>();
+    private readonly bookEdits = new Mutex();
+    private readonly bookHistory: AppBookHistory;
     private stateOpening?: Promise<EngineApiState>;
 
-    public constructor(private readonly deps: EngineApiDeps) {}
+    public constructor(private readonly deps: EngineApiDeps) {
+        this.bookHistory = new AppBookHistory(deps.stateDirectory);
+    }
+
+    /** A running project's Agenda supplies the guarded Book writer. Draft setup and older stubs cannot edit. */
+    private get hasBookEditor(): boolean {
+        return typeof this.deps.agenda?.bookSave === 'function';
+    }
 
     /** Project operations exist only after the regular service takes ownership. */
     private get agenda(): Agenda {
@@ -322,6 +337,7 @@ export class EngineApi {
     private get capabilities(): readonly { readonly id: string; readonly version: number }[] {
         const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : [])];
         if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 },
+            ...(this.hasBookEditor ? [{ id: 'book-editor', version: 1 }] : []),
             ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }, ...(this.deps.walletLive.hasDesktop ? [{ id: 'wallet-desktop', version: 1 }] : [])] : [])];
         return this.deps.onboarding ? [...base, { id: 'files', version: 1 }] : base;
     }
@@ -332,6 +348,14 @@ export class EngineApi {
         const routePath = new URL(request.url).pathname;
         const uploads = request.method === 'POST' && routePath === api.ENGINE_API_PREFIX + '/files';
         const answer = request.method === 'POST' && routePath === api.ENGINE_API_PREFIX + '/onboarding/answer';
+        const agentRoot = api.ENGINE_API_PREFIX + '/agents/';
+        const bookWrite = (request.method === 'POST' && routePath === agentRoot + 'validate')
+            || (request.method === 'PUT' && routePath.startsWith(agentRoot) && routePath.endsWith('/source'));
+        if (bookWrite && this.hasBookEditor) {
+            if (!actor.permissions.includes('agents.write')) return problemResponse('forbidden', { requiredPermission: 'agents.write' });
+            const bounded = await boundBody(request, MAX_BOOK_BODY_BYTES);
+            return bounded ? await handler(bounded) : problemResponse('payload-too-large');
+        }
         if (request.method === 'POST' && routePath.startsWith(api.ENGINE_API_PREFIX + '/ai-tools/')) {
             const bounded = await boundBody(request, 64 * 1024);
             return bounded ? await handler(bounded) : problemResponse('payload-too-large');
@@ -442,7 +466,11 @@ export class EngineApi {
         if (view.role !== 'engine') {
             try {
                 const source = await this.agenda.bookSource({ reference: view.name });
-                revision = opaqueIdOf(source.revision);
+                revision = source.revision;
+                if (this.hasBookEditor) {
+                    const recent = await this.bookHistory.matchingHead(id, source.revision).catch(() => undefined);
+                    if (recent) revision = recent.id;
+                }
                 const persona = commitmentsOf(parseBook(source.text), 'PERSONA')[0]?.value;
                 if (persona) description = persona.replace(/\s+/g, ' ').trim().slice(0, 4096);
                 const stats = await stat(isAbsolute(source.path) ? source.path : join(this.deps.projectRoot, source.path));
@@ -472,6 +500,74 @@ export class EngineApi {
     /** One agent by ID. */
     private async agent(id: string, state: EngineApiState): Promise<ApiAgent | undefined> {
         return (await this.agents(state)).find((agent) => agent.id === id);
+    }
+
+    /** Resolves only the identified agent's project Book; a caller cannot send its filesystem path. */
+    private async readAgentBook(agent: ApiAgent): Promise<BookSource> {
+        return await this.agenda.bookSource({ reference: this.agentNames.get(agent.id) ?? agent.name });
+    }
+
+    /** Projects the live Book and uses the latest App revision only while its exact text still matches the file. */
+    private currentBookRevision(agent: ApiAgent, source: BookSource, known: readonly AppBookRevision[]): AppBookRevision {
+        const recent = known[0];
+        if (recent?.source === source.text) return recent;
+        return { id: source.revision, agentId: agent.id, source: source.text, createdAt: agent.updatedAt, createdBy: agent.createdBy };
+    }
+
+    /** The documented wire response for current agent source. */
+    private bookSourceResponse(revision: AppBookRevision): Outcome {
+        return ok({ agentId: revision.agentId, revisionId: revision.id, source: revision.source, updatedAt: revision.createdAt });
+    }
+
+    /** Refuses an invalid, stale or read-only edit before the real writer is allowed to change the Book. */
+    private async editAgentBook(context: Context): Promise<Outcome> {
+        const { params, state, actor } = context;
+        const { source: input, baseRevisionId } = context.body as { source: string; baseRevisionId: string };
+        return await this.bookEdits.run(async () => {
+            const agent = await this.agent(String(params.agentId), state);
+            if (!agent) return fail('not-found');
+            if (agent.origin === 'system') return fail('agent-engine-owned');
+            const source = await this.readAgentBook(agent);
+            const known = await this.bookHistory.read(agent.id);
+            const current = this.currentBookRevision(agent, source, known);
+            if (current.id !== baseRevisionId) return fail('revision-conflict');
+            const draft = agentBookDraft(input, source.name);
+            const errors = draft.diagnostics.filter(({ severity }) => severity === 'error');
+            if (errors.length) return fail('invalid-book', { diagnostics: errors.slice(0, 50).map(contractDiagnostic) });
+            // Preserve the previous source even if the engine loses power after publishing the Book.
+            if (draft.text === source.text) return this.bookSourceResponse(current);
+            let before: readonly AppBookRevision[];
+            try {
+                before = await this.bookHistory.remember(known, current);
+                const result = await this.agenda.bookSave(
+                    { path: source.path, text: draft.text, revision: source.revision },
+                    { addressedAgent: source.name },
+                );
+                if (!result.saved) return this.bookSourceResponse(current);
+            } catch (error) {
+                const data = error instanceof PtbkError ? error.details.data as { invalidBook?: boolean; diagnostics?: readonly BookDiagnostic[] } | undefined : undefined;
+                if (data?.invalidBook) return fail('invalid-book', { diagnostics: (data.diagnostics ?? []).slice(0, 50).map(contractDiagnostic) });
+                throw error;
+            }
+            const saved = { id: newOpaqueId(), agentId: agent.id, source: draft.text, createdBy: actor.memberId, createdAt: new Date().toISOString() };
+            try {
+                await this.bookHistory.remember(before, saved);
+                return this.bookSourceResponse(saved);
+            } catch {
+                // The Book was already published. A read still finds it by its exact source digest.
+                this.deps.log?.('The Book was saved, but its local App revision metadata could not be written.', 'warning');
+                return this.bookSourceResponse({ ...saved, id: textDigest(draft.text) });
+            }
+        });
+    }
+
+    /** Returns the current source alongside recent snapshots of this agent, newest first. */
+    private async bookRevisions(agent: ApiAgent): Promise<readonly AppBookRevision[]> {
+        if (agent.origin === 'system') return [];
+        const source = await this.readAgentBook(agent);
+        const known = await this.bookHistory.read(agent.id);
+        const current = this.currentBookRevision(agent, source, known);
+        return [current, ...known.filter(({ id }) => id !== current.id)];
     }
 
     /** An agent's activity as the contract's status. */
@@ -943,20 +1039,40 @@ export class EngineApi {
             const agent = await this.agent(String(params.agentId), state);
             return agent ? ok(agent) : fail('not-found');
         },
-        deleteAgent: async ({ params, state }) => {
+        deleteAgent: async ({ params, state }) => await this.bookEdits.run(async () => {
             const agent = await this.agent(String(params.agentId), state);
             if (!agent) return fail('not-found');
             if (agent.origin !== 'content') return fail('agent-engine-owned');
             await this.agenda.agentRemove(this.agentNames.get(agent.id) ?? agent.name);
             await state.forgetAgent(agent.id);
+            await this.bookHistory.forget(agent.id).catch(() => this.deps.log?.('An App Book revision archive could not be removed.', 'warning'));
             return ok({ ...agent, folderId: null, deletedAt: new Date().toISOString() });
-        },
+        }),
         getAgentSource: async ({ params, state }) => {
             const agent = await this.agent(String(params.agentId), state);
             if (!agent) return fail('not-found');
             if (agent.origin === 'system') return ok({ agentId: agent.id, revisionId: agent.currentRevisionId, source: '', updatedAt: agent.updatedAt });
-            const source = await this.agenda.bookSource({ reference: this.agentNames.get(agent.id) ?? agent.name });
-            return ok({ agentId: agent.id, revisionId: agent.currentRevisionId, source: source.text, updatedAt: agent.updatedAt });
+            const source = await this.readAgentBook(agent);
+            const recent = this.hasBookEditor
+                ? await this.bookHistory.matchingHead(agent.id, source.revision).catch(() => undefined)
+                : undefined;
+            return this.bookSourceResponse(
+                recent ? { ...recent, source: source.text } : this.currentBookRevision(agent, source, []),
+            );
+        },
+        validateAgentSource: async ({ body }) => ok(agentBookDraft((body as { source: string }).source).diagnostics.slice(0, 50).map(contractDiagnostic)),
+        updateAgentSource: async (context) => await this.editAgentBook(context),
+        listAgentRevisions: async ({ params, state, query }) => {
+            const agent = await this.agent(String(params.agentId), state);
+            if (!agent) return fail('not-found');
+            const versions = await this.bookRevisions(agent);
+            return page(versions.map(({ id, agentId, createdBy, createdAt }) => ({ id, agentId, createdBy, createdAt })), query);
+        },
+        getAgentRevision: async ({ params, state }) => {
+            const agent = await this.agent(String(params.agentId), state);
+            if (!agent) return fail('not-found');
+            const revision = (await this.bookRevisions(agent)).find(({ id }) => id === params.revisionId);
+            return revision ? ok(revision) : fail('not-found');
         },
         getAgentStatus: async ({ params }) => {
             const status = this.agentStatus(String(params.agentId));

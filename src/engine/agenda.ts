@@ -9,7 +9,7 @@ import { readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { PtbkError, errorMessage } from '../common/errors.js';
 import { formatDuration } from '../common/duration.js';
-import { confinePath, ensureDirectory, pathExists, toProjectRelative } from '../common/fs.js';
+import { confinePath, ensureDirectory, pathExists, toProjectRelative, writeFileAtomic } from '../common/fs.js';
 import { Mutex } from '../common/mutex.js';
 import { creationTimestamp, parseDateTime, formatIsoWithOffset, formatShortTime } from '../common/time.js';
 import { ENGINE_VERSION, detectInstallation } from '../common/version.js';
@@ -17,7 +17,7 @@ import { appendCommitment } from '../book/edit.js';
 import { formatAgentReference, normalizeAgentName, parseReferenceValue, referenceName, toReference } from '../book/references.js';
 import { isCheckPlaceholder, loadSettings, setting, SETTING_SPECS, serializeSettingValue, updatePolicyOf, updateProjectConfig, type BrowserOverrides, type EffectiveSettings, type LoadedSettings } from '../project/config.js';
 import { AgentCatalog, learningPolicyOf, resolveEffectiveAgent, validateAgents, type AgentDefinition } from '../project/agents.js';
-import { readBookSource, type BookSource, type BookSourceQuery } from '../project/book-sources.js';
+import { agentBookDraft, readBookSource, type BookSource, type BookSourceQuery } from '../project/book-sources.js';
 import { validateAttachments } from '../chats/store.js';
 import { materializeAttachments } from '../ui/attachments.js';
 import type { TaskInventoryItem } from '../tasks/views.js';
@@ -3765,7 +3765,10 @@ export class Agenda {
      * revision the editor started from, never over an executing task's source, committed as its own scoped operation.
      * Problematic content is saved with its warnings and handed to ordinary Fixer repair (pending under pause).
      */
-    public async bookSave(input: { readonly path: string; readonly text: string; readonly revision: string; readonly segments?: readonly ComposedSegment[] }): Promise<BookSaveOutcome> {
+    public async bookSave(
+        input: { readonly path: string; readonly text: string; readonly revision: string; readonly segments?: readonly ComposedSegment[] },
+        options?: { readonly addressedAgent: string },
+    ): Promise<BookSaveOutcome> {
         const outcome = await this.publication.run(async (): Promise<BookSaveOutcome> => {
             const current = await readBookSource(this.options.project.root, this.catalog, { path: input.path });
             if (!current.editable) throw new PtbkError(`${current.path} cannot be edited here.`, { kind: 'usage', reason: current.reason });
@@ -3780,6 +3783,18 @@ export class Agenda {
             const absolute = resolve(this.options.project.root, current.path);
             let text = input.text;
             let assets: string[] = [];
+            if (options) {
+                const identity = normalizeAgentName(options.addressedAgent);
+                if (current.kind !== 'agent' || normalizeAgentName(current.name) !== identity) {
+                    throw new PtbkError('The Book no longer defines the selected agent.', { kind: 'conflict' });
+                }
+                const draft = agentBookDraft(text, options.addressedAgent);
+                const diagnostics = draft.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
+                if (diagnostics.length) {
+                    throw new PtbkError('The agent draft cannot be saved.', { kind: 'usage', data: { invalidBook: true, diagnostics } });
+                }
+                text = draft.text;
+            }
             if (input.segments?.some((segment) => segment.type === 'attachment')) {
                 await validateAttachments(input.segments);
                 const directory = join(dirname(absolute), 'assets', basename(absolute).replace(/\.book$/i, ''));
@@ -3788,7 +3803,8 @@ export class Agenda {
                 assets = materialized.files;
             }
             if (text === current.text) return { path: current.path, saved: false, unchanged: true, revision: current.revision, diagnostics: current.diagnostics };
-            await writeFile(absolute, text);
+            if (options) await writeFileAtomic(absolute, text, { mode: (await stat(absolute)).mode & 0o777 });
+            else await writeFile(absolute, text);
             await this.refreshContext();
             const saved = await readBookSource(this.options.project.root, this.catalog, { path: current.path });
             let commit: string | undefined;
