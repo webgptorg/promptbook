@@ -6,6 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import decodeQR from 'qr/decode.js';
+import { deriveEngineFingerprint } from '../dist/app/identity.js';
 import { localSetupBrowser, showOwnerSetup } from '../dist/cli/owner-setup.js';
 import { COMMANDS } from '../dist/cli/registry.js';
 import { parseInvocation } from '../dist/cli/parser.js';
@@ -16,11 +17,11 @@ import { temporaryDirectory, waitFor } from './helpers.mjs';
 /** Terminal-only setup output, separate from any engine logger. */
 function context(env = {}, options = {}, interactive = true, columns = 100) {
     const lines = [];
-    return { env, options, terminal: { interactive, columns: () => columns, unicode: true, style: createStyle(false), write: (line) => lines.push(line) }, lines };
+    return { env, options, terminal: { interactive, pretty: interactive, columns: () => columns, unicode: true, style: createStyle(false), write: (line) => lines.push(line) }, lines };
 }
 
 /** An issued, entirely synthetic setup link. */
-const setup = { kind: 'issued', url: 'https://abcdefghijklmnopqrstuvwxyz.engines.example/setup#setup-secret-test-only', expiresAt: '2030-01-01T12:30:00Z', engineId: 'abcdefghijklmnopqrstuvwxyz', fingerprint: 'ABCD-EFGH-JKMN-PQRS-TVWX' };
+const setup = { kind: 'issued', url: 'https://abcdefghijklmnopqrstuvwxyz.engines.example/setup#setup-secret-test-only', expiresAt: '2030-01-01T12:30:00Z', engineId: 'abcdefghijklmnopqrstuvwxyz', fingerprint: deriveEngineFingerprint('abcdefghijklmnopqrstuvwxyz').formatted };
 
 test('owner setup: local desktop detection refuses SSH, headless hosts and explicit opt-outs', () => {
     assert.equal(localSetupBrowser({}, 'darwin'), true);
@@ -113,6 +114,12 @@ test('owner setup: QR and uncut URL come last, even if the terminal is too narro
         assert.equal(lines.filter((line) => line.includes(setup.url)).length, 1);
         const qrStart = lines.findIndex((line) => line.includes('█'));
         assert.ok(qrStart > lines.findIndex((line) => line.includes(setup.fingerprint)));
+        const fingerprintStart = lines.findIndex((line) => line.startsWith('Engine ID: ')) + 1;
+        assert.ok(fingerprintStart > 0);
+        const grid = lines.slice(fingerprintStart, fingerprintStart + 5);
+        const cells = deriveEngineFingerprint(setup.engineId).cells;
+        assert.deepEqual(grid.map((line) => line.slice(0, 9)), cells.map((row) => row.map((filled) => filled ? '■' : ' ').join(' ')));
+        assert.equal(grid[2].slice(11), setup.fingerprint);
         assert.ok(lines.slice(0, qrStart).some((line) => line.includes('Scan the QR code or open the link below.')));
         assert.equal(lines.some((line) => line.startsWith('╭')), columns === 100);
         const rows = lines.map((line) => line.match(/^│ ([█▀▄ ]+) │$/u)?.[1] ?? line)

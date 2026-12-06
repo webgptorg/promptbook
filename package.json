@@ -1,6 +1,6 @@
 {
     "name": "ptbk",
-    "version": "0.119.0-160",
+    "version": "0.119.0-161",
     "description": "Autonomous AI agendas on your machine. Readable agents, your choice of models, and Git history under your control.",
     "private": false,
     "promptbookVps": [
@@ -102,6 +102,7 @@
     },
     "dependencies": {
         "@scure/bip39": "2.4.0",
+        "franc": "6.2.0",
         "qr": "0.7.2"
     },
     "optionalDependencies": {

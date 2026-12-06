@@ -8,6 +8,7 @@ import { PtbkError } from '../common/errors.js';
 import { readTextIfExists } from '../common/fs.js';
 import { intendedUser, sharedProjectsRoot } from '../common/user-home.js';
 import { canonicalPath, projectAt, runtimePaths, type Project } from '../project/workspace.js';
+import type { ProjectLanguage } from '../project/language.js';
 import { acquireProjectLock } from '../service/records.js';
 import type { LocalModelSelection } from '../inference/picker.js';
 import type { OnboardingActivity } from './contract.js';
@@ -28,6 +29,8 @@ export type OnboardingDraft = {
     readonly deferred: boolean;
     readonly error?: string;
     readonly intent?: string;
+    /** Inferred with the project name from the current brief, not from the owner's UI locale. */
+    readonly projectLanguage?: ProjectLanguage | null;
     readonly fileIds?: readonly string[];
     readonly harnesses?: readonly string[];
     /** Primary working route for bootstrap. Also reads drafts created by the original single-model picker. */

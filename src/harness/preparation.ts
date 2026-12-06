@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { kebabIdentifier } from '../common/naming.js';
+import { normalizeProjectLanguage, projectTranslations, projectTranslationSource, type ProjectLanguage } from '../project/language.js';
 import { redact } from '../common/redact.js';
 import type { ThinkingLevel } from '../project/config.js';
 import { runHarness, type HarnessRunResult } from './run.js';
@@ -127,7 +128,7 @@ export async function functionalCheck(call: PreparatoryCall): Promise<Functional
  *
  * @private harness setup
  */
-export type ProposedName = { readonly title: string; readonly folder: string };
+export type ProposedName = { readonly title: string; readonly folder: string; readonly projectLanguage?: ProjectLanguage | null };
 
 /**
  * Asks a working harness for a project title and a safe folder name from the **meaning** of the initial intent (not its
@@ -140,7 +141,10 @@ export async function proposeProjectName(call: PreparatoryCall, intent: string):
         '# Project name',
         '',
         'Name a new project from the meaning of its brief below (not from its first words, and not from requests such as "please create a project").',
-        'Do not use any tools or read any files. Reply with only one JSON object: {"title": "<short readable title, at most 60 characters>", "folder": "<lowercase-kebab-case folder name, at most 40 characters>"}.',
+        'Do not use tools or read files. Reply with one JSON object with title (at most 60 characters), folder (lowercase kebab case, at most 40 characters), and language (a BCP 47 tag such as cs or fr, or null).',
+        'Infer the working language from the author’s own brief. Ignore product names, filenames, URLs, code and quoted source material, and do not confuse a requested deliverable language with the language of the project. Return null if the brief does not clearly establish one language. Write the title in the detected language when known.',
+        'Only if language is known and is neither English, Czech nor French, include a translations object translating the following values into that language. Keep every key and every {{slot}} literal intact. Use one line per value, preserve all constraints and do not translate filenames or identifiers.',
+        JSON.stringify(projectTranslationSource()),
         '',
         '## Brief',
         '',
@@ -159,7 +163,10 @@ export async function proposeProjectName(call: PreparatoryCall, intent: string):
     const title = typeof data?.title === 'string' ? data.title.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
     const folder = kebabIdentifier(typeof data?.folder === 'string' && data.folder.trim() ? data.folder : title)?.slice(0, 40).replace(/-+$/, '') ?? '';
     if (!title || !folder) throw new Error(`${call.plugin.displayName} did not propose a usable name (${JSON.stringify(result.finalMessage.trim().slice(0, 120) || '(empty)')}).`);
-    return { title, folder };
+    const tag = normalizeProjectLanguage(data?.language);
+    const translations = tag && projectTranslations(data?.translations);
+    const projectLanguage = tag ? { tag, ...(translations ? { translations } : {}) } : data?.language === null ? null : undefined;
+    return { title, folder, ...(projectLanguage !== undefined ? { projectLanguage } : {}) };
 }
 
 /**

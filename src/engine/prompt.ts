@@ -80,7 +80,10 @@ export function renderAgentInstructions(agent: EffectiveAgent): string {
                         instruction.text.split('\n').filter((line) => line.startsWith('## specs/')).join('\n');
                 }
                 const origin = instruction.agent === agent.name ? '' : ` _(inherited from ${instruction.agent})_`;
-                return instructions.length > 1 || origin ? `- ${instruction.text.replace(/\n/g, '\n  ')}${origin}` : instruction.text;
+                const text = instruction.isProjectLanguage
+                    ? `Use ${instruction.text} for the natural-language content you author, including task names and goals, chat names and titles, messages and project briefs. Keep Book keywords, identifiers and quotations intact. Respect an explicitly requested language for a particular deliverable without changing the project's default.`
+                    : instruction.text;
+                return instructions.length > 1 || origin ? `- ${text.replace(/\n/g, '\n  ')}${origin}` : text;
             })
             .join('\n');
         sections.push(`### ${heading}\n\n${body}`);

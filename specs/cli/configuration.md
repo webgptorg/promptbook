@@ -16,6 +16,8 @@ Project-scoped paths resolve relative to the project; CLI paths resolve relative
 
 Load/revalidate before every task and refresh promptly during work and waits. File edits, another terminal's tool command and dashboard saves become effective without restart. New tools can serve current work; changes to an already acquired browser/harness retain its current use only under [runtime consistency](tool-runtime.md). Computer Control disable/remove revokes existing input and observation immediately. Genuine startup-only placement/HTTP settings may still require restart and are labelled as such; that is not permission to make all configuration startup-only.
 
+The optional `language` tag (for example `cs`, `fr` or `pt-BR`) sets the default for newly authored project content. Initialization infers it from the owner's initial brief when clear, without an extra setup question. On start, an older project without the setting can adopt it from its saved original brief if the engine detects one clear language locally. Set `language` explicitly to change the default, or use `null` for no preference. The web and terminal UI locales are separate.
+
 ## Persistence boundaries
 
 Invocation-only CLI overrides and generic temporary runtime controls do not rewrite defaults. Explicit saves are scoped authoring operations. **Tool management is explicitly saved management**, not a temporary runtime-control variant: its changes commit immediately and publish their new revision to the engine. Configuration migrations and deterministic normalization also create their own scoped audit commits, excluding task work. A no-op/read-only load does not commit.

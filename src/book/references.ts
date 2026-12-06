@@ -52,6 +52,11 @@ export function systemAgentOf(normalized: string): SystemAgentName | undefined {
     return SYSTEM_AGENT_BY_NORMALIZED.get(normalized);
 }
 
+/** A built-in value in LANGUAGE, not a reserved name in the agent/task/chat namespace. @private Book language */
+export function isProjectLanguageReference(value: string): boolean {
+    return /^[{@]/.test(value.trim()) && parseReferenceValue(value)?.normalized === 'projectlanguage';
+}
+
 /**
  * A parsed agent reference.
  *

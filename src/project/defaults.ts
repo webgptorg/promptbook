@@ -1,5 +1,6 @@
 import { normalizeAgentName, parseReferenceValue } from '../book/references.js';
 import { isCheckPlaceholder } from './config.js';
+import { projectText, type ProjectLanguage } from './language.js';
 
 /**
  * Default Book of the core agent Adam (shared foundation; ends inheritance with `FROM @Void` and is closed to
@@ -8,7 +9,7 @@ import { isCheckPlaceholder } from './config.js';
  *
  * @private initialization defaults
  */
-export const ADAM_BOOK = `AGENT Adam
+const ADAM_BOOK_BEFORE_PROJECT_LANGUAGE = `AGENT Adam
 FROM @Void
 NOTE The shared foundation of every agent in this project.
 PERSONA You are a careful, honest and capable collaborator working inside a Promptbook project.
@@ -54,6 +55,9 @@ RULE When evaluating an external action, estimate its impact using the reference
 CLOSED
 `;
 
+/** Adam supplies the editable project language default to agents that inherit it. @private initialization defaults */
+export const ADAM_BOOK = ADAM_BOOK_BEFORE_PROJECT_LANGUAGE.replace('FROM @Void\n', 'FROM @Void\nLANGUAGE {Project language}\n');
+
 /**
  * Earlier engine templates of Adam, the verifiable bases for updating an Adam created before template baselines were
  * recorded (newest first).
@@ -61,6 +65,7 @@ CLOSED
  * @private initialization defaults
  */
 export const ADAM_PREVIOUS_BOOKS: readonly string[] = [
+    ADAM_BOOK_BEFORE_PROJECT_LANGUAGE,
     `AGENT Adam
 FROM @Void
 NOTE The shared foundation of every agent in this project.
@@ -369,8 +374,15 @@ export const CORE_AGENTS: ReadonlyArray<{
     readonly aliases?: readonly string[];
     readonly content: (input: CoreBookInput) => string;
     readonly previous?: ReadonlyArray<(input: CoreBookInput) => string>;
+    /** Recognize these engine defaults by an exact match only, not as bases for customized sources. */
+    readonly exactPrevious?: ReadonlyArray<(input: CoreBookInput) => string>;
 }> = [
-    { file: '.core/adam.book', name: 'Adam', content: () => ADAM_BOOK, previous: ADAM_PREVIOUS_BOOKS.map((book) => () => book) },
+    {
+        file: '.core/adam.book', name: 'Adam', content: () => ADAM_BOOK,
+        previous: ADAM_PREVIOUS_BOOKS.filter((book) => book !== ADAM_BOOK_BEFORE_PROJECT_LANGUAGE).map((book) => () => book),
+        // Accept an unchanged clone without metadata, but don't infer that older, edited sources use this baseline.
+        exactPrevious: [() => ADAM_BOOK_BEFORE_PROJECT_LANGUAGE],
+    },
     { file: '.core/router.book', name: ROUTER_NAME, aliases: [LEGACY_ROUTER_NAME], content: (input) => routerBook(input.routerModel), previous: [(input) => routerPreviousBooks(input.routerModel)[0]!] },
     { file: '.core/tasker.book', name: 'Tasker', content: () => TASKER_BOOK, previous: TASKER_PREVIOUS_BOOKS.map((book) => () => book) },
     { file: '.core/teacher.book', name: 'Teacher', content: () => TEACHER_BOOK },
@@ -512,24 +524,25 @@ export const INITIAL_ASSETS = 'specs/_initial';
  *
  * @private initialization defaults
  */
-export function bootstrapTask(options: { blank: boolean; specificationLink: string }): { title: string; description: string } {
-    const link = `[\`${INITIAL_SPECIFICATION}\`](${options.specificationLink})`;
-    if (options.blank) {
+export function bootstrapTask(options: { blank: boolean; specificationLink: string; language?: ProjectLanguage }): { title: string; description: string } {
+    const { blank, language } = options;
+    const spec = `[\`${INITIAL_SPECIFICATION}\`](${options.specificationLink})`;
+    if (blank) {
         return {
-            title: 'Review the initialized project',
+            title: projectText(language, 'review'),
             description: [
-                `The initial specification ${link} is intentionally blank, so do not invent a project purpose.`,
-                'Perform a small project-local readiness review: inspect the initialized project and record a short summary in `docs/promptbook-readiness.md` (what the project contains, how it is validated, anything incomplete or risky).',
-                'Preserve the original specification and existing content. Do not request extra credentials, deploy anything or cause external effects.',
+                projectText(language, 'blankBrief', { spec }),
+                projectText(language, 'reviewGoal', { report: '`docs/promptbook-readiness.md`' }),
+                projectText(language, 'reviewLimits'),
             ].join('\n\n'),
         };
     }
     return {
-        title: 'Transform the project according to the initial specification',
+        title: projectText(language, 'initialize'),
         description: [
-            `Transform this project according to the initial specification in ${link} and its linked assets. Preserve the original specification; create or adapt the project content, agents, checks and follow-up tasks needed to fulfill it.`,
-            'The linked specification is the source of the user\'s intent: read it in full, keep it unchanged, and write any additional specifications or other project files next to it instead of replacing it.',
-            'No sample roles were created for this agenda: create the specialist agents it actually needs in `agents/` (each with a clear PERSONA/GOAL and useful TEAM relationships), add them to Chatter\'s TEAM, and set `routing.defaultAgent` in `ptbk.json` to the most suitable specialist when the default Developer does not exist. Keep every agent the project already has.',
+            projectText(language, 'initializeGoal', { spec }),
+            projectText(language, 'preserveBrief'),
+            projectText(language, 'initializeAgents', { agents: '`agents/`', role: 'PERSONA/GOAL', team: 'TEAM', routing: '`routing.defaultAgent`', config: '`ptbk.json`' }),
         ].join('\n\n'),
     };
 }
