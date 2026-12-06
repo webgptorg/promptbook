@@ -8,6 +8,8 @@
 
 # Unreleased
 
+- Use the initial brief's language for new project content, including the first Expert task, task and chat names and Chatter's briefs. Adam reads the live `language` preference from `ptbk.json` through `LANGUAGE {Project language}` and passes it to its descendants without changing the app's display language.
+
 - Check selected hosted harnesses concurrently in App onboarding and handle sign-ins one at a time. Skip an individual sign-in or key form when another tool passed or can still sign in. The review lists the verified and skipped tools separately.
 - Report a Claude Code executable that cannot start as an installation problem, and explain how to continue when Qwen Code is configured for an OpenAI-compatible API key rather than a Qwen login.
 - Show saved Wallet logins in the App and Console by last use, newest first. Never-used logins follow alphabetically, and waiting requests keep their separate section.

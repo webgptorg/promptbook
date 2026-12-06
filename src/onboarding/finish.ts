@@ -58,7 +58,7 @@ async function initializeStaged(
         argv: [],
     }, {
         projectRoot: built.root,
-        prepared: { projectId: draft.engineId, title: draft.title!, segments: await uploads.segments(draft.intent ?? '', draft.fileIds ?? []), apiHarnesses, local, localDownload: draft.localModel?.download },
+        prepared: { projectId: draft.engineId, title: draft.title!, projectLanguage: draft.projectLanguage, segments: await uploads.segments(draft.intent ?? '', draft.fileIds ?? []), apiHarnesses, local, localDownload: draft.localModel?.download },
     });
     if (result.outcome !== 'ready' || !result.firstTask) {
         throw new PtbkError(result.unresolved[0] ?? 'The project did not pass its setup checks.', { kind: 'setup' });
@@ -129,7 +129,7 @@ export async function finishOnboarding(input: {
     await ensureKnownProject(target, env);
     await launchDaemon(target, { cli: {}, persistent: input.persistent, env });
     await discardPreparedApiKeys(staging.root);
-    await save({ step: 'done', intent: undefined, fileIds: undefined, harnesses: undefined, localModel: undefined, error: undefined });
+    await save({ step: 'done', intent: undefined, projectLanguage: undefined, fileIds: undefined, harnesses: undefined, localModel: undefined, error: undefined });
     await unregisterPersistence(staging).catch(() => undefined);
     await rm(input.uploads.directory, { force: true, recursive: true }).catch(() => undefined);
     await rm(dirname(built.root), { force: true, recursive: true }).catch(() => undefined);

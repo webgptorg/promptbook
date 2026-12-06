@@ -1,4 +1,5 @@
 import { formatAgentReference, parseReferenceValue, referenceName, withUserPing, withoutUserPing } from '../book/references.js';
+import { projectText, type ProjectLanguage } from '../project/language.js';
 import { isHumanFacing, type ChatBook } from './chat-book.js';
 import type { ChatStore } from './store.js';
 
@@ -47,7 +48,7 @@ function sameQuestion(a: string, b: string): boolean {
  *
  * @private chats
  */
-export function conversationChats(store: ChatStore, conversation: string, options: { readonly takenNames: () => ReadonlySet<string> }): TaskChats {
+export function conversationChats(store: ChatStore, conversation: string, options: { readonly takenNames: () => ReadonlySet<string>; readonly language?: ProjectLanguage }): TaskChats {
     return {
         askUser: async () => {
             throw new Error('Advisors of a conversation cannot ask the user; the conversation agent replies to the user itself.');
@@ -56,7 +57,7 @@ export function conversationChats(store: ChatStore, conversation: string, option
             const from = formatAgentReference(referenceName(input.from));
             const to = formatAgentReference(referenceName(input.to));
             const created = await store.create({
-                name: `Consultation: ${referenceName(input.from)} with ${referenceName(input.to)} for ${conversation}`.slice(0, 120),
+                name: projectText(options.language, 'consultChat', { from: referenceName(input.from), to: referenceName(input.to), chat: conversation }).slice(0, 120),
                 members: [from, to],
                 status: 'resolved',
                 links: [`{${conversation}}`],
@@ -82,6 +83,7 @@ export function taskChats(
     task: { readonly name: string; readonly key: string },
     options: {
         readonly takenNames: () => ReadonlySet<string>;
+        readonly language?: ProjectLanguage;
         /** A task-internal consultation Book was created (it belongs to the task's result). */
         readonly onCreated?: (path: string) => void;
         /** The chat the task came from (its questions are asked there). */
@@ -112,7 +114,7 @@ export function taskChats(
                 return { chat: written.chat.name, awaited: written.chat.messages.length, reused: false };
             }
             const created = await store.create({
-                name: `${referenceName(input.agent)} asks: ${input.question.split('\n').find((line) => line.trim())?.trim().slice(0, 70) ?? task.name}`,
+                name: projectText(options.language, 'asks', { agent: referenceName(input.agent), question: input.question.split('\n').find((line) => line.trim())?.trim().slice(0, 70) ?? task.name }),
                 members: ['@User', agentRef],
                 status: 'waiting-for-user',
                 links: [taskRef],
@@ -126,7 +128,7 @@ export function taskChats(
             const from = formatAgentReference(referenceName(input.from));
             const to = formatAgentReference(referenceName(input.to));
             const created = await store.create({
-                name: `Consultation: ${referenceName(input.from)} with ${referenceName(input.to)} on ${task.name}`.slice(0, 120),
+                name: projectText(options.language, 'consultTask', { from: referenceName(input.from), to: referenceName(input.to), task: task.name }).slice(0, 120),
                 members: [from, to],
                 status: 'resolved',
                 links: [taskRef],

@@ -4,6 +4,8 @@ import { ensureDirectory, readJsonIfExists, readTextIfExists, writeFileAtomic, w
 import { ENGINE_VERSION } from '../common/version.js';
 import { rm } from 'node:fs/promises';
 import { canonicalizeConfig, configText, getPath, parseConfigText } from './config.js';
+import { INITIAL_SPECIFICATION } from './defaults.js';
+import { inferProjectLanguage } from './language.js';
 import { prefixedSubject, commitPaths, inspectGit, isPathDirty, readAtHead } from './git.js';
 import { BOOK_MIGRATIONS, BookWorkspace, prepareMigrationPass, preparedDirectory, preparedPath, type PreparedFile } from './book-migrations.js';
 import { planConfigurationMigration } from './migrations.js';
@@ -121,6 +123,15 @@ async function persistPass(
     }
 }
 
+/** Adds an optional language to a legacy project without a setting, using its original brief and no provider call. */
+async function inferSavedLanguage(project: Project, raw: Record<string, unknown>, enabled: boolean | undefined): Promise<string | undefined> {
+    if (!enabled || Object.hasOwn(raw, 'language')) return undefined;
+    const brief = await readTextIfExists(join(project.root, INITIAL_SPECIFICATION)).catch(() => undefined);
+    const language = brief ? await inferProjectLanguage(brief).catch(() => undefined) : undefined;
+    if (language) raw.language = language.tag;
+    return language?.tag;
+}
+
 /**
  * Applies required configuration evolution before affected work, as the shared coordinator of every mutating entry
  * point (engine start and reloads, init, tool management):
@@ -137,7 +148,7 @@ async function persistPass(
  */
 export async function maintainProjectConfiguration(
     project: Project,
-    options: { readonly commit: boolean; readonly env?: NodeJS.ProcessEnv; readonly gitLock?: <T>(action: () => Promise<T>) => Promise<T>; readonly engineVersion?: string; readonly normalize?: boolean },
+    options: { readonly commit: boolean; readonly env?: NodeJS.ProcessEnv; readonly gitLock?: <T>(action: () => Promise<T>) => Promise<T>; readonly engineVersion?: string; readonly normalize?: boolean; readonly inferLanguage?: boolean },
 ): Promise<ConfigurationMaintenance> {
     const env = options.env ?? process.env;
     const gitLock = options.gitLock ?? (async <T>(action: () => Promise<T>) => await action());
@@ -184,6 +195,7 @@ export async function maintainProjectConfiguration(
         const workspace = plan.steps.some((step) => BOOK_MIGRATIONS[step.target]) ? await BookWorkspace.load(project.root, locations) : BookWorkspace.empty(project.root);
         const migrated = prepareMigrationPass(file.raw, plan, workspace);
         const canonical = canonicalizeConfig(migrated.raw);
+        const language = await inferSavedLanguage(project, canonical.raw, options.inferLanguage && canonical.problems.length === 0);
         const prepared = configText(canonical.raw);
         // Active source revisions are protected: a Book with uncommitted edits is never rewritten by the pass.
         const dirty: string[] = [];
@@ -200,8 +212,9 @@ export async function maintainProjectConfiguration(
         const lines = [
             `Migrates the project (ptbk.json${migrated.files.length ? ` and ${migrated.files.length} Book file(s)` : ''}) from ${plan.from}${plan.fromBaseline ? ' (no promptbookVersion: the fixed pre-versioning baseline)' : ''} to ptbk ${plan.to}.`,
             '',
-            ...(plan.steps.length ? plan.steps.map((step) => `Applied ${step.target}: ${step.title}`) : ['No registered migration steps apply; only promptbookVersion advances.']),
+            ...(plan.steps.length ? plan.steps.map((step) => `Applied ${step.target}: ${step.title}`) : [language ? 'No registered migration steps apply.' : 'No registered migration steps apply; only promptbookVersion advances.']),
             ...migrated.notes.flatMap((note) => note.notes.map((text) => `- ${text}`)),
+            ...(language ? [`- Set the project language to ${language} from the original brief.`] : []),
             ...(canonical.corrections.length ? ['', 'Canonical spelling:', ...canonical.corrections.map((correction) => `- ${correction.location}: ${correction.from} → ${correction.to}`)] : []),
             ...(migrated.problems.length ? ['', 'Kept for repair:', ...migrated.problems.map((problem) => `- ${problem.location}: ${problem.message}`)] : []),
         ];
@@ -222,18 +235,20 @@ export async function maintainProjectConfiguration(
     }
     if (options.normalize === false) return {};
     const canonical = canonicalizeConfig(file.raw);
-    if (!canonical.corrections.length) return {};
     const corrections = canonical.corrections.map((correction) => `${correction.location}: ${correction.from} → ${correction.to}`);
+    const language = await inferSavedLanguage(project, canonical.raw, options.inferLanguage && options.commit && canonical.problems.length === 0 && gitInfo.state === 'repository');
+    if (language) corrections.push(`language: set to ${language} from the original brief`);
+    if (!corrections.length) return {};
     if (!options.commit) return { deferred: `Configuration spelling corrections are applied in memory only (--no-commit): ${corrections.join('; ')}.` };
     if (gitInfo.state !== 'repository' || (await isPathDirty(gitInfo.root, project.configPath))) {
-        return { deferred: `Configuration spelling corrections wait until ptbk.json has no uncommitted edits: ${corrections.join('; ')}.` };
+        return { deferred: `Configuration ${language ? 'updates' : 'spelling corrections'} wait until ptbk.json has no uncommitted edits: ${corrections.join('; ')}.` };
     }
     const commit = await persistPass(project, gitInfo.root, {
         kind: 'normalization',
         original,
         prepared: configText(canonical.raw),
-        subject: 'Normalize project configuration',
-        body: ['Deterministic spelling corrections (meaning unchanged):', ...corrections.map((correction) => `- ${correction}`)].join('\n'),
+        subject: language && !canonical.corrections.length ? 'Set the project language from the original brief' : 'Normalize project configuration',
+        body: [language ? 'Configuration updates:' : 'Deterministic spelling corrections (meaning unchanged):', ...corrections.map((correction) => `- ${correction}`)].join('\n'),
         trailers: {},
         env,
         gitLock,

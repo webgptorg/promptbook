@@ -26,6 +26,7 @@ import { applyToolOperationsToConfig, type ToolDraft, type ToolOperation } from 
 import { inspectBrowserTool } from '../../tools/readiness.js';
 import { describeProfileSource, harnessPluginId, harnessVariantOf, INFERENCE_RUNTIME_VARIANTS, toolRuntime, type BrowserToolRecord, type HarnessToolRecord, type InferenceRuntimeVariant, type ToolRecord } from '../../tools/model.js';
 import { INITIAL_ASSETS, INITIAL_SPECIFICATION, bootstrapTask, sampleReadme } from '../../project/defaults.js';
+import { inferProjectLanguage, projectLanguageOf, type ProjectLanguage } from '../../project/language.js';
 import { clearSetupDraft, readSetupDraft, saveSetupDraft } from '../../project/draft.js';
 import { prefixedSubject, commitPaths, inspectGit } from '../../project/git.js';
 import { ensureManifest, inspectLocalInstallation, installLocally, verifyGlobalAvailability } from '../../project/install.js';
@@ -48,7 +49,7 @@ import {
 import { prepareCoreAgents } from '../../project/core-templates.js';
 import { canonicalPath, projectAt, type Project } from '../../project/workspace.js';
 import { HARNESS_PLUGINS, harnessPlugin } from '../../harness/registry.js';
-import { functionalCheck, proposeProjectName, type FunctionalCheck, type PreparatoryCall } from '../../harness/preparation.js';
+import { functionalCheck, proposeProjectName, type FunctionalCheck, type PreparatoryCall, type ProposedName } from '../../harness/preparation.js';
 import { describeLocalPlan, discoverLocalSetup, localPreparatoryCall, planLocalSetup, prepareLocalSetup, type LocalSetupPlan, type LocalSetupResult } from '../../inference/setup.js';
 import { handOverCreated, intendedUser, missingDirectories, sharedProjectsRoot } from '../../common/user-home.js';
 import { kebabIdentifier } from '../../common/naming.js';
@@ -290,7 +291,7 @@ const NEUTRAL_TITLE = 'My project';
  *
  * @private command
  */
-export async function initializeProject(context: CommandContext, options: { projectRoot?: string; fromStart?: boolean; homeOnly?: boolean; embeddedHarness?: ToolDraft & Pick<HarnessToolRecord, 'type' | 'variant'>; prepared?: { readonly projectId?: string; readonly segments: readonly ComposedSegment[]; readonly title: string; readonly apiHarnesses?: ReadonlyMap<string, PreparedApiHarness>; readonly local?: LocalSetupResult; readonly localDownload?: boolean } } = {}): Promise<InitResult> {
+export async function initializeProject(context: CommandContext, options: { projectRoot?: string; fromStart?: boolean; homeOnly?: boolean; embeddedHarness?: ToolDraft & Pick<HarnessToolRecord, 'type' | 'variant'>; prepared?: { readonly projectId?: string; readonly segments: readonly ComposedSegment[]; readonly title: string; readonly projectLanguage?: ProjectLanguage | null; readonly apiHarnesses?: ReadonlyMap<string, PreparedApiHarness>; readonly local?: LocalSetupResult; readonly localDownload?: boolean } } = {}): Promise<InitResult> {
     const { terminal } = context;
     const { embeddedHarness } = options;
     const apiHarnesses = options.prepared?.apiHarnesses;
@@ -363,7 +364,7 @@ export async function initializeProject(context: CommandContext, options: { proj
         /** The project title of a new project (generated, neutral or edited in the final review). */
         title?: string;
         /** The latest generated name and the brief/harness it was generated for (a changed brief names it again). */
-        proposal?: { readonly key: string; readonly title: string; readonly folder: string };
+        proposal?: ProposedName & { readonly key: string };
         /** Whether the user edited the folder name in the final review (no longer replaced by the proposal). */
         folderChosen?: boolean;
         /** Whether the destination folder is a new child named by the wizard (editable in the final review). */
@@ -1137,7 +1138,7 @@ export async function initializeProject(context: CommandContext, options: { proj
         const namer = (state.selected ?? []).find((id) => state.checks.get(id)?.ok);
         const key = `${namer ?? ''}\u0000${brief}`;
         if (state.proposal?.key !== key) {
-            let proposal: { title: string; folder: string };
+            let proposal: ProposedName;
             // An existing or explicitly named folder keeps its own name as the neutral title.
             if (!brief.trim() || !namer) proposal = { title: state.folderEditable ? NEUTRAL_TITLE : basename(state.root), folder: brief.trim() ? projectFolderName(state.intent?.segments) : 'my-project' };
             else {
@@ -1591,6 +1592,14 @@ export async function initializeProject(context: CommandContext, options: { proj
     // choice and the initialization marker. A new configuration records the running engine version.
     const file = await readProjectConfigFile(project);
     const timeZone = setting<string>(await loadSettings(project, { env: context.env }), 'timezone');
+    const config = canonicalizeConfig(file.raw).raw;
+    const suggestedLanguage = options.prepared ? options.prepared.projectLanguage : state.proposal?.projectLanguage;
+    const proposedLanguage = config.language === undefined && newPurpose
+        ? suggestedLanguage === undefined
+            ? await inferProjectLanguage((state.intent?.segments ?? []).flatMap((segment) => segment.type === 'text' ? [segment.text] : []).join('\n')).catch(() => undefined)
+            : suggestedLanguage
+        : undefined;
+    const language = projectLanguageOf(config) ?? proposedLanguage ?? undefined;
     const marker = (file.raw.initialized ?? {}) as { starterTask?: string; installation?: string; engineVersion?: string };
     let firstTask: InitResult['firstTask'];
     const tasksRoot = join(root, tasksDirectory);
@@ -1599,7 +1608,7 @@ export async function initializeProject(context: CommandContext, options: { proj
         const specification = join(root, INITIAL_SPECIFICATION);
         const draftPath = await newTaskPath(tasksRoot, blank ? 'review initialized project' : 'transform project', Date.now(), timeZone);
         const link = relative(dirname(draftPath), specification).split(sep).join('/');
-        const content = bootstrapTask({ blank, specificationLink: link });
+        const content = bootstrapTask({ blank, specificationLink: link, language });
         // A generated name: the readable title plus creation date/time, distinct from every Book of the project.
         const title = generatedName(content.title, { taken: (await BookIndex.load(root, { agents: agentsDirectory, tasks: tasksDirectory })).names(), timeZone });
         await writeFile(draftPath, renderTaskBook({ title, description: content.description, commitments: ['TASK AGENT @Expert', 'TASK ORIGIN initialization'] }), { flag: 'wx' });
@@ -1610,6 +1619,10 @@ export async function initializeProject(context: CommandContext, options: { proj
     if (!file.exists) raw.promptbookVersion = ENGINE_VERSION;
     const set = (key: string, value: unknown): void => setPath(raw, key, serializeSettingValue(SETTING_SPEC_BY_KEY.get(key)!, value));
     if (saveCheck !== undefined) set('execution.check', saveCheck);
+    if (proposedLanguage !== undefined) {
+        set('language', proposedLanguage?.tag ?? null);
+        if (proposedLanguage?.translations) raw.initialized = { ...(raw.initialized as object | undefined), projectLanguage: proposedLanguage };
+    }
     for (const [key, value] of [
         ['traces.isCommitted', tracePolicy.commit],
         ['traces.isVideoIgnored', tracePolicy.ignoreVideos],
