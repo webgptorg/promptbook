@@ -16,6 +16,7 @@ import { harnessPluginId, type HarnessToolRecord } from '../tools/model.js';
 import { completedOnboarding, onboardingReply, type OnboardingPrompt, type OnboardingState, type OnboardingActivity } from './contract.js';
 import { discardPreparedApiKey, prepareApiHarness, readPreparedApiHarness, savePreparedApiKey, type PreparedApiHarness } from './credentials.js';
 import { onboardingTarget, onboardingTargetExists, saveOnboarding, validOnboardingFolder, type OnboardingDraft } from './draft.js';
+import { projectSetupCopy } from './project-setup-copy.js';
 import { HARNESS_TERMINAL_PATH, HarnessLoginTerminal, type TerminalFrame } from './terminal.js';
 import { MAX_ONBOARDING_FILES, type OnboardingFile, type OnboardingUploads } from './uploads.js';
 
@@ -520,7 +521,19 @@ export class OnboardingSession {
         const text = { ...base, kind: 'text' as const, required: true, multiline: false, attachments: false, placeholder: null };
         switch (step) {
             case 'intent':
-                return { ...text, title: 'Project brief', question: 'What are you working on?', initial: intent ?? '', required: false, multiline: true, attachments: true, hint: fileIds?.length ? String(fileIds.length) + ' attachments are saved. New uploads are added after them.' : 'You can attach files. A blank brief creates a skeleton with a readiness review.' };
+                return {
+                    ...text,
+                    title: projectSetupCopy.introduction.title,
+                    question: projectSetupCopy.introduction.question,
+                    placeholder: projectSetupCopy.introduction.placeholder,
+                    initial: intent ?? '',
+                    required: false,
+                    multiline: true,
+                    attachments: true,
+                    hint: fileIds?.length
+                        ? String(fileIds.length) + ' attachments are saved. New uploads are added after them.'
+                        : projectSetupCopy.introduction.emptyHint,
+                };
             case 'harnesses':
                 return { ...base, kind: 'choice', title: 'Harnesses', question: 'Which harnesses should run this project?', multiple: true,
                     hint: 'Choosing a harness authorizes installation for the engine user if needed. The engine checks sign-in and tests the selected tools.',
@@ -531,9 +544,8 @@ export class OnboardingSession {
                 return { ...text, title: 'Project folder', question: 'Choose a new folder name in your Promptbook projects home.', initial: folder ?? 'my-project' };
             case 'review': {
                 const skipped = this.draft.activity?.filter(item => item.status === 'skipped').map(item => item.label);
-                return { ...base, kind: 'confirm', title: 'Create and start', question: 'Create ' + title + ' in ' + folder + ' and start its agenda?',
-                    hint: 'The engine will save the brief and attachments in the project and create the first task for Expert.',
-                    confirmLabel: 'Create and start', declineLabel: 'Review folder',
+                return { ...base, kind: 'confirm', title: projectSetupCopy.review.title, question: projectSetupCopy.review.body,
+                    confirmLabel: projectSetupCopy.review.confirm, declineLabel: projectSetupCopy.review.editFolder,
                     details: [{ label: 'Project', text: title ?? 'My project' }, { label: 'Folder', text: folder ?? 'my-project' },
                         { label: 'AI tools', text: (harnesses ?? []).map(selectionLabel).join(', ') || 'None' },
                         ...(skipped?.length ? [{ label: 'Skipped AI tools', text: skipped.join(', ') }] : []),

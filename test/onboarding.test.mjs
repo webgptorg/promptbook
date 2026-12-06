@@ -59,7 +59,7 @@ test('pending setup serves the signed UI through the gateway and uses the built-
     assert.match(anonymous.headers.get('location'), /sign-in/);
     assert.match(await (await gateway.handle(request(true), connection)).text(), /Platform setup/);
     approved = false;
-    assert.match(await (await gateway.handle(request(true), connection)).text(), /Loading project initialization/);
+    assert.match(await (await gateway.handle(request(true), connection)).text(), /Loading project setup/);
 });
 
 test('an additional harness failure remains visible with the real completed check and review details', async t => {
@@ -84,6 +84,10 @@ test('an additional harness failure remains visible with the real completed chec
     await session.answer(answer(session.state(), { kind: 'text', text: 'browser-project', fileIds: [] }));
     const review = session.state();
     assert.equal(review.canDefer, false);
+    assert.equal(review.prompt.title, 'Review your project setup');
+    assert.match(review.prompt.question, /first task/);
+    assert.equal(review.prompt.confirmLabel, 'Create and start project');
+    assert.equal(review.prompt.declineLabel, 'Edit folder');
     assert.deepEqual(review.prompt.details.map(item => item.label), ['Project', 'Folder', 'AI tools']);
     assert.equal(review.prompt.details[0].text, 'Browser project');
     assert.equal(review.prompt.details[1].text, 'browser-project');
@@ -330,6 +334,12 @@ test('onboarding API keeps uploads and answers private, rejects stale clients, a
     const call = (route, init, actor = owner) => engine.handle(new Request('https://engine.example.test/api/v1' + route, init), actor, access);
     const before = await (await call('/onboarding')).json();
     assert.equal(before.prompt.kind, 'text');
+    assert.equal(before.prompt.title, 'About your project');
+    assert.equal(before.prompt.question, 'What would you like Promptbook to help you with?');
+    assert.match(before.prompt.placeholder, /draft replies/);
+    assert.match(before.prompt.hint, /without a description or files/);
+    assert.equal(before.prompt.required, false);
+    assert.equal(before.prompt.attachments, true);
     assert.equal(before.canDefer, false);
     assert.deepEqual(before.activity, []);
     assert.deepEqual(before.prompt.details, []);

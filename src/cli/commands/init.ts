@@ -46,6 +46,7 @@ import {
     traceIgnoreLines,
     type NestedStrategy,
 } from '../../project/setup.js';
+import { projectSetupCopy } from '../../onboarding/project-setup-copy.js';
 import { prepareCoreAgents } from '../../project/core-templates.js';
 import { canonicalPath, projectAt, type Project } from '../../project/workspace.js';
 import { HARNESS_PLUGINS, harnessPlugin } from '../../harness/registry.js';
@@ -136,7 +137,7 @@ type StepId = 'intent' | 'update' | 'destination' | 'installation' | 'harnesses'
  * Titles of the user-facing steps.
  */
 const STEP_TITLES: Readonly<Record<StepId, string>> = {
-    intent: 'What are you working on?',
+    intent: projectSetupCopy.introduction.title,
     update: 'Promptbook version',
     destination: 'Destination',
     installation: 'Installation',
@@ -145,7 +146,7 @@ const STEP_TITLES: Readonly<Record<StepId, string>> = {
     traces: 'Traces',
     wallet: 'Wallet',
     sync: 'Automatic synchronization',
-    review: 'Review, create and start',
+    review: projectSetupCopy.review.title,
 };
 
 /**
@@ -405,17 +406,17 @@ export async function initializeProject(context: CommandContext, options: { proj
             shown.add('intent');
             const value = answered(
                 await composeRich(terminal, {
-                    frame: frame('intent', draft && !state.intent ? 'your saved draft is restored — edit or submit it' : 'tell me about it; I will set things up and start the first task'),
-                    question: 'What are you working on?',
-                    hint: 'Anything goes: a phrase, a full brief, long pasted text, images or other files. It is saved verbatim in specs/_initial.md and Expert turns it into the project. Leave it empty for a small skeleton with a readiness review.',
-                    placeholder: 'e.g. A weekly newsletter about local birds, published on our website…',
+                    frame: frame('intent', draft && !state.intent ? 'your saved draft is restored — edit or submit it' : 'a few words are enough'),
+                    question: projectSetupCopy.introduction.question,
+                    hint: projectSetupCopy.introduction.emptyHint,
+                    placeholder: projectSetupCopy.introduction.placeholder,
                     initial: state.intent?.segments ?? draft?.segments,
                     attachments: true,
                 }),
             );
             state.intent = { segments: value.segments, source: draft && !state.intent ? 'draft' : 'composer' };
             const attachments = value.segments.filter((segment) => segment.type === 'attachment').length;
-            answers.set('intent', blankIntent(value.segments) ? 'Intent: blank (a skeleton with a readiness review)' : `Intent: ${value.text.length} characters${attachments ? `, ${attachments} attachment${attachments === 1 ? '' : 's'}` : ''} → ${INITIAL_SPECIFICATION}`);
+            answers.set('intent', blankIntent(value.segments) ? 'Project description: none (a starter project)' : `Project description: ${value.text.length} characters${attachments ? `, ${attachments} attachment${attachments === 1 ? '' : 's'}` : ''} → ${INITIAL_SPECIFICATION}`);
         },
         // 2. Optional engine self-update, never displacing or losing the intent.
         update: async () => {
@@ -941,16 +942,22 @@ export async function initializeProject(context: CommandContext, options: { proj
             const start = flag(context, 'start') !== false;
             for (;;) {
                 const summary = [
-                    ...(state.title !== undefined ? [`Title: ${state.title}`] : []),
+                    ...(state.title !== undefined ? [`Project: ${state.title}`] : []),
                     `Destination: ${state.root}${state.folderEditable ? ' (new folder)' : ''}${state.nested ? ` (${state.nested.strategy} child)` : ''}`,
                     ...stepOrder.filter((id) => id !== 'destination' && answers.has(id)).map((id) => answers.get(id)!),
                 ];
                 const choice = answered(
                     await selectOne(terminal, {
-                        frame: { ...frame('review', 'last step: nothing is created until you confirm', 'waiting-user'), summary },
-                        question: state.newProject ? `Create ${state.title ?? 'the project'}${start ? ' and start its agenda' : ''}?` : `Apply this setup${start ? ' and start the agenda' : ''}?`,
+                        frame: { ...frame('review', 'check the destination and settings before you confirm', 'waiting-user'), summary },
+                        question: state.newProject
+                            ? start
+                                ? projectSetupCopy.review.body
+                                : 'Promptbook will create the project and prepare its first task. The project will stay stopped.'
+                            : start
+                                ? 'Apply these settings and start the project?'
+                                : 'Apply these settings without starting the project?',
                         choices: [
-                            { value: 'create' as const, label: state.newProject ? (start ? 'Create and start project' : 'Create project (--no-start)') : start ? 'Apply setup and start' : 'Apply setup (--no-start)' },
+                            { value: 'create' as const, label: state.newProject ? (start ? projectSetupCopy.review.confirm : 'Create project (--no-start)') : start ? 'Apply setup and start' : 'Apply setup (--no-start)' },
                             ...(state.title !== undefined ? [{ value: 'title' as const, label: 'Edit the title', description: state.title }] : []),
                             ...(state.folderEditable ? [{ value: 'folder' as const, label: 'Edit the folder name', description: state.root }] : []),
                         ],
@@ -1933,7 +1940,7 @@ export default async function init(context: CommandContext): Promise<number> {
         const { onboardingFromDashboard } = await import('./onboarding.js');
         const { message, projectRoot } = await onboardingFromDashboard(context);
         context.terminal.write(`${message}\n`);
-        if (projectRoot && context.terminal.prompts) await context.terminal.prompts({ kind: 'complete', frame: { title: 'Pending initialization' }, question: 'Initialization result', completion: { root: projectRoot, ready: true, running: true } });
+        if (projectRoot && context.terminal.prompts) await context.terminal.prompts({ kind: 'complete', frame: { title: projectSetupCopy.name }, question: 'Setup result', completion: { root: projectRoot, ready: true, running: true } });
         return EXIT.success;
     }
     if (flag(context, 'prepare-only')) {
