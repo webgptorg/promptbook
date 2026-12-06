@@ -59,7 +59,7 @@ test('pending setup serves the signed UI through the gateway and uses the built-
     assert.match(anonymous.headers.get('location'), /sign-in/);
     assert.match(await (await gateway.handle(request(true), connection)).text(), /Platform setup/);
     approved = false;
-    assert.match(await (await gateway.handle(request(true), connection)).text(), /Loading project initialization/);
+    assert.match(await (await gateway.handle(request(true), connection)).text(), /Loading project setup/);
 });
 
 test('an additional harness failure remains visible with the real completed check and review details', async t => {
@@ -84,6 +84,10 @@ test('an additional harness failure remains visible with the real completed chec
     await session.answer(answer(session.state(), { kind: 'text', text: 'browser-project', fileIds: [] }));
     const review = session.state();
     assert.equal(review.canDefer, false);
+    assert.equal(review.prompt.title, 'Review your project setup');
+    assert.match(review.prompt.question, /first task/);
+    assert.equal(review.prompt.confirmLabel, 'Create and start project');
+    assert.equal(review.prompt.declineLabel, 'Edit folder');
     assert.deepEqual(review.prompt.details.map(item => item.label), ['Project', 'Folder', 'AI tools']);
     assert.equal(review.prompt.details[0].text, 'Browser project');
     assert.equal(review.prompt.details[1].text, 'browser-project');
@@ -409,16 +413,7 @@ test('the daemon waits without a project, restores a draft, then publishes one a
     await second.request('onboarding-answer', answer(name, { kind: 'text', text: 'Project result', fileIds: [] }));
     await second.request('onboarding-answer', answer(await state(second), { kind: 'text', text: 'project-result', fileIds: [] }));
     await assert.rejects(stat(root), { code: 'ENOENT' });
-    const review = await state(second);
-    assert.equal(review.prompt.title, 'Review your project setup');
-    assert.match(review.prompt.question, /first task/);
-    assert.equal(review.prompt.confirmLabel, 'Create and start project');
-    assert.equal(review.prompt.declineLabel, 'Edit folder');
-    assert.deepEqual(review.prompt.details.slice(0, 2), [
-        { label: 'Project', text: 'Project result' },
-        { label: 'Folder', text: 'project-result' },
-    ]);
-    await second.request('onboarding-answer', answer(review, { kind: 'confirm', confirmed: true }));
+    await second.request('onboarding-answer', answer(await state(second), { kind: 'confirm', confirmed: true }));
     await waitFor(async () => {
         const saved = await readOnboarding(project);
         if (saved.error) throw new Error(saved.error);
