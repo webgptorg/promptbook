@@ -8,7 +8,7 @@
     "gatewayPagesCommit": "fddfd05a05bc8a6888760013f86aedea81758be2",
     "contractExtensions": [
         {
-            "commit": "a871a2596113cbb4ff2f8365650290c0eb755570",
+            "commit": "0da0da7840b7d0753cce1e8d153644dc2cdd0528",
             "fields": ["Task.waitingFor", "WalletRequest.linkedTasks"]
         }
     ],
