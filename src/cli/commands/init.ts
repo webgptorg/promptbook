@@ -19,7 +19,7 @@ import { instanceEnvironment, nativeSetupTool } from '../../engine/harnesses.js'
 import { pluginDefaultRow } from '../../engine/routing.js';
 import { formatModelRow } from '../../book/model.js';
 import { redactUrl } from '../../engine/sync.js';
-import { discoverHarnessChoices, harnessChoices, LOCAL_MODELS, selectionLabel } from '../../onboarding/harness-choices.js';
+import { CUSTOM_LOCAL_MODELS, discoverHarnessChoices, harnessChoices, localModelChoices, localModelOptions, LOCAL_MODELS, selectionLabel, type HarnessDiscovery } from '../../onboarding/harness-choices.js';
 import type { PreparedApiHarness } from '../../onboarding/credentials.js';
 import { editDotEnv } from '../../tools/environment.js';
 import { applyToolOperationsToConfig, type ToolDraft, type ToolOperation } from '../../tools/operations.js';
@@ -51,7 +51,9 @@ import { prepareCoreAgents } from '../../project/core-templates.js';
 import { canonicalPath, projectAt, type Project } from '../../project/workspace.js';
 import { HARNESS_PLUGINS, harnessPlugin } from '../../harness/registry.js';
 import { functionalCheck, proposeProjectName, type FunctionalCheck, type PreparatoryCall, type ProposedName } from '../../harness/preparation.js';
-import { describeLocalPlan, discoverLocalSetup, localPreparatoryCall, planLocalSetup, prepareLocalSetup, type LocalSetupPlan, type LocalSetupResult } from '../../inference/setup.js';
+import { formatBytes } from '../../inference/hardware.js';
+import { customOllamaModels, estimatedSelectedDownload, localModelChoiceId, MAX_LOCAL_MODEL_SELECTIONS, type LocalModelSelection } from '../../inference/picker.js';
+import { combineLocalSetupResults, describeLocalPlan, discoverLocalSetup, localPreparatoryCall, planLocalSetup, prepareLocalSetup, type LocalSetupChoices, type LocalSetupPlan, type LocalSetupResult } from '../../inference/setup.js';
 import { handOverCreated, intendedUser, missingDirectories, sharedProjectsRoot } from '../../common/user-home.js';
 import { kebabIdentifier } from '../../common/naming.js';
 import { WalletSubEngine, type WalletImportPreview, type WalletVerification } from '../../wallet/wallet.js';
@@ -372,6 +374,8 @@ export async function initializeProject(context: CommandContext, options: { proj
         folderEditable: boolean;
         /** The Local models choice: its plan and the outcome of its preparation (a ready one is reused after Back). */
         local?: { plan: LocalSetupPlan; result?: LocalSetupResult };
+        /** The owner's model choices are reused when returning to the picker after a failed check. */
+        localSelections?: readonly LocalModelSelection[];
     } = { purposeRecorded: false, root: option<string>(context, 'subfolder') ? resolve(base, option<string>(context, 'subfolder')!) : base, inspections: new Map(), newProject: false, checks: new Map(), folderEditable: false };
     const preparedLocal = options.prepared?.local;
     if (preparedLocal?.status === 'ready' && preparedLocal.check?.ok) {
@@ -671,7 +675,7 @@ export async function initializeProject(context: CommandContext, options: { proj
                     const hosted = selected.filter((id) => id !== LOCAL_MODELS);
                     await setUpHarnesses(hosted);
                     selected = selected.filter((id) => id === LOCAL_MODELS || hosted.includes(id));
-                    if (selected.includes(LOCAL_MODELS)) await setUpLocalModels(configBefore?.tools ?? []);
+                    if (selected.includes(LOCAL_MODELS)) await setUpLocalModels(tools, discovery);
                     else {
                         state.local = undefined;
                         state.checks.delete(LOCAL_MODELS);
@@ -1206,9 +1210,7 @@ export async function initializeProject(context: CommandContext, options: { proj
      * Host prerequisites happen before the final confirmation and are not undone by cancelling init; project records
      * are written only by the final setup transaction. A ready preparation is reused after Back.
      */
-    const setUpLocalModels = async (tools: readonly ToolRecord[]): Promise<void> => {
-        if (state.local?.result?.status === 'ready') return;
-        const choices = localSetupChoices();
+    const prepareOneLocalModel = async (tools: readonly ToolRecord[], choices: LocalSetupChoices, previouslyDownloaded?: boolean): Promise<LocalSetupResult | undefined> => {
         say(style.muted(`Discovering local model support on this computer${marks.ellipsis}`));
         const discover = async (): Promise<LocalSetupPlan> => planLocalSetup(await discoverLocalSetup(context.env, tools, { ...(choices.endpoint ? { endpoint: choices.endpoint } : {}), ...(choices.runtime ? { runtime: choices.runtime } : {}) }), tools, choices);
         let plan = await discover();
@@ -1230,12 +1232,13 @@ export async function initializeProject(context: CommandContext, options: { proj
         }
         for (const line of describeLocalPlan(plan)) say(`  ${line}`);
         for (const note of plan.notes) say(style.muted(`  ${note}`));
-        const failed = (summary: string, result?: LocalSetupResult): void => {
+        const failed = (summary: string, result?: LocalSetupResult): undefined => {
             state.local = { plan, ...(result ? { result } : {}) };
             state.checks.set(LOCAL_MODELS, { ok: false, summary, durationMs: result?.check?.durationMs ?? 0 });
             say(`${style.error(marks.fail)} Local models: ${summary}`);
+            return undefined;
         };
-        if (options.prepared?.localDownload === false && plan.steps.download) return failed('The previously downloaded model is missing. Review its updated disk requirement.');
+        if (previouslyDownloaded === false && plan.steps.download) return failed('The previously downloaded model is missing. Review its updated disk requirement.');
         if (plan.problems.length) return failed(plan.problems.join(' '));
         // Noninteractively, selecting local models (--harness local-models) is the decision to prepare them.
         if (interactive && (plan.steps.install || plan.steps.start || plan.steps.download)) {
@@ -1262,6 +1265,66 @@ export async function initializeProject(context: CommandContext, options: { proj
         state.local = { plan, result };
         state.checks.set(LOCAL_MODELS, result.check!);
         say(`${style.success(marks.ok)} Local models: ${result.summary}`);
+        return result;
+    };
+
+    /** The Console and paired browser choose from the same host-discovered model options. */
+    const setUpLocalModels = async (tools: readonly ToolRecord[], discovered?: HarnessDiscovery): Promise<void> => {
+        if (state.local?.result?.status === 'ready') return;
+        const choices = localSetupChoices();
+        if (!interactive || choices.model) {
+            await prepareOneLocalModel(tools, choices, options.prepared?.localDownload);
+            return;
+        }
+        const discovery = discovered ?? await discoverHarnessChoices(context.env, tools, choices);
+        for (;;) {
+            const picker = localModelChoices(discovery, state.localSelections);
+            const selected = answered(await selectMany(terminal, {
+                frame: frame('harnesses', 'Choose local models on the engine host'),
+                question: 'Which local models should this project use?',
+                choices: picker.choices.filter((item) => choices.runtime !== 'LM_STUDIO' || item.id !== CUSTOM_LOCAL_MODELS)
+                    .map((item) => ({ value: item.id, label: item.label, description: item.description ?? undefined, featured: item.featured })),
+                initial: picker.initial,
+                minimum: 1,
+            }));
+            const entries = localModelOptions(discovery, state.localSelections);
+            const selections = new Map(entries.filter((item) => selected.includes(localModelChoiceId(item.selection)))
+                .map((item) => [localModelChoiceId(item.selection), item.selection]));
+            if (selected.includes(CUSTOM_LOCAL_MODELS)) {
+                const text = answered(await inputLine(terminal, {
+                    frame: frame('harnesses', 'Add Ollama models'),
+                    question: 'Enter local Ollama model names or tags, separated by commas:',
+                    validate: (value) => customOllamaModels(value) ? undefined : 'Enter valid local model names, not cloud tags or URLs.',
+                }));
+                for (const model of customOllamaModels(text) ?? []) {
+                    const item: LocalModelSelection = entries.find((entry) => entry.selection.runtime === 'OLLAMA' && entry.selection.model.toLowerCase() === model.toLowerCase())?.selection
+                        ?? { runtime: 'OLLAMA', model, download: true };
+                    selections.set(localModelChoiceId(item), item);
+                }
+            }
+            state.localSelections = [...selections.values()];
+            const disk = discovery.hardware?.freeDiskBytes;
+            const estimate = estimatedSelectedDownload(state.localSelections);
+            if (selections.size > MAX_LOCAL_MODEL_SELECTIONS || (disk !== undefined && estimate.bytes * 1.1 > disk)) {
+                say(selections.size > MAX_LOCAL_MODEL_SELECTIONS ? 'Select up to ' + MAX_LOCAL_MODEL_SELECTIONS + ' local models now.'
+                    : 'The selected models need about ' + formatBytes(estimate.bytes) + ' before overhead. The engine host has ' + formatBytes(disk) + ' available.');
+                continue;
+            }
+            const ready: LocalSetupResult[] = [];
+            for (const selection of selections.values()) {
+                const result = await prepareOneLocalModel(tools, {
+                    ...choices, ...selection,
+                    ...(selection.runtime === 'LM_STUDIO' && state.localSelections.some((item) => item.runtime === 'OLLAMA') ? { connectionName: 'codex-lm-studio-local' } : {}),
+                }, selection.download);
+                if (result) ready.push(result);
+            }
+            const result = combineLocalSetupResults(ready);
+            if (result?.check) {
+                state.local = { plan: result.plan, result };
+                state.checks.set(LOCAL_MODELS, result.check);
+            }
+            return;
+        }
     };
 
     /**

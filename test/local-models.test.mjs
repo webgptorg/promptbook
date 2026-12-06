@@ -20,6 +20,7 @@ import { functionalCheck } from '../dist/harness/preparation.js';
 import { harnessPlugin } from '../dist/harness/registry.js';
 import { HarnessSessions } from '../dist/harness/sessions.js';
 import { activeConsumers, digest, inferenceRegistryDirectory, registerConsumer, withHostOperation } from '../dist/inference/host.js';
+import { localModelChoiceId } from '../dist/inference/picker.js';
 import { partialDownloads } from '../dist/inference/downloads.js';
 import { runRuntimeAction } from '../dist/inference/management.js';
 import { acquireInference, admissionDecision, admissionDirectory, admissionQueue, inferenceCapacity } from '../dist/inference/admission.js';
@@ -395,7 +396,7 @@ test('onboarding offers local models last on fresh, cloud-only, and previously p
     assert.deepEqual(picker.initial, ['openai-codex']);
     assert.deepEqual(picker.choices.filter((item) => item.featured).map((item) => item.id), ['openai-codex', 'claude-code', 'local-models']);
     assert.equal(picker.choices.at(-1).id, 'local-models');
-    assert.match(picker.choices.at(-1).description, /14 GB of additional disk/);
+    assert.match(picker.choices.at(-1).description, /gpt-oss:20b.*14 GB to download/);
     ollama.state.models.push(LOCAL_MODEL);
     picker = await offered();
     assert.deepEqual(picker.initial, ['local-models']);
@@ -412,7 +413,7 @@ test('onboarding offers local models last on fresh, cloud-only, and previously p
     assert.deepEqual(harnessChoices(discovery, ['claude-code']).initial, ['claude-code']);
     const unavailable = harnessChoices({ installed: [] });
     assert.ok(unavailable.choices.at(-1).featured);
-    assert.match(unavailable.choices.at(-1).description, /could not be determined/);
+    assert.match(unavailable.choices.at(-1).description, /No model recommendation was found/);
 });
 
 test('interactive ptbk init exposes the same ordered choices, defaults and disk estimate', async (t) => {
@@ -474,18 +475,23 @@ test('browser onboarding accepts a local-only choice, downloads once and resumes
     const state = await reply({ kind: 'text', text: 'NAME_ME:Local herbarium', fileIds: [] });
     assert.ok(api.ENGINE_API_ROUTES.getOnboarding.responses[200].schema.safeParse(state).success, 'strict wire contract');
     assert.equal(state.prompt.choices.at(-1).id, 'local-models');
-    await reply({ kind: 'choice', choiceIds: ['local-models'] });
+    const models = await reply({ kind: 'choice', choiceIds: ['local-models'] });
+    assert.equal(models.prompt.title, 'Local models');
+    assert.ok(api.ENGINE_API_ROUTES.getOnboarding.responses[200].schema.safeParse(models).success);
+    assert.equal(ollama.state.requests.filter((item) => item.path === '/api/pull').length, 0, 'enabling local models is not download consent');
+    await reply({ kind: 'choice', choiceIds: [...models.prompt.initial] });
     await waitFor(() => session.state().prompt !== null);
     assert.equal(session.state().prompt.title, 'Project name', JSON.stringify(session.state()));
     assert.equal(ollama.state.requests.filter((item) => item.path === '/api/pull').length, 1);
     const calls = (await readFile(log, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
     assert.ok(calls.length && calls.every((call) => call.config.model_provider === '"ptbk_local"'));
     const persisted = JSON.parse(await readFile(join(root, 'onboarding.json'), 'utf8'));
-    assert.deepEqual(persisted.localModel, { runtime: 'OLLAMA', model: 'gpt-oss:20b', download: true });
+    assert.deepEqual(persisted.localModel, { runtime: 'OLLAMA', model: 'gpt-oss:20b', download: false, downloadBytes: 14e9 });
     const restored = new OnboardingSession(project, persisted, session.uploads, env, async () => assert.fail('unconfirmed'));
     await restored.answer({ promptId: restored.state().prompt.id, action: 'back' });
-    assert.deepEqual(restored.state().prompt.initial, ['local-models']);
-    assert.match(restored.state().prompt.choices.at(-1).description, /0 GB/);
+    const restoredModels = restored.state().prompt;
+    assert.deepEqual(restoredModels.initial, [localModelChoiceId(persisted.localModel)]);
+    assert.match(restoredModels.choices.find((item) => item.id === restoredModels.initial[0]).description, /0 GB/);
 });
 
 test('paired setup refreshes estimates and refuses an unapproved download if the weights disappeared', async (t) => {
@@ -499,12 +505,54 @@ test('paired setup refreshes estimates and refuses an unapproved download if the
     await assert.rejects(choice(draft.promptId), /prompt has changed/);
     const current = session.state().prompt;
     assert.match(current.choices.at(-1).description, /0 GB/);
+    const { prompt: models } = await choice(current.id);
     ollama.state.models = [];
-    await choice(current.id);
+    await session.answer({ promptId: models.id, action: 'answer', answer: { kind: 'choice', choiceIds: [...models.initial] } });
     await waitFor(() => session.state().prompt !== null);
     assert.match(session.state().prompt.error, /previously downloaded model is missing/);
-    assert.match(session.state().prompt.choices.at(-1).description, /14 GB/);
+    assert.match(session.state().prompt.choices.find((item) => item.id === models.initial[0]).description, /14 GB/);
     assert.ok(ollama.state.requests.every(({ path }) => path !== '/api/pull'));
+});
+
+test('paired setup on a smaller host prepares two selected models and a second project reuses both', async (t) => {
+    const installed = { ...LOCAL_MODEL, name: 'qwen3:4b', model: 'qwen3:4b', size: 2.5e9 };
+    const { root, env: fixture, ollama } = await onboardingHost(t, [installed, CLOUD_MODEL]);
+    const env = { ...fixture,
+        PTBK_HARDWARE_FIXTURE: JSON.stringify({ totalMemoryBytes: 6.4e9, freeMemoryBytes: 5e9, freeDiskBytes: 30e9, accelerator: { kind: 'none' } }) };
+    const catalog = inferenceRegistryDirectory(env);
+    await mkdir(catalog, { recursive: true });
+    const now = Date.now();
+    await writeFile(join(catalog, 'ollama-library-v1.json'), JSON.stringify({ savedAt: now, tags: [
+        { model: 'ministral-3:3b', downloadBytes: 3e9, digest: 'c'.repeat(12), updatedAt: now, contextTokens: 32e3 },
+        { model: 'gemma4:e2b', downloadBytes: 2.3e9, digest: 'd'.repeat(12), updatedAt: now, contextTokens: 32e3 },
+    ] }));
+    const select = (session, ids) => session.answer({ promptId: session.state().prompt.id, action: 'answer', answer: { kind: 'choice', choiceIds: ids } });
+    const expected = ['qwen3:4b', 'ministral-3:3b'];
+    const keys = expected.map((model) => localModelChoiceId({ runtime: 'OLLAMA', model }));
+    for (const [index, rootName] of ['first', 'second'].entries()) {
+        const path = join(root, rootName);
+        await mkdir(path);
+        const session = new OnboardingSession(projectAt(path), { version: 1, engineId: 'a'.repeat(26), step: 'harnesses', promptId: randomUUID(), deferred: false },
+            new OnboardingUploads(join(path, 'uploads')), env, async () => assert.fail('unconfirmed'));
+        t.after(() => session.stop());
+        await session.refreshHarnessPrompt();
+        const state = await select(session, ['local-models']);
+        assert.ok(api.ENGINE_API_ROUTES.getOnboarding.responses[200].schema.safeParse(state).success);
+        assert.deepEqual(new Set(state.prompt.initial), new Set(index === 0 ? [keys[0]] : keys));
+        if (index === 0) {
+            assert.match(state.prompt.choices.find((item) => item.id === keys[1]).description, /Mistral AI \(Europe\).*3.0 GB/);
+            assert.match(state.prompt.choices.find((item) => item.label.startsWith('gemma4:e2b')).description, /Google \(USA\)/);
+        }
+        assert.ok(!state.prompt.choices.some((item) => /cloud/.test(item.label)));
+        await select(session, keys);
+        await waitFor(() => session.state().prompt?.title === 'Project name', { timeoutMs: 20_000 });
+        const outcomes = session.state().activity.filter((item) => keys.includes(item.id));
+        assert.equal(outcomes.length, 2);
+        assert.ok(outcomes.every((item) => item.status === 'done'));
+        const saved = JSON.parse(await readFile(join(path, 'onboarding.json'), 'utf8'));
+        assert.deepEqual(new Set(saved.readyLocalModels.map((item) => item.model)), new Set(expected));
+    }
+    assert.deepEqual(ollama.state.requests.filter((item) => item.path === '/api/pull').map((item) => item.body.model), ['ministral-3:3b']);
 });
 
 test('local models: a local-only init checks and names through the local route, bootstraps Router with runtime=local and adds no hosted route', async (t) => {

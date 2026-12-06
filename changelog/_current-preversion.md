@@ -12,7 +12,7 @@
 
 - Show a Wallet login request or chat question only once in Home attention. The affected tasks keep their waiting state and link to the specific request in the App and Console.
 - Use the initial brief's language for new project content, including the first Expert task, task and chat names and Chatter's briefs. Adam reads the live `language` preference from `ptbk.json` through `LANGUAGE {Project language}` and passes it to its descendants without changing the app's display language.
-
+- Choose multiple local models during App and Console onboarding. The engine shows an exact suggestion for the host, preselects suitable installed models and offers general-purpose Ollama Library candidates from different publishers. Catalog refreshes do not need a Promptbook release, and public metadata is cached with offline fallback. Explicit picks are tested separately and share model downloads across projects using the same Ollama instance. The existing App onboarding protocol renders the model picker without an App update.
 - Check selected hosted harnesses concurrently in App onboarding and handle sign-ins one at a time. Skip an individual sign-in or key form when another tool passed or can still sign in. The review lists the verified and skipped tools separately.
 - Report a Claude Code executable that cannot start as an installation problem, and explain how to continue when Qwen Code is configured for an OpenAI-compatible API key rather than a Qwen login.
 - Show saved Wallet logins in the App and Console by last use, newest first. Never-used logins follow alphabetically, and waiting requests keep their separate section.

@@ -10,11 +10,11 @@ import { intendedUser, sharedProjectsRoot } from '../common/user-home.js';
 import { canonicalPath, projectAt, runtimePaths, type Project } from '../project/workspace.js';
 import type { ProjectLanguage } from '../project/language.js';
 import { acquireProjectLock } from '../service/records.js';
-import type { InferenceRuntimeVariant } from '../tools/model.js';
+import type { LocalModelSelection } from '../inference/picker.js';
 import type { OnboardingActivity } from './contract.js';
 
 /** The persisted transition, independent of any running client. @private onboarding */
-export type DraftStep = 'intent' | 'harnesses' | 'prepare' | 'title' | 'folder' | 'review' | 'create' | 'publish' | 'published' | 'done';
+export type DraftStep = 'intent' | 'harnesses' | 'local-models' | 'local-model-ids' | 'prepare' | 'title' | 'folder' | 'review' | 'create' | 'publish' | 'published' | 'done';
 
 /** Private receipt moved into the final project with its initialized files. @private onboarding */
 export const ONBOARDING_RECEIPT = 'onboarding-engine-id';
@@ -33,8 +33,12 @@ export type OnboardingDraft = {
     readonly projectLanguage?: ProjectLanguage | null;
     readonly fileIds?: readonly string[];
     readonly harnesses?: readonly string[];
-    /** Model accepted with the displayed storage estimate, retained across a service restart. */
-    readonly localModel?: { readonly runtime: InferenceRuntimeVariant; readonly model: string; readonly download: boolean };
+    /** Primary working route for bootstrap. Also reads drafts created by the original single-model picker. */
+    readonly localModel?: LocalModelSelection;
+    /** Exact artifacts accepted with the displayed storage estimates, retained across a service restart. */
+    readonly localModels?: readonly LocalModelSelection[];
+    /** Previously verified models, to rebuild the ready connections if the worker restarts before publication. */
+    readonly readyLocalModels?: readonly LocalModelSelection[];
     readonly title?: string;
     readonly folder?: string;
     readonly activity?: readonly OnboardingActivity[];
