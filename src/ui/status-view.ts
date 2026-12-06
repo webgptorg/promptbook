@@ -326,7 +326,7 @@ export function renderStatusPretty(snapshot: ServiceSnapshot, terminal: Terminal
     }
 
     // The App connection (built per column width so that long values wrap instead of being clipped).
-    const appLines = (inner: number): string[] => appDetailLines(snapshot.app, style, inner, { heartbeatBody: false }).slice(1);
+    const appLines = (inner: number): string[] => appDetailLines(snapshot.app, style, inner, { heartbeatBody: false, unicode }).slice(1);
     const appTone = snapshot.attention?.app ? 'attention' : 'default';
 
     const toolsPanel = (width: number): string[] =>
