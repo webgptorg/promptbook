@@ -6,6 +6,8 @@
 
 # Unreleased
 
+- Complete first-owner setup in the browser tab that paired the project, even when the installer runs over SSH or in PowerShell. The terminal still prints a fallback link and QR code.
+
 - Show saved Wallet logins in the App and Console by last use, newest first. Never-used logins follow alphabetically, and waiting requests keep their separate section.
 - The Wallet works on Windows when the engine was started from PowerShell 7. It showed "Unavailable on this computer" with `Windows data protection failed: ConvertTo-SecureString ... the module could not be loaded`: Windows PowerShell inherited PowerShell 7's `PSModulePath` and could not load its own security module. The Wallet key is now protected through .NET DPAPI directly, without that module and without the inherited module path. Keys saved by earlier versions still load.
 - A project paired with the App no longer opens on "Něco se pokazilo" after initialization. `GET /me` reports `ai-tools.read` and `ai-tools.manage` only to App UI 0.2.6 and newer: the published UI 0.2.5 validates the permission list strictly and refused the whole page.

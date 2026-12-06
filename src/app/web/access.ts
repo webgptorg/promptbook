@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { api, protocol } from '../../vendor/app-platform.js';
 import { PtbkError } from '../../common/errors.js';
-import { encodeBase64Url } from '../encoding.js';
+import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
 import { ensurePrivateDirectory, readPrivateFile, writePrivateFile } from '../files.js';
 
 /**
@@ -36,6 +36,28 @@ export const STEP_UP_WINDOW_MS = 5 * 60_000;
  * @private App gateway
  */
 export const SETUP_LINK_LIFETIME_MS = 30 * 60_000;
+
+/**
+ * How long the pairing tab's setup secret is accepted, counted from registration (`OWNER_HANDOFF_LIFETIME_MS` of the
+ * platform, ADR 0023).
+ *
+ * @private App gateway
+ */
+export const OWNER_HANDOFF_LIFETIME_MS = 30 * 60_000;
+
+/**
+ * Which setup slot opened the owner seat: the engine's own link, or the pairing tab's handoff (ADR 0023).
+ *
+ * @private App gateway
+ */
+export type SetupSlot = 'setup-link' | 'owner-handoff';
+
+/** A setup ceremony lost its slot before the credential could be committed. @private App gateway */
+export class OwnerSetupRefused extends PtbkError {
+    public constructor(public readonly reason: 'owner-exists' | 'setup-link-invalid') {
+        super('The setup link is no longer valid.', { kind: 'usage' });
+    }
+}
 
 /**
  * `lastSeenAt` is persisted at most this often per session.
@@ -190,10 +212,10 @@ export type StoredInvite = { readonly id: string; readonly role: Role; readonly 
 type Joining = { request: AccessRequest; ticketId: string | null; dashboardUserId: string | null; codeDigest: string; pollDigest: string | null; attempts: number; state: 'pending' | 'approved' | 'declined'; credential?: NewPasskey; memberId?: string; passkeyId?: string };
 
 /** Content-free access audit entries, in a durable hash chain. @private App gateway */
-export type AccessAudit = { readonly id: string; readonly seq: number; readonly at: string; readonly actor: { readonly kind: 'member'; readonly memberId: string } | { readonly kind: 'system' }; readonly action: string; readonly target: { readonly kind: string; readonly id: string; readonly name: null } | null; readonly outcome: 'success' | 'denied' | 'failed'; readonly client: StoredSession['client']; readonly prevHash: string | null; readonly details: { readonly code: string } | { readonly method: 'account' | 'api-key' } | null; readonly hash: string };
+export type AccessAudit = { readonly id: string; readonly seq: number; readonly at: string; readonly actor: { readonly kind: 'member'; readonly memberId: string } | { readonly kind: 'system' }; readonly action: string; readonly target: { readonly kind: string; readonly id: string; readonly name: null } | null; readonly outcome: 'success' | 'denied' | 'failed'; readonly client: StoredSession['client']; readonly prevHash: string | null; readonly details: { readonly code: string } | { readonly method: 'account' | 'api-key' } | { readonly via: 'owner-handoff' } | null; readonly hash: string };
 
-/** The additive v2 migration preserves every existing member, passkey, session and pending setup secret. */
-type AccessState = { v: 2; orgId: string; members: StoredMember[]; passkeys: StoredPasskey[]; sessions: StoredSession[]; setup?: { secretDigest: string; expiresAt: string }; joining: Joining[]; spent: { id: string; until: number }[]; acks: HeartbeatAck[]; revocations: HeartbeatAck[]; invites: StoredInvite[]; dashboardRemovals: boolean; audit: AccessAudit[] };
+/** The additive v2 migration preserves every existing member, passkey, session and pending setup secret. `handoff` is the pairing tab's slot, kept like `setup`. */
+type AccessState = { v: 2; orgId: string; members: StoredMember[]; passkeys: StoredPasskey[]; sessions: StoredSession[]; setup?: { secretDigest: string; expiresAt: string }; handoff?: { secretDigest: string; expiresAt: string; registrationId: string }; joining: Joining[]; spent: { id: string; until: number }[]; acks: HeartbeatAck[]; revocations: HeartbeatAck[]; invites: StoredInvite[]; dashboardRemovals: boolean; audit: AccessAudit[] };
 
 /**
  * What the gateway resolved for one request: the member, session and permissions handlers decide by.
@@ -334,6 +356,7 @@ export class AccessStore {
     private prune(state: AccessState, now = Date.now()): void {
         state.sessions = state.sessions.filter(session => this.sessionAlive(session, state, now));
         if (state.setup && Date.parse(state.setup.expiresAt) <= now) delete state.setup;
+        if (state.handoff && Date.parse(state.handoff.expiresAt) <= now) delete state.handoff;
         for (const entry of state.joining) if (entry.state === 'pending' && Date.parse(entry.request.expiresAt) <= now) this.closeRequest(state, entry);
         state.joining = state.joining.filter(entry => entry.state === 'pending' || Date.parse(entry.request.expiresAt) + 86_400_000 > now);
         state.spent = state.spent.filter(entry => entry.until > now);
@@ -379,10 +402,38 @@ export class AccessStore {
         return { secret, expiresAt };
     }
 
-    /** Checks the unconsumed setup secret. */
-    public setupSecretValid(secret: string): boolean { return this.setupValid(this.state, secret); }
-    /** The setup check repeated inside the serialized transaction. */
-    private setupValid(state: AccessState, secret: string): boolean { return Boolean(state.setup && Date.parse(state.setup.expiresAt) > Date.now() && /^[A-Za-z0-9_-]{22}$/.test(secret) && digestsEqual(digest(secret), state.setup.secretDigest)); }
+    /**
+     * Keeps the pairing tab's commitment (`base64url(SHA-256(S))`, ADR 0023) as a second setup slot until 30 minutes after
+     * registration. Ignored once the engine has an owner; nothing else ever re-arms it.
+     */
+    public async acceptOwnerHandoff(commitment: string, registeredAt: string, registrationId: string): Promise<boolean> {
+        const sha256 = decodeBase64Url(commitment);
+        const expiresAt = Date.parse(registeredAt) + OWNER_HANDOFF_LIFETIME_MS;
+        if (sha256?.length !== 32 || !(expiresAt > Date.now())) return false;
+        return await this.mutate(state => {
+            if (state.members.some(member => member.role === 'owner' && member.status === 'active')) return false;
+            state.handoff = { registrationId, secretDigest: Buffer.from(sha256).toString('hex'), expiresAt: new Date(expiresAt).toISOString() };
+            return true;
+        });
+    }
+    /** Only the current registration may accept its pairing tab. A disconnect or opt-out clears the slot. */
+    public async retainOwnerHandoff(registrationId: string | undefined): Promise<void> {
+        await this.mutate(state => {
+            if (!registrationId || state.handoff?.registrationId !== registrationId) delete state.handoff;
+        });
+    }
+    /** Whether the pairing tab's secret could still set up the owner. */
+    public get ownerHandoffLive(): boolean { return Boolean(this.state.handoff && Date.parse(this.state.handoff.expiresAt) > Date.now() && !this.hasOwner); }
+
+    /** Checks the unconsumed setup secret against both slots. */
+    public setupSecretValid(secret: string): boolean { return this.setupSlot(this.state, secret) !== undefined; }
+    /** The setup check repeated inside the serialized transaction; a wrong, expired and spent secret are alike. */
+    private setupSlot(state: AccessState, secret: string): SetupSlot | undefined {
+        if (!/^[A-Za-z0-9_-]{22}$/.test(secret)) return undefined;
+        const candidate = digest(secret);
+        const opens = (slot?: { readonly secretDigest: string; readonly expiresAt: string }): boolean => Boolean(slot && Date.parse(slot.expiresAt) > Date.now() && digestsEqual(candidate, slot.secretDigest));
+        return opens(state.setup) ? 'setup-link' : opens(state.handoff) ? 'owner-handoff' : undefined;
+    }
 
     /** The explicit local reset ends all access, including invitations and waiting ceremonies. */
     public async resetOwner(): Promise<void> {
@@ -390,7 +441,7 @@ export class AccessStore {
             for (const member of state.members) member.status = 'disabled';
             for (const entry of state.joining) this.closeRequest(state, entry);
             state.passkeys = []; state.sessions = []; state.invites = [];
-            delete state.setup;
+            delete state.setup; delete state.handoff;
         });
     }
 
@@ -405,13 +456,18 @@ export class AccessStore {
         state.members.push(member); return member;
     }
 
-    /** Consumes setup and stores its owner/credential atomically. */
-    public async completeSetup(secret: string, credential: NewPasskey): Promise<{ readonly member: StoredMember; readonly passkey: StoredPasskey }> {
+    /** Consumes setup (both slots) and stores its owner/credential atomically, audited with the slot that opened it. */
+    public async completeSetup(secret: string, credential: NewPasskey, client: StoredSession['client'] = null): Promise<{ readonly member: StoredMember; readonly passkey: StoredPasskey; readonly via: SetupSlot }> {
         return await this.mutate(state => {
-            if (!this.setupValid(state, secret) || state.members.some(member => member.status === 'active' && member.role === 'owner')) throw new PtbkError('The setup link is no longer valid.', { kind: 'usage' });
+            const via = this.setupSlot(state, secret);
+            if (state.members.some(member => member.status === 'active' && member.role === 'owner')) throw new OwnerSetupRefused('owner-exists');
+            if (!via) throw new OwnerSetupRefused('setup-link-invalid');
             const member = this.addMemberTo(state, { displayName: 'Owner', role: 'owner' });
             const passkey = this.storePasskey(state, member.id, credential);
-            delete state.setup; return { member, passkey };
+            delete state.setup; delete state.handoff;
+            // Marked, so an owner claimed by code served on the App's origin stays visible (ADR 0023).
+            this.auditIn(state, 'passkey.register', { memberId: member.id, client }, 'passkey', passkey.id, 'success', undefined, via === 'owner-handoff' ? { via } : undefined);
+            return { member, passkey, via };
         });
     }
 
@@ -603,7 +659,7 @@ export class AccessStore {
     }
 
     /** Adds a content-free hash-chained audit record to the same transaction as the access change. */
-    private auditIn(state: AccessState, action: string, actor?: Actor, kind?: string, id?: string, outcome: AccessAudit['outcome'] = 'success', code?: string, details?: AccessAudit['details']): void {
+    private auditIn(state: AccessState, action: string, actor?: { readonly memberId: string; readonly client: StoredSession['client'] }, kind?: string, id?: string, outcome: AccessAudit['outcome'] = 'success', code?: string, details?: AccessAudit['details']): void {
         const previous = state.audit.at(-1);
         const entry: Omit<AccessAudit, 'hash'> = { id: newOpaqueId(), seq: (previous?.seq ?? 0) + 1, at: new Date().toISOString(), actor: actor ? { kind: 'member', memberId: actor.memberId } : { kind: 'system' }, action, target: kind && id ? { kind, id, name: null } : null, outcome, client: actor?.client ?? null, prevHash: previous?.hash ?? null, details: code ? { code } : details ?? null };
         const hash = digest(JSON.stringify([entry.id, entry.seq, entry.at, entry.actor, entry.action, entry.target, entry.outcome, entry.client, entry.prevHash, entry.details]));

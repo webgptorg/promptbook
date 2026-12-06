@@ -71,6 +71,21 @@ test('owner setup: a local opener receives the complete link as one argument; --
     assert.equal(await readFile(captured, 'utf8'), 'unchanged');
 });
 
+test('owner setup: while the pairing tab holds the handoff, the link is printed and no browser opens', { skip: process.platform === 'win32' }, async (t) => {
+    const directory = await temporaryDirectory(t, 'owner setup handoff');
+    const path = join(directory, 'browser');
+    const captured = join(directory, 'arguments.json');
+    await writeFile(path, `#!${process.execPath}\nimport('node:fs').then(fs => fs.writeFileSync(process.env.SETUP_ARGUMENTS, 'opened'));\n`);
+    await chmod(path, 0o755);
+    const c = context({ ...process.env, DISPLAY: ':1', SSH_CONNECTION: '', SSH_CLIENT: '', SSH_TTY: '', PTBK_LOGIN_LOCATION: 'local', PTBK_NO_OPEN: '', PTBK_BROWSER: path, SETUP_ARGUMENTS: captured });
+    await showOwnerSetup(c, { ...setup, handoff: true });
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    assert.equal(await readFile(captured, 'utf8').catch(() => 'not opened'), 'not opened');
+    assert.ok(c.lines.join('').includes(setup.url));
+    assert.match(c.lines.join(''), /Continue in the Promptbook App tab where you copied the install command/);
+    assert.match(c.lines.join(''), /fallback link/);
+});
+
 test('owner setup: browser launch failure preserves the printable link', async () => {
     const c = context({ DISPLAY: ':1', PTBK_BROWSER: '/missing/owner-setup-browser' });
     await showOwnerSetup(c, setup);
@@ -84,8 +99,9 @@ test('owner setup: entry points parse --no-open', () => {
 });
 
 test('service restarts retain UI policy paths and production mode, never pairing codes or test trust', () => {
-    const env = persistentServiceEnvironment({ NODE_ENV: 'production', PTBK_UI_TRUST_POLICY_FILE: '/etc/ptbk/policy.json', PTBK_UI_RELEASE_URL: 'https://ui.example/', PTBK_LINK_CODE: 'secret-link', PTBK_CONFORMANCE_TRUST_FILE: '/tmp/test-trust.json' });
+    const env = persistentServiceEnvironment({ NODE_ENV: 'production', PTBK_OWNER_HANDOFF: 'off', PTBK_UI_TRUST_POLICY_FILE: '/etc/ptbk/policy.json', PTBK_UI_RELEASE_URL: 'https://ui.example/', PTBK_LINK_CODE: 'secret-link', PTBK_CONFORMANCE_TRUST_FILE: '/tmp/test-trust.json' });
     assert.equal(env.NODE_ENV, 'production');
+    assert.equal(env.PTBK_OWNER_HANDOFF, 'off');
     assert.equal(env.PTBK_UI_TRUST_POLICY_FILE, '/etc/ptbk/policy.json');
     assert.equal(env.PTBK_UI_RELEASE_URL, 'https://ui.example/');
     assert.equal(env.PTBK_LINK_CODE, undefined);
