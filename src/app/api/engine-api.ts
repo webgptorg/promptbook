@@ -27,6 +27,7 @@ import { memberHandlers, memberView, MEMBER_ACTIONS } from './members.js';
 import { walletDesktopRoutes, walletLiveRoutes, type WalletLive } from '../web/wallet-live.js';
 import { walletHandlers } from './wallet.js';
 import { taskHandlers, taskKeyOf } from './tasks.js';
+import { tasksByWalletRequest } from '../../engine/task-waits.js';
 import type { UiLoader } from '../web/ui-loader.js';
 import type { ProjectAiTools } from '../ai-tools.js';
 import { HARNESS_VARIANTS, THINKING_LEVELS } from '../../tools/model.js';
@@ -810,7 +811,10 @@ export class EngineApi {
     /** The handlers by route ID. */
     private readonly handlers: Readonly<Record<string, (context: Context) => Promise<Outcome>>> = {
         ...taskHandlers(includeHistory => this.agenda.taskReadSnapshot(includeHistory), opaqueIdOf, page),
-        ...walletHandlers(() => this.agenda.wallet),
+        ...walletHandlers(() => this.agenda.wallet, async () => {
+            const grouped = tasksByWalletRequest(await this.agenda.taskInventory());
+            return new Map([...grouped].map(([requestId, tasks]) => [requestId, tasks.map(({ ref, title }) => ({ taskId: opaqueIdOf(taskKeyOf(ref, title)), name: title.slice(0, 512) }))]));
+        }),
         ...memberHandlers(() => this.deps.hostname(), page),
         listAiTools: async () => await this.deps.aiTools!.list(),
         getAiTool: async ({ params }) => await this.deps.aiTools!.get(String(params.aiToolId)),

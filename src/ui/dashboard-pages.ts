@@ -5,6 +5,7 @@ import type { HarnessSessionRecord } from '../harness/sessions.js';
 import type { CachePreview, SwapPlan } from '../engine/health.js';
 import { formatBytes, formatMiB } from '../engine/health.js';
 import type { CurrentWorkView, ServiceSnapshot } from '../engine/snapshot.js';
+import { tasksByWalletRequest } from '../engine/task-waits.js';
 import { TASK_SORT_FIELDS, describeTaskFilter, filterTasks, groupSupportingWork, isSupportingWork, isTaskFilterActive, sortTasks, type TaskFilter, type TaskInventoryItem, type TaskSortField } from '../tasks/views.js';
 import { highlightKinds } from '../book/highlight.js';
 import { bookHighlightStyle, terminalSafe, truncate, wrap } from './ansi.js';
@@ -611,6 +612,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
             const wallet = snapshot.wallet;
             if (!wallet) return { title: 'Wallet', context: 'Website logins of this project', body: [style.muted('This engine does not report a Wallet (another ptbk version).')], legend: back };
             const items = walletItems(wallet);
+            const waitingTasks = tasksByWalletRequest<Pick<TaskInventoryItem, 'title' | 'readiness' | 'waitingFor'>>(context.inventory ?? snapshot.queue);
             const time = (iso?: string): string => (iso ? formatShortTime(Date.parse(iso)) : '');
             const body: string[] = [
                 `${style.muted('State     ')} ${wallet.state === 'ready' ? style.success(wallet.summary) : wallet.state === 'unavailable' ? style.error(wallet.summary) : style.warning(wallet.summary)}`,
@@ -629,6 +631,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
                 return pointer(focused);
             };
             for (const action of wallet.pending) {
+                const tasks = waitingTasks.get(action.id)?.map((task) => task.title) ?? action.tasks;
                 const problem =
                     action.problem === 'rejected'
                         ? 'the saved login was rejected'
@@ -640,7 +643,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
                               ? `the login form asks for ${(action.fields ?? []).join(', ') || 'more fields'}`
                               : 'no saved login';
                 // A request marked as seen keeps waiting here; only its alert ended.
-                body.push(`${row()} ${action.origin}${action.account ? ` · ${action.account}` : ''} ${style.warning(`· ${problem}`)}${style.muted(` · ${action.tasks.length ? `for ${action.tasks.join(', ')}` : 'requested'} · since ${time(action.createdAt)}${action.requests > 1 ? ` · ${action.requests}×` : ''}`)}${action.seenAt ? style.muted(` · seen ${time(action.seenAt)}, still waiting`) : style.warning(' · new')}`);
+                body.push(`${row()} ${action.origin}${action.account ? ` · ${action.account}` : ''} ${style.warning(`· ${problem}`)}${style.muted(` · ${tasks.length ? `for ${tasks.join(', ')}` : 'requested'} · since ${time(action.createdAt)}${action.requests > 1 ? ` · ${action.requests}×` : ''}`)}${action.seenAt ? style.muted(` · seen ${time(action.seenAt)}, still waiting`) : style.warning(' · new')}`);
                 // Authentication (this request) and tab ownership (its manual sign-in) are separate states.
                 const control = [...(snapshot.tabControls ?? [])].reverse().find((candidate) => candidate.request === action.id);
                 if (control) body.push(...tabControlLines(control, context, style));
@@ -945,20 +948,29 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
                     const result = snapshot.results.recent.find((candidate) => candidate.ref === item.ref);
                     if (result) body.push(`    ${style.muted('Result')} ${result.outcome.startsWith('completed') ? style.success(result.outcome) : result.outcome === 'failed' ? style.error(result.outcome) : style.warning(result.outcome)} ${style.muted(formatShortTime(Date.parse(result.endedAt)))} ${truncate(result.summary, width - 30)}${result.commit ? style.muted(` · ${result.commit.slice(0, 8)}`) : ''}`);
                     // The task's pending question is the same one its chat shows; answering here answers it there.
-                    const question = item.waitingChat ? snapshot.chats.waiting.find((chat) => chat.name === item.waitingChat) : undefined;
-                    if (question?.awaiting) body.push(`    ${style.warning(`${marks.warn} ${question.awaiting.sender} asks:`)} ${question.awaiting.text.split('\n').filter(Boolean).at(-1) ?? ''}`, `    ${style.muted(`A answers in {${question.title ?? question.name}}`)}`);
+                    const wait = item.waitingFor;
+                    const requestId = wait?.kind === 'wallet' ? wait.requestId : undefined;
+                    const request = snapshot.wallet?.pending.find(({ id }) => id === requestId);
+                    if (request) body.push(`    ${style.muted(`Wallet login for ${request.origin} · L opens this request`)}`);
+                    const chatName = wait?.kind === 'chat-question' ? wait.chatId : item.waitingChat;
+                    const question = snapshot.chats.waiting.find((chat) => chat.name === chatName);
+                    const ping = wait?.kind === 'chat-question' ? question?.pings?.find(({ id }) => id === wait.questionId) : question?.awaiting;
+                    if (question && ping) body.push(`    ${style.muted(`${ping.sender} asks:`)} ${ping.text.split('\n').filter(Boolean).at(-1) ?? ''}`, `    ${style.muted(`A opens {${question.title ?? question.name}}`)}`);
                 }
             });
             // Filtering is a view only: clearing it makes every task (distant and completed ones included) reachable again.
             const filtered = isTaskFilterActive(page.filter);
             if (!items.length && !presentation.supporting) body.push(style.muted(filtered ? `No task matches ${describeTaskFilter(page.filter)}; X clears the filter and shows all ${context.inventory.length} tasks.` : 'No tasks yet; press T to talk to Tasker.'));
             if (presentation.supporting && presentation.firstSupporting === undefined) body.push('', style.muted(`Supporting system work: ${presentation.supporting} task${presentation.supporting === 1 ? '' : 's'} (W shows ${presentation.supporting === 1 ? 'it' : 'them'})`));
+            const focusedWait = items[page.focus]?.waitingFor;
+            const walletId = focusedWait?.kind === 'wallet' ? focusedWait.requestId : undefined;
+            const walletLink = snapshot.wallet?.pending.some(({ id }) => id === walletId) ? 'L Wallet request · ' : '';
             return {
                 title: 'Tasks',
                 context: `${filtered ? `${items.length} of ${context.inventory.length} tasks · filtered by ${describeTaskFilter(page.filter)}` : `${items.length} tasks${presentation.supporting && presentation.firstSupporting === undefined ? ` + ${presentation.supporting} supporting` : ''}`} · ${page.sort === 'smart' ? 'smart order: current, coming up, recent, distant, history' : `sorted by ${page.sort}`}${page.descending ? ' (reversed)' : ''} · viewer order only, never scheduling`,
                 body,
                 anchor,
-                legend: `↑↓ choose · Enter ${page.detail ? 'hide' : 'show'} details · ${items[page.focus]?.waitingChat ? 'A answer · ' : ''}${items[page.focus]?.source ? 'E edit source · O external activity · ' : ''}S sort (${TASK_SORT_FIELDS.length}) · D reverse · F find · R status · G agent · K kind · P purpose · W ${page.showSupporting ? 'hide' : 'show'} system work${filtered ? ' · X clear filter' : ''} · T Tasker · ${back}`,
+                legend: `↑↓ choose · Enter ${page.detail ? 'hide' : 'show'} details · ${items[page.focus]?.waitingChat ? 'A open chat · ' : ''}${walletLink}${items[page.focus]?.source ? 'E edit source · O external activity · ' : ''}S sort (${TASK_SORT_FIELDS.length}) · D reverse · F find · R status · G agent · K kind · P purpose · W ${page.showSupporting ? 'hide' : 'show'} system work${filtered ? ' · X clear filter' : ''} · T Tasker · ${back}`,
             };
         }
         case 'usage': {
