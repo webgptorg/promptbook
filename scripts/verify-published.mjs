@@ -152,6 +152,35 @@ export async function waitForPublishedMetadata(release, {
     }
 }
 
+/** How long an installation keeps retrying a tarball that the registry metadata already lists. */
+const tarballPropagationTimeout = 5 * 60_000;
+
+/**
+ * Runs `operation` again while it fails with a temporary registry error, within a bounded deadline. The metadata and
+ * the tarball are served separately: 0.119.0-164 failed with `404 Not Found - GET .../ptbk-0.119.0-164.tgz` seconds
+ * after its metadata appeared, and the tarball was available moments later.
+ */
+export async function retryRegistryOperation(operation, {
+    description,
+    wait = waitForRetry,
+    now = () => performance.now(),
+    log = message => process.stdout.write(`${message}\n`),
+    timeoutMs = tarballPropagationTimeout,
+    intervalMs = propagationInterval,
+} = {}) {
+    const deadline = now() + timeoutMs;
+    while (true) {
+        try {
+            return await operation();
+        } catch (error) {
+            const remaining = deadline - now();
+            if (!isRetryableRegistryError(error) || remaining <= 0) throw error;
+            log(`Waiting for npm registry propagation (${description}): ${registryErrorCode(error) || error.message}`);
+            await wait(Math.min(intervalMs, remaining));
+        }
+    }
+}
+
 /** Verifies exact registry metadata and local/global installs through the default tag or the exact older version. */
 export async function verifyPublished(release, { exactOnly = false } = {}) {
     release ||= await validateRelease();
@@ -166,11 +195,11 @@ export async function verifyPublished(release, { exactOnly = false } = {}) {
         // Set the default tag explicitly so ambient npm configuration cannot select another channel.
         const installArguments = ['--ignore-scripts', '--no-audit', '--no-fund', '--tag=latest', ...registryArguments, exactOnly ? `ptbk@${release.version}` : 'ptbk'];
         const selector = exactOnly ? 'version-pinned' : 'default';
-        await executeNpm(['install', ...installArguments], { cwd: local, timeout: 60_000 });
+        await retryRegistryOperation(() => executeNpm(['install', ...installArguments], { cwd: local, timeout: 60_000 }), { description: 'local installation' });
         const localExecutable = process.platform === 'win32' ? join(local, 'node_modules', 'ptbk', 'bin', 'ptbk.js') : join(local, 'node_modules', '.bin', 'ptbk');
         const installed = await execute(process.platform === 'win32' ? process.execPath : localExecutable, process.platform === 'win32' ? [localExecutable, '--version'] : ['--version'], { cwd: local, timeout: 15_000 });
         assert.equal(installed.stdout.trim(), release.version, `The ${selector} registry-installed local executable reports a different version.`);
-        await executeNpm(['install', '--global', '--prefix', prefix, ...installArguments], { cwd: local, timeout: 60_000 });
+        await retryRegistryOperation(() => executeNpm(['install', '--global', '--prefix', prefix, ...installArguments], { cwd: local, timeout: 60_000 }), { description: 'global installation' });
         const globalExecutable = process.platform === 'win32' ? join(prefix, 'node_modules', 'ptbk', 'bin', 'ptbk.js') : join(prefix, 'bin', 'ptbk');
         const installedGlobal = await execute(process.platform === 'win32' ? process.execPath : globalExecutable, process.platform === 'win32' ? [globalExecutable, '--version'] : ['--version'], { cwd: local, timeout: 15_000 });
         assert.equal(installedGlobal.stdout.trim(), release.version, `The ${selector} registry-installed global executable reports a different version.`);

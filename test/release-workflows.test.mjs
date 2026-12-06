@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { findKnownEngineCheckFailure } from '../scripts/known-check-failure.mjs';
 import { selectTestShard } from '../scripts/test.mjs';
-import { isAlreadyPublished, publicationChannel, waitForPublishedMetadata } from '../scripts/verify-published.mjs';
+import { isAlreadyPublished, publicationChannel, retryRegistryOperation, waitForPublishedMetadata } from '../scripts/verify-published.mjs';
 import { ROOT } from './helpers.mjs';
 
 /** Reads the `scripts` of the package.json in `directory` (relative to the repository root). */
@@ -182,4 +182,21 @@ test('the Android branch check leaves a version commit to its release workflow',
     // The release workflow builds the APK of the tag; a second Android job on the version push only held a runner.
     const workflow = await readFile(join(ROOT, '.github', 'workflows', 'android.yml'), 'utf8');
     assert.match(workflow, /\n  android:\n(?: +#.*\n)+ +if: \$\{\{ github\.event_name != 'push' \|\| contains\(github\.event\.head_commit\.message, ' '\) \}\}\n/);
+});
+
+test('a registry installation retries a tarball that is not served yet, but not other failures', async () => {
+    // 0.119.0-164: the metadata listed the version, then the install got `404 Not Found - GET .../ptbk-0.119.0-164.tgz`.
+    const missing = Object.assign(new Error('Command failed'), { stderr: 'npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/ptbk/-/ptbk-1.0.0.tgz' });
+    let clock = 0;
+    const options = { description: 'test', wait: async (ms) => { clock += ms; }, now: () => clock, log: () => {}, timeoutMs: 60_000, intervalMs: 10_000 };
+    let attempts = 0;
+    assert.equal(await retryRegistryOperation(async () => { if (++attempts < 3) throw missing; return 'installed'; }, options), 'installed');
+    assert.equal(attempts, 3);
+    clock = 0;
+    await assert.rejects(retryRegistryOperation(async () => { throw missing; }, options), /Command failed/);
+    assert.equal(clock, 60_000);
+    let refused = 0;
+    const denied = Object.assign(new Error('denied'), { stderr: 'npm error code E403' });
+    await assert.rejects(retryRegistryOperation(async () => { refused++; throw denied; }, options), /denied/);
+    assert.equal(refused, 1);
 });
