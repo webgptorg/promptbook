@@ -38,7 +38,7 @@ ptbk connect --onboarding <engine-id> --link '<pairing-url>'
 ptbk connect --onboarding <engine-id> --setup-link
 ~~~
 
-A single invocation can start the service, pair it and show the owner setup link. In an interactive terminal the paired initializer shows it automatically, with a QR, and opens it on the local desktop. `--setup-link` also requests explicit JSON output for automation; `--no-open` keeps it in the terminal.
+A single invocation can start the service, pair it and show the owner setup link. The paired initializer opens it in the default browser from an interactive local Windows, macOS or graphical Linux terminal. The terminal ends with a QR code and the full link, even when automatic opening is unavailable. `--setup-link` also requests explicit JSON output for automation; `--no-open` keeps it in the terminal.
 
 The human-readable result directs paired installations to that first-access link and browser setup. It explicitly confirms pairing before project setup and presents `ptbk onboarding --id` as the terminal alternative. Closing the invoking terminal does not stop the background engine or discard the draft. JSON output and the standalone `init`/`connect` commands are unchanged.
 
