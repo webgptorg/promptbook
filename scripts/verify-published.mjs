@@ -152,13 +152,31 @@ export async function waitForPublishedMetadata(release, {
     }
 }
 
-/** How long an installation keeps retrying a tarball that the registry metadata already lists. */
-const tarballPropagationTimeout = 5 * 60_000;
+/**
+ * How long an installation keeps retrying a tarball that the registry metadata already lists. npm's CDN caches a 404
+ * for `max-age=300`, so this outlasts one cached miss.
+ */
+const tarballPropagationTimeout = 7 * 60_000;
+
+/**
+ * Waits until the registry serves the release tarball, asking with a unique query string. Requesting the plain URL too
+ * early is what broke 0.119.0-164: npm's CDN cached that 404 (`max-age=300`) for every user, and the verification
+ * itself failed. A cache-busting probe never touches the cache entry that installations use.
+ */
+export async function waitForPublishedTarball(tarball, {
+    fetchTarball = (url) => fetch(url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(15_000) }),
+    ...options
+} = {}) {
+    await retryRegistryOperation(async () => {
+        const response = await fetchTarball(`${tarball}?ptbk-release-check=${Date.now()}`);
+        if (!response.ok) throw Object.assign(new Error(`The registry answered ${response.status} for ${tarball}.`), { code: response.status === 404 ? 'E404' : response.status >= 500 || response.status === 429 ? `E${response.status}` : `HTTP${response.status}` });
+    }, { description: 'release tarball', ...options });
+}
 
 /**
  * Runs `operation` again while it fails with a temporary registry error, within a bounded deadline. The metadata and
- * the tarball are served separately: 0.119.0-164 failed with `404 Not Found - GET .../ptbk-0.119.0-164.tgz` seconds
- * after its metadata appeared, and the tarball was available moments later.
+ * the tarball are served separately: 0.119.0-164 failed with `404 Not Found - GET .../ptbk-0.119.0-164.tgz` after its
+ * metadata appeared.
  */
 export async function retryRegistryOperation(operation, {
     description,
@@ -184,7 +202,8 @@ export async function retryRegistryOperation(operation, {
 /** Verifies exact registry metadata and local/global installs through the default tag or the exact older version. */
 export async function verifyPublished(release, { exactOnly = false } = {}) {
     release ||= await validateRelease();
-    await waitForPublishedMetadata(release, { exactOnly });
+    const metadata = await waitForPublishedMetadata(release, { exactOnly });
+    await waitForPublishedTarball(metadata['dist.tarball']);
     const temporary = await mkdtemp(join(tmpdir(), 'ptbk-registry-'));
     try {
         const local = join(temporary, 'local project');

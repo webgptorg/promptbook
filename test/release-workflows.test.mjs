@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { findKnownEngineCheckFailure } from '../scripts/known-check-failure.mjs';
 import { selectTestShard } from '../scripts/test.mjs';
-import { isAlreadyPublished, publicationChannel, retryRegistryOperation, waitForPublishedMetadata } from '../scripts/verify-published.mjs';
+import { isAlreadyPublished, publicationChannel, retryRegistryOperation, waitForPublishedMetadata, waitForPublishedTarball } from '../scripts/verify-published.mjs';
 import { ROOT } from './helpers.mjs';
 
 /** Reads the `scripts` of the package.json in `directory` (relative to the repository root). */
@@ -199,4 +199,18 @@ test('a registry installation retries a tarball that is not served yet, but not 
     const denied = Object.assign(new Error('denied'), { stderr: 'npm error code E403' });
     await assert.rejects(retryRegistryOperation(async () => { refused++; throw denied; }, options), /denied/);
     assert.equal(refused, 1);
+});
+
+test('the tarball is awaited with a cache-busting probe, so an early 404 is never cached for installations', async () => {
+    // npm's CDN cached the 404 of a too-early request for the plain URL (max-age=300), for users and for the verification.
+    const tarball = 'https://registry.npmjs.org/ptbk/-/ptbk-1.0.0.tgz';
+    const requested = [];
+    let clock = 0;
+    const options = { wait: async (ms) => { clock += ms; }, now: () => clock, log: () => {}, timeoutMs: 60_000, intervalMs: 10_000 };
+    await waitForPublishedTarball(tarball, { ...options, fetchTarball: async (url) => { requested.push(url); return { ok: requested.length > 2, status: requested.length > 2 ? 200 : 404 }; } });
+    assert.equal(requested.length, 3);
+    for (const url of requested) assert.match(url, /^https:\/\/registry\.npmjs\.org\/ptbk\/-\/ptbk-1\.0\.0\.tgz\?ptbk-release-check=\d+$/);
+    clock = 0;
+    await assert.rejects(waitForPublishedTarball(tarball, { ...options, fetchTarball: async () => ({ ok: false, status: 403 }) }), /answered 403/);
+    assert.equal(clock, 0);
 });
