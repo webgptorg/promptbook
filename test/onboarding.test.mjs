@@ -330,6 +330,12 @@ test('onboarding API keeps uploads and answers private, rejects stale clients, a
     const call = (route, init, actor = owner) => engine.handle(new Request('https://engine.example.test/api/v1' + route, init), actor, access);
     const before = await (await call('/onboarding')).json();
     assert.equal(before.prompt.kind, 'text');
+    assert.equal(before.prompt.title, 'About your project');
+    assert.equal(before.prompt.question, 'What would you like Promptbook to help you with?');
+    assert.match(before.prompt.placeholder, /draft replies/);
+    assert.match(before.prompt.hint, /without a description or files/);
+    assert.equal(before.prompt.required, false);
+    assert.equal(before.prompt.attachments, true);
     assert.equal(before.canDefer, false);
     assert.deepEqual(before.activity, []);
     assert.deepEqual(before.prompt.details, []);
@@ -403,7 +409,16 @@ test('the daemon waits without a project, restores a draft, then publishes one a
     await second.request('onboarding-answer', answer(name, { kind: 'text', text: 'Project result', fileIds: [] }));
     await second.request('onboarding-answer', answer(await state(second), { kind: 'text', text: 'project-result', fileIds: [] }));
     await assert.rejects(stat(root), { code: 'ENOENT' });
-    await second.request('onboarding-answer', answer(await state(second), { kind: 'confirm', confirmed: true }));
+    const review = await state(second);
+    assert.equal(review.prompt.title, 'Review your project setup');
+    assert.match(review.prompt.question, /first task/);
+    assert.equal(review.prompt.confirmLabel, 'Create and start project');
+    assert.equal(review.prompt.declineLabel, 'Edit folder');
+    assert.deepEqual(review.prompt.details.slice(0, 2), [
+        { label: 'Project', text: 'Project result' },
+        { label: 'Folder', text: 'project-result' },
+    ]);
+    await second.request('onboarding-answer', answer(review, { kind: 'confirm', confirmed: true }));
     await waitFor(async () => {
         const saved = await readOnboarding(project);
         if (saved.error) throw new Error(saved.error);

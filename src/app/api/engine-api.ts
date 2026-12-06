@@ -13,6 +13,7 @@ import { PtbkError, errorMessage } from '../../common/errors.js';
 import { ENGINE_VERSION } from '../../common/version.js';
 import type { ProjectHarnessRecovery } from '../../onboarding/recovery.js';
 import { completedOnboarding } from '../../onboarding/contract.js';
+import { projectSetupCopy } from '../../onboarding/project-setup-copy.js';
 import type { OnboardingSession } from '../../onboarding/session.js';
 import { MAX_ONBOARDING_UPLOAD_BYTES, type OnboardingFile } from '../../onboarding/uploads.js';
 import type { Agenda } from '../../engine/agenda.js';
@@ -767,7 +768,7 @@ export class EngineApi {
     private settings(state: EngineApiState, access: AccessStore): Record<string, unknown> {
         const update = this.deps.agenda?.engineUpdate as { readonly isAutoUpdateEnabled?: boolean } | undefined;
         return {
-            name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? 'Pending initialization')).slice(0, 128) || 'Promptbook project',
+            name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? projectSetupCopy.name)).slice(0, 128) || 'Promptbook project',
             defaultAgentVisibility: state.settings.defaultAgentVisibility ?? 'private',
             updatePolicy: { policy: update?.isAutoUpdateEnabled === false ? 'manual' : 'auto', pinnedVersion: null },
             dashboardRemovals: access.dashboardRemovals,
@@ -899,7 +900,7 @@ export class EngineApi {
         revokeMyOtherSessions: async ({ actor, access }) => ok({ revoked: await access.revokeSessions((session) => session.memberId === actor.memberId && session.id !== actor.sessionId) }),
         getEngine: async ({ state, actor }) =>
             ok({
-                name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? 'Pending initialization')).slice(0, 128) || 'Promptbook project',
+                name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? projectSetupCopy.name)).slice(0, 128) || 'Promptbook project',
                 engineId: this.deps.engineId() ?? null,
                 hostname: actor === DESKTOP_OWNER ? 'desktop.localhost' : this.deps.hostname() ?? 'engine.invalid',
                 dashboardUrl: actor === DESKTOP_OWNER ? 'https://projects.localhost/' : this.deps.dashboardUrl() ?? null,

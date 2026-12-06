@@ -7,6 +7,7 @@ import { EXIT, errorMessage, PtbkError, usageError } from '../../common/errors.j
 import { createOnboarding, listOnboardings, onboardingTarget, readOnboarding } from '../../onboarding/draft.js';
 import { launchOnboarding, onboardingClient, pendingOnboarding } from '../../onboarding/local.js';
 import type { OnboardingPrompt, OnboardingReply } from '../../onboarding/contract.js';
+import { projectSetupCopy } from '../../onboarding/project-setup-copy.js';
 import type { OnboardingView } from '../../onboarding/session.js';
 import type { OnboardingFile } from '../../onboarding/uploads.js';
 import type { TerminalFrame } from '../../onboarding/terminal.js';
@@ -44,7 +45,13 @@ async function interact(context: CommandContext, project: Project, client: Contr
             continue;
         }
         waiting = false;
-        const frame = { title: 'Pending initialization', step: prompt.title, ...(prompt.error || prompt.hint ? { summary: [prompt.error ?? prompt.hint!] } : {}) };
+        const richText = prompt.kind === 'text' && prompt.multiline;
+        const note = prompt.error ?? (richText ? null : prompt.hint);
+        const summary = [
+            ...(note ? [note] : []),
+            ...(prompt.details ?? []).map(({ label, text }) => `${label}: ${text}`),
+        ];
+        const frame = { title: projectSetupCopy.name, step: prompt.title, ...(summary.length ? { summary } : {}) };
         const signIn = view.nativeLogin;
         if (signIn?.promptId === prompt.id) {
             const choice = await selectOne(terminal, { frame, question: prompt.question, choices: [
@@ -103,7 +110,14 @@ async function interact(context: CommandContext, project: Project, client: Contr
         }
         let answer: Extract<OnboardingReply, { action: 'answer' }>['answer'] | typeof CANCELLED;
         if (prompt.kind === 'text' && prompt.multiline) {
-            const input = await composeRich(terminal, { frame, question: prompt.question, initial: [{ type: 'text', text: prompt.initial }], attachments: prompt.attachments });
+            const input = await composeRich(terminal, {
+                frame,
+                question: prompt.question,
+                ...(prompt.hint === null ? {} : { hint: prompt.hint }),
+                ...(prompt.placeholder === null ? {} : { placeholder: prompt.placeholder }),
+                initial: [{ type: 'text', text: prompt.initial }],
+                attachments: prompt.attachments,
+            });
             if (input === CANCELLED) answer = CANCELLED;
             else {
                 const fileIds: string[] = [];
@@ -204,7 +218,7 @@ async function watchLogin(context: CommandContext, client: ControlClient, prompt
         }
         return 'advanced';
     };
-    const frame = { title: 'Pending initialization', step: prompt.harness };
+    const frame = { title: projectSetupCopy.name, step: prompt.harness };
     try {
         if (terminal.prompts) {
             const choice = terminal.prompts({
@@ -325,7 +339,7 @@ export default async function onboarding(context: CommandContext): Promise<numbe
     if (context.terminal.interactive && !json && !direct && !fromFile && !flag(context, 'defer')) {
         const root = await interact(context, project, client);
         context.terminal.write(root ? 'Project initialized at ' + root + '\n' : 'Initialization saved. Resume with ptbk onboarding --id ' + id + '.\n');
-        if (root && context.terminal.prompts) await context.terminal.prompts({ kind: 'complete', frame: { title: 'Pending initialization' }, question: 'Initialization result', completion: { root, ready: true, running: true } });
+        if (root && context.terminal.prompts) await context.terminal.prompts({ kind: 'complete', frame: { title: projectSetupCopy.name }, question: 'Setup result', completion: { root, ready: true, running: true } });
     } else {
         const view = await client.request<OnboardingView>('onboarding-state');
         if (json) printJson(view);

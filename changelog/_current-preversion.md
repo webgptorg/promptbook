@@ -1,3 +1,5 @@
+- Ask what Promptbook should help with during project setup, show an example and make it clear that a description is optional. The App and Console review show what will happen on confirmation without repeating the project name and folder.
+
 - Open the first project setup page in the default browser from an interactive Windows terminal. The paired CLI setup ends with the QR code and the full owner setup link for manual access.
 
 - Use Git's configured commit email for Promptbook commits.
