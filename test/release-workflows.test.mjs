@@ -166,7 +166,7 @@ test('the full matrix (all platforms, both Node versions on Linux, desktop insta
     assert.equal(condition, full);
     const name = (job) => `${job.os} ${job.node} ${job.shard}`.trim();
     const fullJobs = JSON.parse(fullJson).map(name);
-    assert.deepEqual(fullJobs.filter((job) => job.startsWith('ubuntu')), ['ubuntu-latest 22', 'ubuntu-latest 24']);
+    assert.deepEqual(fullJobs.filter((job) => job.startsWith('ubuntu')), ['ubuntu-latest 22', 'ubuntu-latest 24 1/2', 'ubuntu-latest 24 2/2']);
     assert.deepEqual(fullJobs.filter((job) => job.startsWith('macos')), ['macos-latest 24 1/2', 'macos-latest 24 2/2']);
     for (let shard = 1; shard <= 5; shard++) assert.ok(fullJobs.includes(`windows-latest 24 ${shard}/5`));
     // Node.js 22 is checked on Linux; Windows Node.js 22 shards only queued the release on GitHub's 20-job plan.
