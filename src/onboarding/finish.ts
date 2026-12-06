@@ -17,6 +17,7 @@ import { acquireProjectLock } from '../service/records.js';
 import { createTerminalProfile } from '../ui/terminal.js';
 import { discardPreparedApiKeys, readPreparedApiHarness, type PreparedApiHarness } from './credentials.js';
 import { ONBOARDING_RECEIPT, onboardingTarget, onboardingTargetExists, publishedByOnboarding, type OnboardingDraft } from './draft.js';
+import { LOCAL_MODELS } from './harness-choices.js';
 import type { OnboardingUploads } from './uploads.js';
 
 /** Creates the complete project in an isolated worktree using the same writer and readiness checks as local init. */
@@ -46,7 +47,8 @@ async function initializeStaged(
         spec: COMMANDS.find((command) => command.name === 'init')!,
         options: {
             installation: 'global',
-            harness: [...(draft.harnesses ?? [])],
+            // A mixed setup may have continued after every selected local model failed. Do not retry an unrelated default.
+            harness: (draft.harnesses ?? []).filter((id) => id !== LOCAL_MODELS || draft.localModel),
             ...(draft.localModel ? { 'local-runtime': draft.localModel.runtime, 'local-model': draft.localModel.model } : {}),
             'self-update': 'no', 'auto-sync': false, 'browser-profile': 'global', 'browser-mode': 'headless',
         },
@@ -129,7 +131,7 @@ export async function finishOnboarding(input: {
     await ensureKnownProject(target, env);
     await launchDaemon(target, { cli: {}, persistent: input.persistent, env });
     await discardPreparedApiKeys(staging.root);
-    await save({ step: 'done', intent: undefined, fileIds: undefined, harnesses: undefined, localModel: undefined, error: undefined });
+    await save({ step: 'done', intent: undefined, fileIds: undefined, harnesses: undefined, localModel: undefined, localModels: undefined, readyLocalModels: undefined, error: undefined });
     await unregisterPersistence(staging).catch(() => undefined);
     await rm(input.uploads.directory, { force: true, recursive: true }).catch(() => undefined);
     await rm(dirname(built.root), { force: true, recursive: true }).catch(() => undefined);

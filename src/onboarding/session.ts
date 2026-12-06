@@ -8,11 +8,14 @@ import { harnessLoginMethods, installHarness } from '../harness/maintenance.js';
 import { proposeProjectName, type PreparatoryCall } from '../harness/preparation.js';
 import { presentHarnessChallenge } from './harness-challenge.js';
 import { harnessPlugin } from '../harness/registry.js';
-import { discoverLocalSetup, localPreparatoryCall, planLocalSetup, prepareLocalSetup, type LocalSetupResult } from '../inference/setup.js';
-import { discoverHarnessChoices, harnessChoices, LOCAL_MODELS, selectionLabel, type HarnessDiscovery } from './harness-choices.js';
+import { formatBytes } from '../inference/hardware.js';
+import { readOllamaLibrary } from '../inference/ollama-library.js';
+import { customOllamaModels, estimatedSelectedDownload, localModelChoiceId, MAX_LOCAL_MODEL_SELECTIONS, type LocalModelSelection } from '../inference/picker.js';
+import { combineLocalSetupResults, discoverLocalSetup, localPreparatoryCall, planLocalSetup, prepareLocalSetup, type LocalSetupProgress, type LocalSetupResult } from '../inference/setup.js';
+import { CUSTOM_LOCAL_MODELS, discoverHarnessChoices, harnessChoices, localModelChoices, localModelOptions, LOCAL_MODELS, selectionLabel, type HarnessDiscovery } from './harness-choices.js';
 import type { HarnessContext, HarnessLoginMethod, HarnessPlugin } from '../harness/types.js';
 import type { Project } from '../project/workspace.js';
-import { harnessPluginId, type HarnessToolRecord } from '../tools/model.js';
+import { harnessPluginId, runtimeVariantLabel, type HarnessToolRecord } from '../tools/model.js';
 import { completedOnboarding, onboardingReply, type OnboardingPrompt, type OnboardingState, type OnboardingActivity } from './contract.js';
 import { discardPreparedApiKey, prepareApiHarness, readPreparedApiHarness, savePreparedApiKey, type PreparedApiHarness } from './credentials.js';
 import { onboardingTarget, onboardingTargetExists, saveOnboarding, validOnboardingFolder, type OnboardingDraft } from './draft.js';
@@ -107,6 +110,7 @@ export class OnboardingSession {
     private stopped = false;
     private discovery: HarnessDiscovery = { installed: [] };
     private preparedLocal?: LocalSetupResult;
+    private localProgress = new Map<string, string>();
 
     public constructor(
         private readonly staging: Project,
@@ -116,13 +120,17 @@ export class OnboardingSession {
         private readonly finish: (draft: OnboardingDraft, save: (patch: Partial<OnboardingDraft>) => Promise<void>, local?: LocalSetupResult) => Promise<void>,
     ) {
         this.draft = draft;
+        // Start warming the cache while the owner is still writing the brief, without delaying the brief itself.
+        if (draft.step === 'intent') void readOllamaLibrary(env, { maxWaitMs: 0 }).catch(() => undefined);
     }
 
     /** Reads an authenticated client's current prompt without changing the draft. */
     public state(): OnboardingState {
         if (this.draft.step === 'done') return completedOnboarding;
         const prompt = this.nativeLogin?.checking ? undefined : this.login ?? this.prompt();
-        return { status: prompt ? 'pending' : 'working', deferred: false, canDefer: false, activity: this.draft.activity ?? [], progress: null,
+        const activity = (this.draft.activity ?? []).map((item) => item.status === 'running' && this.localProgress.has(item.id)
+            ? { ...item, detail: this.localProgress.get(item.id)! } : item);
+        return { status: prompt ? 'pending' : 'working', deferred: false, canDefer: false, activity, progress: null,
             prompt: prompt ? { ...prompt, details: prompt.details ?? [], alternatives: prompt.alternatives ?? [] } : null };
     }
 
@@ -217,7 +225,9 @@ export class OnboardingSession {
 
     /** A restarted worker reissues its picker because the installed tools and the model estimate may have changed. */
     public async refreshHarnessPrompt(): Promise<void> {
-        if (this.draft.step === 'harnesses') await this.next('harnesses', { error: this.draft.error, deferred: this.draft.deferred });
+        if (['harnesses', 'local-models', 'local-model-ids'].includes(this.draft.step)) {
+            await this.next(this.draft.step, { error: this.draft.error, deferred: this.draft.deferred });
+        }
     }
 
     /** Recovers a persisted preparation or publication operation. */
@@ -254,6 +264,16 @@ export class OnboardingSession {
                     await this.skipCurrentHarness();
                     return this.state();
                 }
+                if (alternative?.id === 'skip-local-models' && this.draft.step === 'local-models') {
+                    await this.beginPreparation((this.draft.harnesses ?? []).filter((id) => id !== LOCAL_MODELS));
+                    this.drive();
+                    return this.state();
+                }
+                if (alternative?.id === 'refresh-local-models' && this.draft.step === 'local-models') {
+                    this.discovery = await discoverHarnessChoices(this.env);
+                    await this.next('local-models');
+                    return this.state();
+                }
                 if (alternative?.id === 'api-key' && this.deviceLogin) {
                     this.loginFallback = 'api-key';
                     this.deviceLogin.abort();
@@ -274,7 +294,8 @@ export class OnboardingSession {
                     return this.state();
                 }
                 if (!prompt.canGoBack) throw new PtbkError('There is no earlier prompt.', { kind: 'usage' });
-                const back = { harnesses: 'intent', prepare: 'harnesses', title: 'harnesses', folder: 'title', review: 'folder' } as const;
+                const back = { harnesses: 'intent', 'local-models': 'harnesses', 'local-model-ids': 'local-models', prepare: 'harnesses',
+                    title: this.draft.harnesses?.includes(LOCAL_MODELS) ? 'local-models' : 'harnesses', folder: 'title', review: 'folder' } as const;
                 const previous = back[this.draft.step as keyof typeof back];
                 if (!previous) throw new PtbkError('There is no earlier prompt.', { kind: 'usage' });
                 this.cancelPreparation();
@@ -302,6 +323,19 @@ export class OnboardingSession {
                         } else {
                             await this.next('harnesses', { intent: reply.answer.text, fileIds: ids, title: undefined, folder: undefined });
                         }
+                    } else if (this.draft.step === 'local-model-ids') {
+                        const models = customOllamaModels(reply.answer.text);
+                        if (!models) await this.next('local-model-ids', { error: 'Enter local Ollama model names or tags, separated by commas. Cloud tags and URLs are not accepted.' });
+                        else {
+                            const options = localModelOptions(this.discovery, this.draft.localModels);
+                            const selections = new Map((this.draft.localModels ?? []).map((item) => [localModelChoiceId(item), item]));
+                            for (const model of models) {
+                                const selection: LocalModelSelection = options.find((item) => item.selection.runtime === 'OLLAMA' && item.selection.model.toLowerCase() === model.toLowerCase())?.selection
+                                    ?? { runtime: 'OLLAMA', model, download: true };
+                                selections.set(localModelChoiceId(selection), selection);
+                            }
+                            await this.acceptLocalModels([...selections.values()]);
+                        }
                     } else if (this.draft.step === 'title') {
                         const title = label(reply.answer.text).slice(0, 80);
                         const suggested = kebabIdentifier(title)?.slice(0, 40).replace(/-+$/, '') ?? '';
@@ -317,16 +351,19 @@ export class OnboardingSession {
                 }
                 case 'choice': {
                     const ids = [...new Set(reply.answer.choiceIds)];
+                    const step = this.draft.step === 'local-models' ? 'local-models' : 'harnesses';
                     if (prompt.kind !== 'choice' || !ids.length || ids.some((id) => !prompt.choices.some((choice) => choice.id === id && !choice.disabled))) {
-                        await this.next('harnesses', { harnesses: ids.filter(id => prompt.kind === 'choice' && prompt.choices.some(choice => choice.id === id && !choice.disabled)), activity: [], error: 'Choose at least one available harness.' });
+                        if (step === 'local-models') await this.next(step, { error: 'Choose at least one available local model.' });
+                        else await this.next(step, { harnesses: ids.filter(id => prompt.kind === 'choice' && prompt.choices.some(choice => choice.id === id && !choice.disabled)),
+                            activity: [], error: 'Choose at least one available harness.' });
+                    } else if (step === 'local-models') {
+                        const selections = localModelOptions(this.discovery, this.draft.localModels)
+                            .filter((item) => ids.includes(localModelChoiceId(item.selection))).map((item) => item.selection);
+                        if (ids.includes(CUSTOM_LOCAL_MODELS)) await this.next('local-model-ids', { localModels: selections });
+                        else await this.acceptLocalModels(selections);
                     } else {
-                        const plan = ids.includes(LOCAL_MODELS) ? this.discovery.localPlan : undefined;
-                        if (ids.includes(LOCAL_MODELS) && !plan?.model) {
-                            await this.next('harnesses', { harnesses: ids, error: plan?.recommendation.incompatibility ?? 'Local model discovery did not find a suitable model. Check the engine host or choose another tool.' });
-                            break;
-                        }
-                        this.preparedLocal = undefined;
-                        await this.next('prepare', { harnesses: ids, activity: [], localModel: plan?.model ? { runtime: plan.runtime, model: plan.model, download: plan.steps.download } : undefined });
+                        if (ids.includes(LOCAL_MODELS)) await this.next('local-models', { harnesses: ids, activity: [] });
+                        else await this.beginPreparation(ids);
                     }
                     break;
                 }
@@ -399,6 +436,7 @@ export class OnboardingSession {
         this.secretReturn = undefined;
         this.returnCode = undefined;
         this.loginFallback = undefined;
+        this.localProgress.clear();
     }
 
     /** The skip is durable before closing the current sign-in or opening the next one. */
@@ -487,8 +525,30 @@ export class OnboardingSession {
 
     /** Keeps answers, defaults and busy phases in the same order for every client. */
     private async next(step: OnboardingDraft['step'], patch: Partial<OnboardingDraft> = {}): Promise<void> {
-        if (step === 'harnesses') this.discovery = await discoverHarnessChoices(this.env);
+        if (step === 'harnesses' || (['local-models', 'local-model-ids'].includes(step) && (!this.discovery.pickers || this.draft.step === 'prepare'
+            || (this.draft.step === 'harnesses' && !this.discovery.pickers.some((picker) => picker.libraryAvailable))))) {
+            this.discovery = await discoverHarnessChoices(this.env);
+        }
         await this.save({ step, promptId: randomUUID(), deferred: false, error: undefined, ...patch });
+    }
+
+    /** Freeze exact, explicitly selected artifacts before any installation, model download or execution. */
+    private async beginPreparation(harnesses: readonly string[], localModels?: readonly LocalModelSelection[]): Promise<void> {
+        this.preparedLocal = undefined;
+        await this.next('prepare', { harnesses, localModels, localModel: undefined, readyLocalModels: undefined, activity: [] });
+    }
+
+    /** Validate the total known storage for this selection before any model download starts. */
+    private async acceptLocalModels(selections: readonly LocalModelSelection[]): Promise<void> {
+        const disk = this.discovery.hardware?.freeDiskBytes;
+        const estimate = estimatedSelectedDownload(selections);
+        const error = !selections.length ? 'Choose at least one local model.'
+            : selections.length > MAX_LOCAL_MODEL_SELECTIONS ? 'Select up to ' + MAX_LOCAL_MODEL_SELECTIONS + ' local models now. More can be added later.'
+            : disk !== undefined && estimate.bytes * 1.1 > disk
+                ? 'The selected downloads need about ' + formatBytes(estimate.bytes) + ' before installation overhead. The engine host has ' + formatBytes(disk) + ' free. Select fewer models.'
+                : undefined;
+        if (error) await this.next('local-models', { localModels: selections.slice(0, 31), error });
+        else await this.beginPreparation(this.draft.harnesses ?? [LOCAL_MODELS], selections);
     }
 
     /** Saves before exposing the next state to any client. */
@@ -522,9 +582,26 @@ export class OnboardingSession {
             case 'intent':
                 return { ...text, title: 'Project brief', question: 'What are you working on?', initial: intent ?? '', required: false, multiline: true, attachments: true, hint: fileIds?.length ? String(fileIds.length) + ' attachments are saved. New uploads are added after them.' : 'You can attach files. A blank brief creates a skeleton with a readiness review.' };
             case 'harnesses':
-                return { ...base, kind: 'choice', title: 'Harnesses', question: 'Which harnesses should run this project?', multiple: true,
-                    hint: 'Choosing a harness authorizes installation for the engine user if needed. The engine checks sign-in and tests the selected tools.',
+                return { ...base, kind: 'choice', title: 'Harnesses', question: 'Which tools should run this project?', multiple: true,
+                    hint: 'Choose hosted tools, local models, or both. Local models run on the engine host without a cloud login.',
                     ...harnessChoices(this.discovery, harnesses) };
+            case 'local-models':
+                return { ...base, kind: 'choice', title: 'Local models', question: 'Which local models should this project use?', multiple: true,
+                    hint: 'Choose up to ' + MAX_LOCAL_MODEL_SELECTIONS + ' models. Continuing authorizes the listed downloads and any missing local runtime or harness needed to test them.',
+                    details: this.discovery.hardware ? [{ label: 'Engine host', text: this.discovery.hardware.summary }] : [],
+                    alternatives: [
+                        ...(!this.discovery.pickers?.some((picker) => picker.libraryAvailable) ? [
+                            { id: 'refresh-local-models', label: 'Refresh Ollama suggestions', description: null, href: null },
+                        ] : []),
+                        ...(harnesses?.some((choice) => choice !== LOCAL_MODELS) ? [
+                            { id: 'skip-local-models', label: 'Continue without local models', description: null, href: null },
+                        ] : []),
+                    ],
+                    ...localModelChoices(this.discovery, this.draft.localModels) };
+            case 'local-model-ids':
+                return { ...text, title: 'Add Ollama models', question: 'Which Ollama model names or tags do you want to test?',
+                    hint: 'Separate multiple names with commas. Download sizes for unknown tags will not be available in advance.',
+                    initial: '', placeholder: 'qwen3:4b, ministral-3:3b' };
             case 'title':
                 return { ...text, title: 'Project name', question: 'What should this project be called?', initial: title ?? 'My project' };
             case 'folder':
@@ -535,7 +612,9 @@ export class OnboardingSession {
                     hint: 'The engine will save the brief and attachments in the project and create the first task for Expert.',
                     confirmLabel: 'Create and start', declineLabel: 'Review folder',
                     details: [{ label: 'Project', text: title ?? 'My project' }, { label: 'Folder', text: folder ?? 'my-project' },
-                        { label: 'AI tools', text: (harnesses ?? []).map(selectionLabel).join(', ') || 'None' },
+                        { label: 'AI tools', text: (harnesses ?? []).filter((choice) => choice !== LOCAL_MODELS).map(selectionLabel).concat(
+                            (this.draft.readyLocalModels ?? (this.draft.localModel ? [this.draft.localModel] : [])).map((item) => item.model + ' on ' + runtimeVariantLabel(item.runtime)),
+                        ).join(', ').slice(0, 2000) || 'None' },
                         ...(skipped?.length ? [{ label: 'Skipped AI tools', text: skipped.join(', ') }] : []),
                         ...(this.draft.walletProblem ? [{ label: 'Wallet', text: this.draft.walletProblem }] : [])] };
             }
@@ -555,7 +634,10 @@ export class OnboardingSession {
         const abort = new AbortController();
         const done = Promise.resolve().then(async () => {
             if (step === 'prepare') await this.prepare(start, abort.signal);
-            else await this.finish(this.draft, (patch) => this.exclusive(() => this.save(patch)), this.preparedLocal);
+            else {
+                const local = this.preparedLocal ?? (step === 'create' ? await this.restoreLocal(start, abort.signal) : undefined);
+                await this.finish(this.draft, (patch) => this.exclusive(() => this.save(patch)), local);
+            }
         }).catch(async (error: unknown) => {
             if (abort.signal.aborted) return;
             await this.exclusive(async () => {
@@ -579,10 +661,10 @@ export class OnboardingSession {
         this.job = { abort };
     }
 
-    /** Prepares the model shown in the picker and checks its credential-free route on this host. */
-    private async prepareLocal(start: OnboardingDraft, signal: AbortSignal): Promise<LocalSetupResult> {
-        const choices = start.localModel;
-        if (!choices) throw new Error('Choose the local model again to confirm its disk requirements.');
+    /** Prepares one accepted model and checks its credential-free route on this host. */
+    private async prepareLocal(selection: LocalModelSelection, signal: AbortSignal, onProgress?: (progress: LocalSetupProgress) => void): Promise<LocalSetupResult> {
+        // Different endpoints need distinct connections, but every model on one runtime shares the same one.
+        const choices = { ...selection, ...(selection.runtime === 'LM_STUDIO' ? { connectionName: 'codex-lm-studio-local' } : {}) };
         const discover = async () => planLocalSetup(await discoverLocalSetup(this.env, [], { signal }), [], choices);
         let plan = await discover();
         const plugin = harnessPlugin(harnessPluginId(plan.harness))!;
@@ -595,7 +677,21 @@ export class OnboardingSession {
         }
         signal.throwIfAborted();
         if (!choices.download && plan.steps.download) throw new Error('The previously downloaded model is missing. Review its updated disk requirement.');
-        return await prepareLocalSetup(this.env, plan, { accepted: true, signal });
+        return await prepareLocalSetup(this.env, plan, { accepted: true, signal, onProgress });
+    }
+
+    /** An interrupted publication rechecks one previously ready artifact per runtime without pulling it again. */
+    private async restoreLocal(start: OnboardingDraft, signal: AbortSignal): Promise<LocalSetupResult | undefined> {
+        const saved = start.readyLocalModels ?? [];
+        if (!saved.length) return undefined;
+        const results: LocalSetupResult[] = [];
+        for (const selection of saved) {
+            if (results.some((item) => item.plan.runtime === selection.runtime)) continue;
+            const result = await this.prepareLocal({ ...selection, download: false }, signal);
+            if (result.status !== 'ready') throw new Error(selection.model + ' is no longer ready on this engine host. Return to local model selection and retry. ' + result.summary);
+            results.push(result);
+        }
+        return combineLocalSetupResults(results);
     }
 
     /** Checks one tool without starting a sign-in or writing the engine user's credentials. */
@@ -691,22 +787,38 @@ export class OnboardingSession {
         }
         // Local setup may install the same CLI and pull a model. Finish it before offering sign-in, so a ready local
         // model can also let the owner skip the last hosted tool.
+        const readyLocalModels: LocalModelSelection[] = [];
         if (selected.includes(LOCAL_MODELS)) {
-            const activity = 'Prepare local models';
-            await this.noteActivity(signal, LOCAL_MODELS, activity, 'running');
-            try {
-                const result = await this.prepareLocal(start, signal);
-                signal.throwIfAborted();
-                if (result.status !== 'ready') throw new Error(result.summary);
-                this.preparedLocal = result;
-                ready.add(LOCAL_MODELS);
-                await this.noteActivity(signal, LOCAL_MODELS, activity, 'done', result.summary);
-            } catch (error) {
-                signal.throwIfAborted();
-                const reason = label(errorMessage(error));
-                problems.push(selectionLabel(LOCAL_MODELS) + ': ' + reason);
-                await this.noteActivity(signal, LOCAL_MODELS, activity, 'failed', reason);
+            const localResults: LocalSetupResult[] = [];
+            const selections = start.localModels ?? (start.localModel ? [start.localModel] : []);
+            for (const selection of selections) {
+                const activityId = localModelChoiceId(selection);
+                const activity = ('Prepare ' + selection.model + ' on ' + runtimeVariantLabel(selection.runtime)).slice(0, 256);
+                await this.noteActivity(signal, activityId, activity, 'running');
+                try {
+                    const result = await this.prepareLocal(selection, signal, (progress) => {
+                        if (signal.aborted) return;
+                        const bytes = progress.completedBytes === undefined ? '' : ' · ' + formatBytes(progress.completedBytes)
+                            + (progress.totalBytes === undefined ? '' : ' of ' + formatBytes(progress.totalBytes));
+                        this.localProgress.set(activityId, label(progress.message + bytes));
+                    });
+                    signal.throwIfAborted();
+                    if (result.status !== 'ready') throw new Error(result.summary);
+                    localResults.push(result);
+                    readyLocalModels.push({ ...selection, download: false });
+                    ready.add(LOCAL_MODELS);
+                    const limits = result.capabilities.filter((item) => item.outcome !== 'supported').map((item) => item.name + ': ' + item.summary);
+                    await this.noteActivity(signal, activityId, activity, 'done', label([result.summary, ...limits].join(' ')));
+                } catch (error) {
+                    signal.throwIfAborted();
+                    const reason = label(errorMessage(error));
+                    problems.push(selection.model + ': ' + reason);
+                    await this.noteActivity(signal, activityId, activity, 'failed', reason);
+                } finally {
+                    this.localProgress.delete(activityId);
+                }
             }
+            this.preparedLocal = combineLocalSetupResults(localResults);
         }
         for (const [index, { plugin, result }] of unresolved.entries()) {
             signal.throwIfAborted();
@@ -750,9 +862,11 @@ export class OnboardingSession {
             : undefined;
         await this.exclusive(async () => {
             if (signal.aborted || this.draft.step !== 'prepare' || this.draft.promptId !== start.promptId) return;
-            if (!ready.size) await this.next('harnesses', { error: problems.join(' ').slice(0, 2000) || 'No selected harness passed its check.', deferred: this.draft.deferred });
-            else await this.next('title', {
-                harnesses: selected.filter(id => ready.has(id)), localModel: ready.has(LOCAL_MODELS) ? start.localModel : undefined,
+            if (!ready.size) {
+                const retry = selected.length === 1 && selected[0] === LOCAL_MODELS ? 'local-models' : 'harnesses';
+                await this.next(retry, { error: problems.join(' ').slice(0, 2000) || 'No selected tool passed its check.', deferred: this.draft.deferred });
+            } else await this.next('title', {
+                harnesses: selected.filter(id => ready.has(id)), localModel: readyLocalModels[0], readyLocalModels,
                 walletProblem: walletProblem && label(walletProblem).slice(0, 400), title: this.draft.title ?? name?.title ?? 'My project',
                 folder: this.draft.folder ?? name?.folder ?? 'my-project', deferred: this.draft.deferred,
             });
