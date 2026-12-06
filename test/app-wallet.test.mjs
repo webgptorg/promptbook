@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { EngineApi } from '../dist/app/api/engine-api.js';
 import { ALL_PERMISSIONS } from '../dist/app/web/access.js';
+import { keepSelection, walletItems } from '../dist/ui/dashboard-pages.js';
 import { WalletSubEngine } from '../dist/wallet/wallet.js';
 import { temporaryDirectory } from './helpers.mjs';
 
@@ -59,6 +60,47 @@ test('App Wallet: permissions, step-up, unknown fields and non-ready Wallet refu
     assert.deepEqual((await call('/wallet')).body.records, []);
     const empty = await fixture(t, false);
     assert.equal((await empty.call('/wallet/records', 'POST', login)).body.code, 'wallet-not-ready');
+});
+
+test('Wallet shows the most recently used logins first in the App API and Console', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) });
+    const { wallet, call } = await fixture(t);
+    const save = async (label, site) => {
+        const origin = `https://${site}.test`;
+        const result = await call('/wallet/records', 'POST', { ...login, origin, label });
+        assert.equal(result.status, 200);
+        return result.body.record;
+    };
+    const signInPage = (origin) => ({ inspect: async () => ({ origin, form: 'password' }), signIn: async () => ({ result: 'signed-in' }) });
+    // Neither the insertion order nor the alphabetical order can yield the expected recency order.
+    const lastUnused = await save('Zulu unused', 'unused-z');
+    const older = await save('Beta used', 'older');
+    const firstUnused = await save('Alpha unused', 'unused-a');
+    const latest = await save('Zeta used', 'latest');
+    assert.equal((await wallet.login(signInPage(older.origin), {})).status, 'signed-in');
+    t.mock.timers.tick(10_000);
+    assert.equal((await wallet.login(signInPage(latest.origin), {})).status, 'signed-in');
+    const waiting = await wallet.login(signInPage('https://waiting.test'), { task: 'Waiting task' });
+    assert.equal(waiting.status, 'waiting');
+
+    const result = await call('/wallet');
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.records.map(({ id }) => id), [latest.id, older.id, firstUnused.id, lastUnused.id]);
+    assert.deepEqual(result.body.pending.map(({ id }) => id), [waiting.action]);
+
+    const before = wallet.view();
+    assert.deepEqual(walletItems(before).map(({ id }) => id), [waiting.action, latest.id, older.id, firstUnused.id, lastUnused.id]);
+    const page = { kind: 'wallet', focus: 2, scroll: 0 };
+    keepSelection(page, { snapshot: { wallet: before } });
+    assert.equal(page.selected, `record:${older.id}`);
+
+    // Same timestamp now: fall back to the label. The Console follows the selected record, not its old row.
+    assert.equal((await wallet.login(signInPage(older.origin), {})).status, 'signed-in');
+    const after = wallet.view();
+    assert.deepEqual(after.records.map(({ id }) => id), [older.id, latest.id, firstUnused.id, lastUnused.id]);
+    keepSelection(page, { snapshot: { wallet: after } });
+    assert.equal(page.focus, 1);
+    assert.equal(page.selected, `record:${older.id}`);
 });
 
 test('App Wallet: request steps, seen idempotency, rejection and save settle the real waiting requests', async (t) => {
