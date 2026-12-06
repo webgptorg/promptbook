@@ -89,6 +89,10 @@ await writeFile(
     join(vendor, 'PROVENANCE.json'),
     `${JSON.stringify({ source: 'https://github.com/webgptorg/app', commit, generatedBy: 'scripts/vendor-app-platform.mjs', bundler: `bun ${run('bun', ['--version'])}`, workspaces, packages: list }, null, 4)}\n`,
 );
+// The Console also uses this small classifier directly, independently of the bundled wire contract.
+await cp(join(platform, 'packages', 'engine-api', 'src', 'reply-tool-action.ts'), join(root, 'src', 'chats', 'reply-tool-action.ts')).catch(error => {
+    if (error?.code !== 'ENOENT') throw error; // Older platform revisions did not have this module.
+});
 await rm(work, { recursive: true, force: true });
 const size = (await stat(join(vendor, 'app-platform.js'))).size;
 process.stdout.write(`Vendored webgptorg/app ${commit.slice(0, 12)}: ${list.length} packages, ${(size / 1024 / 1024).toFixed(2)} MB.\n`);
