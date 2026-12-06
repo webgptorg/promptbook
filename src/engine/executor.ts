@@ -498,7 +498,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
     };
     // Task-scoped chat Books (consultations) belong to this run's result: nobody else may attribute them.
     // A question is asked in the chat the task came from (its executing agent joins it), else in a linked chat.
-    const chats = taskChats(environment.chats, { name: task.title, key: task.key }, { takenNames: environment.takenNames, onCreated: (path) => hooks.own?.([path]), designated: record.originChat ?? chatOriginOf(task.origin) });
+    const chats = taskChats(environment.chats, { name: task.title, key: task.key }, { language: settings.projectLanguage, takenNames: environment.takenNames, onCreated: (path) => hooks.own?.([path]), designated: record.originChat ?? chatOriginOf(task.origin) });
     let lastResult: HarnessRunResult | undefined;
     let lastReport: AgentReport | undefined;
     let retainedInstance: HarnessToolRecord | undefined = environment.acquiredTool;
@@ -965,6 +965,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
                     agent,
                     trace: trace.reference,
                     occurrence: record.occurrence,
+                    language: settings.projectLanguage,
                     timeZone: environment.timeZone,
                     taken: environment.takenNames(),
                 });

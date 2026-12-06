@@ -8,6 +8,7 @@ import { PtbkError } from '../common/errors.js';
 import { readTextIfExists } from '../common/fs.js';
 import { intendedUser, sharedProjectsRoot } from '../common/user-home.js';
 import { canonicalPath, projectAt, runtimePaths, type Project } from '../project/workspace.js';
+import type { ProjectLanguage } from '../project/language.js';
 import { acquireProjectLock } from '../service/records.js';
 import type { InferenceRuntimeVariant } from '../tools/model.js';
 import type { OnboardingActivity } from './contract.js';
@@ -28,6 +29,8 @@ export type OnboardingDraft = {
     readonly deferred: boolean;
     readonly error?: string;
     readonly intent?: string;
+    /** Inferred with the project name from the current brief, not from the owner's UI locale. */
+    readonly projectLanguage?: ProjectLanguage | null;
     readonly fileIds?: readonly string[];
     readonly harnesses?: readonly string[];
     /** Model accepted with the displayed storage estimate, retained across a service restart. */

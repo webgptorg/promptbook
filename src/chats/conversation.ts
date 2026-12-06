@@ -430,7 +430,7 @@ export function chatTools(context: ConversationContext, stored: StoredChat, agen
     // scoped commits; the chat's agent stays the user's speaker and specialists never join the human chat.
     const consultations: string[] = [];
     if (harness.mcp && agent.team.length) {
-        const recorder = conversationChats(context.chats, chat.name, { takenNames: () => context.catalog.index.names() });
+        const recorder = conversationChats(context.chats, chat.name, { language: context.settings.projectLanguage, takenNames: () => context.catalog.index.names() });
         const controller = new AbortController();
         context.signal?.addEventListener('abort', () => controller.abort(), { once: true });
         tools.push(

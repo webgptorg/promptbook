@@ -9,6 +9,8 @@
 # Unreleased
 
 - Show a Wallet login request or chat question only once in Home attention. The affected tasks keep their waiting state and link to the specific request in the App and Console.
+- Use the initial brief's language for new project content, including the first Expert task, task and chat names and Chatter's briefs. Adam reads the live `language` preference from `ptbk.json` through `LANGUAGE {Project language}` and passes it to its descendants without changing the app's display language.
+
 - Check selected hosted harnesses concurrently in App onboarding and handle sign-ins one at a time. Skip an individual sign-in or key form when another tool passed or can still sign in. The review lists the verified and skipped tools separately.
 - Report a Claude Code executable that cannot start as an installation problem, and explain how to continue when Qwen Code is configured for an OpenAI-compatible API key rather than a Qwen login.
 - Show saved Wallet logins in the App and Console by last use, newest first. Never-used logins follow alphabetically, and waiting requests keep their separate section.
@@ -18,6 +20,7 @@
 - Ordinary pushes and pull requests run a light GitHub check (Linux on Node 22 and 24, Windows on Node 24). The full matrix with macOS, Windows Node 22 and the desktop installers runs for release commits, the publication's validation and on manual dispatch, so a release check no longer queues for hours behind feature branches on GitHub's 20-job free plan.
 - Import the running engine’s @Manual and @Specs knowledge into agents, chats and tasks. Browse both in the CLI Console and preview an agent’s recursively resolved draft with Ctrl+R. The built-in names take precedence in existing projects too. Same-named project Books get a diagnostic and their files remain available for renaming.
 - Show the App address of a paired project in the global Console, including in raw output. Press O to open the selected project's address in the browser.
+- Show the App's 5×5 project fingerprint beside its text code in the terminal during pairing and owner setup, on the App page in the Console, and in App connection status. The pattern is still readable without color. Raw and JSON output are unchanged.
 - Recover unresponsive headless project browsers automatically when the managed profile can be restarted without interrupting another task, project or a user's tab. Existing browser sessions remain in the profile.
 - Give the paired App editor the current engine's Book keywords and MODEL vocabulary, without loading the CLI package in the browser.
 - Keep release checks moving. Pushes that only change project reports, tasks or chats no longer queue full CI. Windows checks run the native helper test once per Node version, and only the installer checks run again when App main changes. The engine can publish while those installers revalidate. Stuck test shards now have a 30-minute job limit instead of an hour.

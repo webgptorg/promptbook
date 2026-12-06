@@ -1023,7 +1023,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
             const app = snapshot.app;
             const canPair = app && !app.hostname && !['disabled', 'connecting', 'offline'].includes(app.state);
             const canUnpair = app?.hostname && app.state !== 'offline';
-            const body = appDetailLines(app, style, width, { interactivePairing: true });
+            const body = appDetailLines(app, style, width, { interactivePairing: true, unicode: terminal.unicode });
             const pairing = canUnpair ? 'U unpair · ' : canPair ? 'L pair · ' : '';
             return { title: 'App', context: 'This project’s link to the Promptbook App (app.ptbk.io)', body, legend: pairing + '↑↓ scroll · ' + back };
         }

@@ -11,6 +11,7 @@ import { onboardingClient, pendingOnboarding } from '../../onboarding/local.js';
 import type { Project } from '../../project/workspace.js';
 import { lookupService } from '../../service/control.js';
 import { appDetailLines, appPlainLines, appState } from '../../ui/app-connection.js';
+import { renderEngineFingerprint } from '../../ui/engine-fingerprint.js';
 import { renderPanel, type PanelTone } from '../../ui/panels.js';
 import { CANCELLED, inputLine } from '../../ui/prompts.js';
 import { printJson, selectedProject } from '../common.js';
@@ -71,7 +72,7 @@ function renderView(context: CommandContext, view: AppConnectionView, outcome?: 
     }
     const { style } = terminal;
     const width = Math.min(terminal.columns(), 100);
-    const lines = appDetailLines(view, style, width - 4).slice(1);
+    const lines = appDetailLines(view, style, width - 4, { unicode: terminal.unicode }).slice(1);
     if (outcome?.message) lines.unshift(outcome.tone === 'error' ? style.error(outcome.message) : outcome.message, '');
     const state = appState(view);
     terminal.write(`${renderPanel({ title: outcome?.title ?? 'App connection', titleRight: state.label, lines, width, tone: outcome?.tone ?? (state.tone === 'warning' ? 'attention' : state.tone), unicode: terminal.unicode, style }).join('\n')}\n`);
@@ -141,7 +142,11 @@ export default async function connect(context: CommandContext): Promise<number> 
             }
             if (json) printJson(result);
             else if (result.outcome === 'already-linked') renderView(context, result.app, { title: 'Already linked', message: 'Run `ptbk disconnect` before using a different pairing URL.', tone: 'muted' });
-            else renderView(context, result.app, { title: 'Linked to the Promptbook App', message: `Compare fingerprint ${result.app.fingerprint} with the App. The running engine is connecting now.`, tone: 'success' });
+            else renderView(context, result.app, {
+                title: 'Linked to the Promptbook App',
+                message: context.terminal.pretty ? 'The running engine is connecting now.' : `Compare fingerprint ${result.app.fingerprint} with the App. The running engine is connecting now.`,
+                tone: 'success',
+            });
             await automaticOwnerSetup(context, project);
             return EXIT.success;
         }
@@ -158,7 +163,10 @@ export default async function connect(context: CommandContext): Promise<number> 
         return EXIT.success;
     }
     announce();
-    if (!json && context.terminal.pretty) context.terminal.write(`${context.terminal.style.muted(`Engine ${identity.engineId}, fingerprint ${identity.fingerprint.formatted}.`)}\n`);
+    if (!json && context.terminal.pretty) {
+        const { terminal } = context;
+        terminal.write(`${terminal.style.muted(`Engine ${identity.engineId} · Fingerprint`)}\n${renderEngineFingerprint(identity.fingerprint, terminal, terminal.columns()).join('\n')}\n`);
+    }
     const outcome: RegistrationOutcome = await registerEngine({
         identity,
         linkCode,
@@ -178,7 +186,10 @@ export default async function connect(context: CommandContext): Promise<number> 
     const reload = await reloadEngine(project);
     const view = reload.kind === 'reloaded' ? reload.view : await currentView(project, context.env);
     if (json) printJson({ outcome: 'linked', app: view });
-    else renderView(context, view, { title: 'Linked to the Promptbook App', message: `This project is the App engine ${outcome.registration.hostname}. Compare the fingerprint ${identity.fingerprint.formatted} with the one the App shows. ${reloadNote(reload, true)}`, tone: 'success' });
+    else {
+        const compare = context.terminal.pretty ? '' : ` Compare the fingerprint ${identity.fingerprint.formatted} with the one the App shows.`;
+        renderView(context, view, { title: 'Linked to the Promptbook App', message: `This project is the App engine ${outcome.registration.hostname}.${compare} ${reloadNote(reload, true)}`, tone: 'success' });
+    }
     await automaticOwnerSetup(context, project);
     return EXIT.success;
 }

@@ -5,6 +5,7 @@ import { PtbkError } from '../common/errors.js';
 import { commitmentsOf } from '../book/parse.js';
 import { findActiveReferences, formatAgentReference, normalizeAgentName, parseReferenceValue, referenceName, toReference } from '../book/references.js';
 import type { AgentCatalog } from '../project/agents.js';
+import { projectText, type ProjectLanguage } from '../project/language.js';
 import { CHATTER_NAME } from '../project/defaults.js';
 import type { ActiveRecord, StateStore } from '../engine/state.js';
 import { chatAgents, isConsultationRecord, isHumanFacing, type ChatBook } from './chat-book.js';
@@ -235,12 +236,12 @@ export async function createUserChat(store: ChatStore, catalog: AgentCatalog, ag
  *
  * @private chats
  */
-export async function openUserChat(store: ChatStore, catalog: AgentCatalog, agent: string, title?: string): Promise<ChatWrite> {
+export async function openUserChat(store: ChatStore, catalog: AgentCatalog, agent: string, title?: string, language?: ProjectLanguage): Promise<ChatWrite> {
     const resolution = await catalog.resolve(toReference(agent));
     if (resolution.kind === 'system-agent' && resolution.name !== 'Expert') throw new PtbkError(`You cannot chat with ${resolution.name}; choose a project agent or @Expert.`, { kind: 'usage' });
     if (resolution.kind !== 'agent' && resolution.kind !== 'system-agent') throw new PtbkError(`Cannot chat with ${agent}: no such agent (${resolution.kind}).`, { kind: 'not-found' });
     const name = resolution.kind === 'agent' ? resolution.definition.name : 'Expert';
-    return await store.create({ name: title?.trim() || `${name}: new chat`, members: ['@User', formatAgentReference(name)], status: 'open', taken: catalog.index.names() });
+    return await store.create({ name: title?.trim() || projectText(language, 'newChat', { agent: name }), members: ['@User', formatAgentReference(name)], status: 'open', taken: catalog.index.names() });
 }
 
 /**

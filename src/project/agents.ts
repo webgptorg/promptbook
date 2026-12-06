@@ -1,9 +1,12 @@
 import { withdrawnKeyword } from '../book/commitments.js';
 import { UNCONSTRAINED, intersectModels, modelOfDocument, type ModelConstraint } from '../book/model.js';
 import { commitmentsOf, knowledgeCommitments, singleValue, type BookDocument } from '../book/parse.js';
-import { engineKnowledgeOf, findAgentReferences, invalidReferenceMessage, normalizeAgentName, parseReferenceValue, type SystemAgentName } from '../book/references.js';
+import { engineKnowledgeOf, findAgentReferences, invalidReferenceMessage, isProjectLanguageReference, normalizeAgentName, parseReferenceValue, type SystemAgentName } from '../book/references.js';
 import { BookIndex, type BookDiagnostic as BookIndexDiagnostic, type BookEntry, type BookTier } from './books.js';
 import { engineKnowledge, expertInstructions } from './expert.js';
+import { loadSettings } from './config.js';
+import { projectLanguageLabel } from './language.js';
+import { projectAt } from './workspace.js';
 
 /**
  * Lookup tier of a project agent definition (tier 1 are the engine system agents); see `BookTier`.
@@ -141,6 +144,8 @@ export type EffectiveInstruction = {
     readonly agent: string;
     /** Project-relative path, or `engine` for Expert. */
     readonly source: string;
+    /** This language was resolved from the project's default rather than specified by the agent. */
+    readonly isProjectLanguage?: true;
     /** For DELETE: the kind of commitment it withdraws (from `DELETE RULE …`). */
     readonly target?: string;
 };
@@ -214,7 +219,7 @@ export async function resolveEffectiveAgent(catalog: AgentCatalog, reference: st
                 name: 'Expert',
                 normalized: 'expert',
                 chain: inherited.chain,
-                instructions: applyDeletions(inherited.layers.reverse().flat(), 'engine', diagnostics),
+                instructions: await resolveProjectLanguage(catalog, applyDeletions(inherited.layers.reverse().flat(), 'engine', diagnostics)),
                 goals: [],
                 team: inherited.team,
                 learning: { open: false },
@@ -247,13 +252,30 @@ export async function resolveEffectiveAgent(catalog: AgentCatalog, reference: st
         normalized: target.normalized,
         definition: target,
         chain: inherited.chain,
-        instructions: applyDeletions(inherited.layers.reverse().flat(), target.relativePath, diagnostics),
+        instructions: await resolveProjectLanguage(catalog, applyDeletions(inherited.layers.reverse().flat(), target.relativePath, diagnostics)),
         goals: commitmentsOf(target.document, 'GOAL').map((goal) => goal.body),
         team: inherited.team,
         learning: learningPolicyOf(target.document),
         model: inherited.model,
         diagnostics,
     };
+}
+
+/**
+ * Expands the inherited project default after IMPORT, FROM and DELETE have composed the Book. A concrete LANGUAGE
+ * remains authoritative, and an unset project language contributes no instruction. Never cache the current setting
+ * with the catalog: previews and new agent turns must read the same live value without rewriting the Book.
+ */
+async function resolveProjectLanguage(catalog: AgentCatalog, instructions: EffectiveInstruction[]): Promise<EffectiveInstruction[]> {
+    const defaults = instructions.filter((instruction) => instruction.keyword === 'LANGUAGE' && isProjectLanguageReference(instruction.text));
+    const inherited = defaults.at(-1);
+    if (!inherited) return instructions;
+    const explicit = instructions.some((instruction) => instruction.keyword === 'LANGUAGE' && !defaults.includes(instruction));
+    const language = explicit ? undefined : (await loadSettings(projectAt(catalog.index.projectRoot))).projectLanguage;
+    return instructions.flatMap((instruction) => {
+        if (!defaults.includes(instruction)) return [instruction];
+        return instruction === inherited && language ? [{ ...instruction, text: projectLanguageLabel(language.tag), isProjectLanguage: true as const }] : [];
+    });
 }
 
 /**
