@@ -1,6 +1,7 @@
 import encodeQR from 'qr';
 import type { SetupLinkOutcome } from '../app/connection.js';
 import { openInBrowser } from '../common/open-url.js';
+import { matchingEngineFingerprint, renderEngineFingerprint } from '../ui/engine-fingerprint.js';
 import { renderPanel } from '../ui/panels.js';
 import type { CommandContext } from './context.js';
 import { flag } from './context.js';
@@ -21,7 +22,12 @@ export async function showOwnerSetup(context: CommandContext, setup: Extract<Set
     if (!terminal.interactive) return;
     const { style } = terminal;
     terminal.write(`\nThis one-time setup link expires at ${new Date(setup.expiresAt).toLocaleTimeString()}. Whoever uses it first becomes the owner.\n`);
-    terminal.write(`Before creating the passkey, check engine ${setup.engineId} and fingerprint ${setup.fingerprint}.\n`);
+    const fingerprint = terminal.pretty ? matchingEngineFingerprint(setup) : undefined;
+    if (fingerprint) {
+        terminal.write(`Before creating the passkey, compare the fingerprint with the App dashboard.\nEngine ID: ${setup.engineId}\n${renderEngineFingerprint(fingerprint, terminal, terminal.columns()).join('\n')}\n`);
+    } else {
+        terminal.write(`Before creating the passkey, check engine ${setup.engineId} and fingerprint ${setup.fingerprint}.\n`);
+    }
     if (flag(context, 'open') !== false && localSetupBrowser(context.env) && !await openInBrowser(setup.url, context.env)) {
         terminal.write('Could not launch the browser automatically.\n');
     }

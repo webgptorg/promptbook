@@ -301,7 +301,7 @@ export class OnboardingSession {
                         if (ids.length > MAX_ONBOARDING_FILES || (await Promise.all(ids.map((id) => this.uploads.get(id)))).some((file) => !file)) {
                             await this.next('intent', { error: 'Use up to 20 uploaded files from this initialization.' });
                         } else {
-                            await this.next('harnesses', { intent: reply.answer.text, fileIds: ids, title: undefined, folder: undefined });
+                            await this.next('harnesses', { intent: reply.answer.text, fileIds: ids, title: undefined, projectLanguage: undefined, folder: undefined });
                         }
                     } else if (this.draft.step === 'title') {
                         const title = label(reply.answer.text).slice(0, 80);
@@ -767,6 +767,7 @@ export class OnboardingSession {
                 harnesses: selected.filter(id => ready.has(id)), localModel: ready.has(LOCAL_MODELS) ? start.localModel : undefined,
                 walletProblem: walletProblem && label(walletProblem).slice(0, 400), title: this.draft.title ?? name?.title ?? 'My project',
                 folder: this.draft.folder ?? name?.folder ?? 'my-project', deferred: this.draft.deferred,
+                projectLanguage: this.draft.projectLanguage !== undefined ? this.draft.projectLanguage : name?.projectLanguage,
             });
         });
     }

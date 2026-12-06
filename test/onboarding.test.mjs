@@ -385,10 +385,26 @@ test('onboarding API keeps uploads and answers private, rejects stale clients, a
     assert.equal(reattached.state().deferred, false);
 });
 
+test('paired setup stores the inferred language with the brief rather than prompting for a UI language', async (t) => {
+    const { home, project, draft } = await pending(t);
+    const { env } = await fakeHarness(t, home);
+    env.FAKE_CODEX_PROJECT_LANGUAGE = 'fr';
+    const session = new OnboardingSession(project, draft, new OnboardingUploads(join(project.root, 'uploads')), env, async () => assert.fail('not confirmed'));
+    t.after(() => session.stop());
+    const intent = 'Prépare une lettre d’information.';
+    await session.answer(answer(session.state(), { kind: 'text', text: intent, fileIds: [] }));
+    await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['openai-codex'] }));
+    await waitFor(() => session.state().prompt?.title === 'Project name');
+    const prepared = await readOnboarding(project);
+    assert.equal(prepared.intent, intent);
+    assert.equal(prepared.projectLanguage?.tag, 'fr');
+});
+
 test('the daemon waits without a project, restores a draft, then publishes one agenda under the same engine identity', { timeout: 90_000 }, async (t) => {
     const cleanup = [];
     const { home, project, identity } = await pending(t, cleanup);
     const { env } = await fakeHarness(t, home);
+    env.FAKE_CODEX_PROJECT_LANGUAGE = 'fr';
     const root = join(home, 'project-result');
     const finalProject = projectAt(root);
     cleanup.push(() => stopService(project, { force: true }), () => stopService(finalProject, { force: true }));
@@ -401,7 +417,7 @@ test('the daemon waits without a project, restores a draft, then publishes one a
     const filePath = join(home, 'brief.txt');
     await writeFile(filePath, 'A private attachment.');
     const uploaded = await client.request('onboarding-upload', { path: filePath });
-    await client.request('onboarding-answer', answer(await state(), { kind: 'text', text: 'Create a newsletter.', fileIds: [uploaded.id] }));
+    await client.request('onboarding-answer', answer(await state(), { kind: 'text', text: 'Prépare une lettre d’information.', fileIds: [uploaded.id] }));
     await assert.rejects(client.request('onboarding-defer'), /Finish creating/);
     await client.request('stop');
     await waitFor(async () => (await lookupService(project)).state === 'stopped', { timeoutMs: 10_000 });
@@ -426,11 +442,17 @@ test('the daemon waits without a project, restores a draft, then publishes one a
     const wallet = await running.client.request('wallet');
     assert.equal(wallet.state, 'ready');
     assert.equal(wallet.recoveryPending, true, 'paired project creation never asks for words');
-    assert.equal((await readFile(join(root, 'specs', '_initial.md'), 'utf8')).trim(), 'Create a newsletter.\n\n[brief.txt](_initial/brief.txt)');
+    assert.equal((await readFile(join(root, 'specs', '_initial.md'), 'utf8')).trim(), 'Prépare une lettre d’information.\n\n[brief.txt](_initial/brief.txt)');
     assert.equal(await readFile(join(root, 'specs', '_initial', 'brief.txt'), 'utf8'), 'A private attachment.');
     const firstCommit = (await git(root, ['rev-list', '--max-parents=0', 'HEAD'])).trim();
     const initialTree = await git(root, ['ls-tree', '-r', '--name-only', firstCommit]);
-    assert.equal(initialTree.split('\n').filter((path) => /^tasks\/[^/]+\.book$/.test(path)).length, 1);
+    const starterTasks = initialTree.split('\n').filter((path) => /^tasks\/[^/]+\.book$/.test(path));
+    assert.equal(starterTasks.length, 1);
+    const initialConfig = JSON.parse(await git(root, ['show', `${firstCommit}:ptbk.json`]));
+    assert.equal(initialConfig.language, 'fr');
+    const initialTask = await git(root, ['show', `${firstCommit}:${starterTasks[0]}`]);
+    assert.match(initialTask, /^TASK Préparer le projet selon le cahier des charges initial — /m);
+    assert.match(initialTask, /^TASK AGENT @Expert$/m);
     assert.equal((await readdir(home)).filter((name) => name.startsWith('project-result')).length, 1);
 });
 
