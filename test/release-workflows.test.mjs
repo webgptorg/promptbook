@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { findKnownEngineCheckFailure } from '../scripts/known-check-failure.mjs';
 import { selectTestShard } from '../scripts/test.mjs';
-import { isAlreadyPublished, publicationChannel, waitForPublishedMetadata } from '../scripts/verify-published.mjs';
+import { isAlreadyPublished, publicationChannel, retryRegistryOperation, waitForPublishedMetadata, waitForPublishedTarball } from '../scripts/verify-published.mjs';
 import { ROOT } from './helpers.mjs';
 
 /** Reads the `scripts` of the package.json in `directory` (relative to the repository root). */
@@ -157,7 +157,7 @@ test('both final DMGs are packaged and exercised in validation, then uploaded wi
     assert.doesNotMatch(publish, /package:macos|runs-on: macos-15-intel[^]*?Verify the downloadable DMG/);
 });
 
-test('the full matrix (all platforms, both Node versions, desktop installers) runs for releases and on demand; other pushes and pull requests get the light one', async () => {
+test('the full matrix (all platforms, both Node versions on Linux, desktop installers) runs for releases and on demand; other pushes and pull requests get the light one', async () => {
     // The free plan runs 20 jobs at a time for the whole organization: a full ~22-job matrix per feature push queued
     // the release check of 0.119.0-146 behind them for 83 minutes.
     const workflow = await readFile(join(ROOT, '.github', 'workflows', 'check.yml'), 'utf8');
@@ -166,12 +166,51 @@ test('the full matrix (all platforms, both Node versions, desktop installers) ru
     assert.equal(condition, full);
     const name = (job) => `${job.os} ${job.node} ${job.shard}`.trim();
     const fullJobs = JSON.parse(fullJson).map(name);
-    assert.deepEqual(fullJobs.filter((job) => job.startsWith('ubuntu')), ['ubuntu-latest 22', 'ubuntu-latest 24']);
+    assert.deepEqual(fullJobs.filter((job) => job.startsWith('ubuntu')), ['ubuntu-latest 22', 'ubuntu-latest 24 1/2', 'ubuntu-latest 24 2/2']);
     assert.deepEqual(fullJobs.filter((job) => job.startsWith('macos')), ['macos-latest 24 1/2', 'macos-latest 24 2/2']);
-    for (const node of ['22', '24']) for (let shard = 1; shard <= 5; shard++) assert.ok(fullJobs.includes(`windows-latest ${node} ${shard}/5`));
+    for (let shard = 1; shard <= 5; shard++) assert.ok(fullJobs.includes(`windows-latest 24 ${shard}/5`));
+    // Node.js 22 is checked on Linux; Windows Node.js 22 shards only queued the release on GitHub's 20-job plan.
+    assert.ok(!fullJobs.some((job) => job.startsWith('windows-latest 22')));
     assert.deepEqual(JSON.parse(lightJson).map(name), ['ubuntu-latest 22', 'ubuntu-latest 24', 'windows-latest 24 1/2', 'windows-latest 24 2/2']);
     for (const job of ['desktop-ui', 'windows-installer-regressions']) {
         assert.ok(workflow.includes(`\n  ${job}:\n    # Desktop installers are checked in the full check only (see the check matrix).\n    if: \${{ inputs.scope != 'engine' && ${full} }}\n`), `${job} runs in the full check only`);
     }
     assert.match(workflow, /\n  workflow_dispatch:\n/);
+});
+
+test('the Android branch check leaves a version commit to its release workflow', async () => {
+    // The release workflow builds the APK of the tag; a second Android job on the version push only held a runner.
+    const workflow = await readFile(join(ROOT, '.github', 'workflows', 'android.yml'), 'utf8');
+    assert.match(workflow, /\n  android:\n(?: +#.*\n)+ +if: \$\{\{ github\.event_name != 'push' \|\| contains\(github\.event\.head_commit\.message, ' '\) \}\}\n/);
+});
+
+test('a registry installation retries a tarball that is not served yet, but not other failures', async () => {
+    // 0.119.0-164: the metadata listed the version, then the install got `404 Not Found - GET .../ptbk-0.119.0-164.tgz`.
+    const missing = Object.assign(new Error('Command failed'), { stderr: 'npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/ptbk/-/ptbk-1.0.0.tgz' });
+    let clock = 0;
+    const options = { description: 'test', wait: async (ms) => { clock += ms; }, now: () => clock, log: () => {}, timeoutMs: 60_000, intervalMs: 10_000 };
+    let attempts = 0;
+    assert.equal(await retryRegistryOperation(async () => { if (++attempts < 3) throw missing; return 'installed'; }, options), 'installed');
+    assert.equal(attempts, 3);
+    clock = 0;
+    await assert.rejects(retryRegistryOperation(async () => { throw missing; }, options), /Command failed/);
+    assert.equal(clock, 60_000);
+    let refused = 0;
+    const denied = Object.assign(new Error('denied'), { stderr: 'npm error code E403' });
+    await assert.rejects(retryRegistryOperation(async () => { refused++; throw denied; }, options), /denied/);
+    assert.equal(refused, 1);
+});
+
+test('the tarball is awaited with a cache-busting probe, so an early 404 is never cached for installations', async () => {
+    // npm's CDN cached the 404 of a too-early request for the plain URL (max-age=300), for users and for the verification.
+    const tarball = 'https://registry.npmjs.org/ptbk/-/ptbk-1.0.0.tgz';
+    const requested = [];
+    let clock = 0;
+    const options = { wait: async (ms) => { clock += ms; }, now: () => clock, log: () => {}, timeoutMs: 60_000, intervalMs: 10_000 };
+    await waitForPublishedTarball(tarball, { ...options, fetchTarball: async (url) => { requested.push(url); return { ok: requested.length > 2, status: requested.length > 2 ? 200 : 404 }; } });
+    assert.equal(requested.length, 3);
+    for (const url of requested) assert.match(url, /^https:\/\/registry\.npmjs\.org\/ptbk\/-\/ptbk-1\.0\.0\.tgz\?ptbk-release-check=\d+$/);
+    clock = 0;
+    await assert.rejects(waitForPublishedTarball(tarball, { ...options, fetchTarball: async () => ({ ok: false, status: 403 }) }), /answered 403/);
+    assert.equal(clock, 0);
 });

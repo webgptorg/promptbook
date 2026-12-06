@@ -13,6 +13,7 @@ import { PtbkError, errorMessage } from '../../common/errors.js';
 import { ENGINE_VERSION } from '../../common/version.js';
 import type { ProjectHarnessRecovery } from '../../onboarding/recovery.js';
 import { completedOnboarding } from '../../onboarding/contract.js';
+import { projectSetupCopy } from '../../onboarding/project-setup-copy.js';
 import type { OnboardingSession } from '../../onboarding/session.js';
 import { MAX_ONBOARDING_UPLOAD_BYTES, type OnboardingFile } from '../../onboarding/uploads.js';
 import type { Agenda } from '../../engine/agenda.js';
@@ -26,6 +27,7 @@ import { memberHandlers, memberView, MEMBER_ACTIONS } from './members.js';
 import { walletDesktopRoutes, walletLiveRoutes, type WalletLive } from '../web/wallet-live.js';
 import { walletHandlers } from './wallet.js';
 import { taskHandlers, taskKeyOf } from './tasks.js';
+import { tasksByWalletRequest } from '../../engine/task-waits.js';
 import type { UiLoader } from '../web/ui-loader.js';
 import type { ProjectAiTools } from '../ai-tools.js';
 import { HARNESS_VARIANTS, THINKING_LEVELS } from '../../tools/model.js';
@@ -767,7 +769,7 @@ export class EngineApi {
     private settings(state: EngineApiState, access: AccessStore): Record<string, unknown> {
         const update = this.deps.agenda?.engineUpdate as { readonly isAutoUpdateEnabled?: boolean } | undefined;
         return {
-            name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? 'Pending initialization')).slice(0, 128) || 'Promptbook project',
+            name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? projectSetupCopy.name)).slice(0, 128) || 'Promptbook project',
             defaultAgentVisibility: state.settings.defaultAgentVisibility ?? 'private',
             updatePolicy: { policy: update?.isAutoUpdateEnabled === false ? 'manual' : 'auto', pinnedVersion: null },
             dashboardRemovals: access.dashboardRemovals,
@@ -809,7 +811,10 @@ export class EngineApi {
     /** The handlers by route ID. */
     private readonly handlers: Readonly<Record<string, (context: Context) => Promise<Outcome>>> = {
         ...taskHandlers(includeHistory => this.agenda.taskReadSnapshot(includeHistory), opaqueIdOf, page),
-        ...walletHandlers(() => this.agenda.wallet),
+        ...walletHandlers(() => this.agenda.wallet, async () => {
+            const grouped = tasksByWalletRequest(await this.agenda.taskInventory());
+            return new Map([...grouped].map(([requestId, tasks]) => [requestId, tasks.map(({ ref, title }) => ({ taskId: opaqueIdOf(taskKeyOf(ref, title)), name: title.slice(0, 512) }))]));
+        }),
         ...memberHandlers(() => this.deps.hostname(), page),
         listAiTools: async () => await this.deps.aiTools!.list(),
         getAiTool: async ({ params }) => await this.deps.aiTools!.get(String(params.aiToolId)),
@@ -899,7 +904,7 @@ export class EngineApi {
         revokeMyOtherSessions: async ({ actor, access }) => ok({ revoked: await access.revokeSessions((session) => session.memberId === actor.memberId && session.id !== actor.sessionId) }),
         getEngine: async ({ state, actor }) =>
             ok({
-                name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? 'Pending initialization')).slice(0, 128) || 'Promptbook project',
+                name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? projectSetupCopy.name)).slice(0, 128) || 'Promptbook project',
                 engineId: this.deps.engineId() ?? null,
                 hostname: actor === DESKTOP_OWNER ? 'desktop.localhost' : this.deps.hostname() ?? 'engine.invalid',
                 dashboardUrl: actor === DESKTOP_OWNER ? 'https://projects.localhost/' : this.deps.dashboardUrl() ?? null,

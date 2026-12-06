@@ -1,3 +1,7 @@
+- Reorganize the README: one Install table for npm, the Ubuntu one-liner, Windows, macOS and Android; everyday commands in Quickstart; persistence, attention and updates under Running in the background; the project folder layout and a documentation map.
+
+- Ask what Promptbook should help with during project setup, show an example and make it clear that a description is optional. The App and Console review show what will happen on confirmation without repeating the project name and folder.
+
 - Open the first project setup page in the default browser from an interactive Windows terminal. The paired CLI setup ends with the QR code and the full owner setup link for manual access.
 
 - Use Git's configured commit email for Promptbook commits.
@@ -9,9 +13,12 @@
 # Unreleased
 
 - Show readable tool activity in Console chats, with the original tool name next to it and no tool arguments in the progress line.
-
+- Start releases sooner on GitHub's 20-job free plan. The release check runs Windows on Node.js 24 only (Node.js 22 is still checked on Linux), which removes five of its ~26 jobs, and the version commit no longer repeats the Android branch check. 0.119.0-161 waited more than 30 minutes for runners held by pull-request checks.
+- Shorten the release check's slowest jobs. Linux on Node.js 24 runs in two shards (12.5 minutes unsplit, the slowest job of 0.119.0-162), and the shard balance uses current test durations: the slowest of the five Windows shards had 25% more tests than the average. The first macOS shard gets fewer tests for its other checks; it finished 3 minutes after the second.
+- A release no longer makes its own tarball unavailable. 0.119.0-164 asked for the tarball right after npm listed the version, and npm's CDN served the cached 404 to every user for five minutes. The release then failed although npm had published it, which also held back its Windows installer. The check now waits for the tarball with a request that bypasses the cache, and only then installs it, retrying for up to seven minutes.
+- Show a Wallet login request or chat question only once in Home attention. The affected tasks keep their waiting state and link to the specific request in the App and Console.
 - Use the initial brief's language for new project content, including the first Expert task, task and chat names and Chatter's briefs. Adam reads the live `language` preference from `ptbk.json` through `LANGUAGE {Project language}` and passes it to its descendants without changing the app's display language.
-
+- Choose multiple local models during App and Console onboarding. The engine shows an exact suggestion for the host, preselects suitable installed models and offers general-purpose Ollama Library candidates from different publishers. Catalog refreshes do not need a Promptbook release, and public metadata is cached with offline fallback. Explicit picks are tested separately and share model downloads across projects using the same Ollama instance. The existing App onboarding protocol renders the model picker without an App update.
 - Check selected hosted harnesses concurrently in App onboarding and handle sign-ins one at a time. Skip an individual sign-in or key form when another tool passed or can still sign in. The review lists the verified and skipped tools separately.
 - Report a Claude Code executable that cannot start as an installation problem, and explain how to continue when Qwen Code is configured for an OpenAI-compatible API key rather than a Qwen login.
 - Show saved Wallet logins in the App and Console by last use, newest first. Never-used logins follow alphabetically, and waiting requests keep their separate section.

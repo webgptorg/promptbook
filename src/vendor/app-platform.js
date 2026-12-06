@@ -2,6 +2,7 @@
 /* eslint-disable */
 // Vendored by scripts/vendor-app-platform.mjs from webgptorg/app 807c020744a2c47509e9e80bc8b9362ae65ede1e. Do not edit; regenerate.
 // Licenses: see THIRD_PARTY_LICENSES.md next to this file.
+// Task and Wallet schema extensions are generated from the App commit listed in PROVENANCE.json.
 import { createRequire } from "node:module";
 var __create = Object.create;
 var __getProtoOf = Object.getPrototypeOf;
@@ -21389,6 +21390,7 @@ __export(exports_src, {
   TaskRef: () => TaskRef,
   TaskRepeat: () => TaskRepeat,
   TaskState: () => TaskState,
+  TaskWaitingFor: () => TaskWaitingFor,
   TestChatBody: () => TestChatBody,
   TestChatEvent: () => TestChatEvent,
   TestChatTurn: () => TestChatTurn,
@@ -30585,6 +30587,17 @@ var TaskOrigin = strictObject({
   taskId: TaskId.nullable(),
   text: string2().max(512).nullable()
 });
+var WALLET_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+var WalletRequestId = string2().regex(WALLET_ID_PATTERN).brand();
+var TaskWaitingFor = discriminatedUnion("kind", [
+  strictObject({ kind: literal("wallet"), requestId: WalletRequestId }),
+  strictObject({
+    kind: literal("chat-question"),
+    chatId: ChatId,
+    questionId: string2().min(1).max(512),
+    messageId: MessageId
+  })
+]);
 var Task = strictObject({
   id: TaskId,
   name: TaskName,
@@ -30597,6 +30610,7 @@ var Task = strictObject({
   priority: TaskPriority,
   state: TaskState,
   stateReason: TaskText.nullable(),
+  waitingFor: TaskWaitingFor.optional(),
   next: TaskText.nullable(),
   conditions: array(TaskCondition).max(100),
   repeat: TaskRepeat.nullable(),
@@ -30672,7 +30686,8 @@ var openTaskFields = {
   allowedActions: array(string2()).transform((actions) => actions.filter((action) => TASK_ACTIONS.includes(action))),
   conditions: array(TaskCondition.extend({ kind: openEnum(TASK_CONDITION_KINDS) })),
   dependsOn: array(TaskDependency.extend({ state: openEnum(TASK_DEPENDENCY_STATES) })),
-  origin: TaskOrigin.extend({ kind: openEnum(TASK_ORIGIN_KINDS) }).nullable()
+  origin: TaskOrigin.extend({ kind: openEnum(TASK_ORIGIN_KINDS) }).nullable(),
+  waitingFor: toTolerant(TaskWaitingFor).optional().catch(undefined)
 };
 var TaskRefWithOpenState = TaskRef.extend({ state: openEnum(TASK_STATES) });
 var linkReader = array(unknown()).transform((links) => links.flatMap((link) => {
@@ -30901,9 +30916,7 @@ var ACCESS_REQUEST_ROUTES = {
 };
 
 // ../../../packages/engine-api/src/capabilities/wallet.ts
-var WALLET_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 var WalletRecordId = string2().regex(WALLET_ID_PATTERN).brand();
-var WalletRequestId = string2().regex(WALLET_ID_PATTERN).brand();
 var MAX_WALLET_FIELDS = 12;
 var MAX_WALLET_FIELD_LABEL_LENGTH = 80;
 var MAX_WALLET_FIELD_VALUE_LENGTH = 1000;
@@ -30947,6 +30960,7 @@ var WalletRequest = strictObject({
   recordId: WalletRecordId.nullable(),
   reason: string2().max(1000),
   tasks: array(string2().min(1).max(256)).max(50),
+  linkedTasks: array(strictObject({ taskId: TaskId, name: string2().min(1).max(512) })).max(50).optional(),
   agents: array(string2().min(1).max(256)).max(50),
   requests: int().min(1),
   createdAt: Timestamp,

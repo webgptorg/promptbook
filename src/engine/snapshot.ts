@@ -4,6 +4,7 @@ import type { ChatRecheckView } from '../chats/service.js';
 import type { ChatPingView, ChatSummary } from '../chats/store.js';
 import type { HarnessSessionsView } from '../harness/sessions.js';
 import type { TaskControlView } from './task-control.js';
+import type { TaskWait } from './task-waits.js';
 import type { ProfileSource } from '../tools/model.js';
 import type { BadgeActivity } from '../ui/badges.js';
 import type { TabControlView } from '../browser/tab-control.js';
@@ -178,6 +179,8 @@ export type QueueItemView = {
     readonly executor?: string;
     /** For a task awaiting the user: the chat holding its question. */
     readonly waitingChat?: string;
+    /** The concrete request that owns this wait, when the engine can identify it. */
+    readonly waitingFor?: TaskWait;
     /** For a task awaiting the user: it waits for a protected Wallet request. */
     readonly waitingWallet?: true;
 };

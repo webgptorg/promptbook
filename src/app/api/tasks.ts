@@ -74,6 +74,10 @@ async function project(snapshot: Snapshot, id: Id): Promise<TaskView[]> {
         const conditions = dependsOn.map(dependency => ({ kind: 'dependency', met: dependency.state === 'met', text: `${dependency.name}: ${dependency.state}`.slice(0, 2048) }));
         if (task?.after !== undefined) conditions.unshift({ kind: 'not-before', met: Date.now() >= task.after, text: `Not before ${new Date(task.after).toISOString()}` });
         if (item.readiness === 'awaiting-user') conditions.push({ kind: 'answer', met: false, text: item.reason.slice(0, 2048) });
+        const wait = item.waitingFor;
+        const waitingFor = wait?.kind === 'chat-question'
+            ? { kind: wait.kind, chatId: wait.chatId, questionId: wait.questionId, messageId: `${wait.chatId}#${wait.message}` }
+            : wait;
         const fileTime = task ? await stat(task.source.path).then(value => value.mtime.toISOString()).catch(() => null) : null;
         return {
             id: id(task?.key ?? key), name: item.title.slice(0, 512), kind, purpose: item.purpose ?? null, core: item.core ?? false,
@@ -81,6 +85,7 @@ async function project(snapshot: Snapshot, id: Id): Promise<TaskView[]> {
             executor: item.executor?.slice(0, 128) ?? null,
             priority: { rank: Math.max(0, Math.min(1_000_000, item.priority)), text: item.priorityText?.slice(0, 256) ?? null },
             state: item.readiness, stateReason: item.reason.slice(0, 2048) || null,
+            ...(waitingFor ? { waitingFor } : {}),
             next: ['active', 'ready', 'done', 'cancelled', 'retired'].includes(item.readiness) ? null : item.reason.slice(0, 2048) || null,
             conditions: conditions.slice(0, 100), repeat: task?.repeatMs ? { text: (task.repeatRaw ?? item.repeat ?? `${task.repeatMs / 1000}s`).slice(0, 128), intervalSeconds: Math.max(1, Math.floor(task.repeatMs / 1000)) } : null,
             notBefore: task?.after === undefined ? null : new Date(task.after).toISOString(), dueAt: timestamp(task?.due, snapshot.timeZone),

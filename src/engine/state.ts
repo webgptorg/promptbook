@@ -196,6 +196,8 @@ export type ActiveRecord = {
     readonly commitSha?: string;
     /** Chat waiting for the user's reply (agent-authored question of this task). */
     readonly waitingChat?: string;
+    /** The calling message's 1-based position. Unlike awaitedMessages, unrelated replies do not move it. */
+    readonly waitingChatMessage?: number;
     /** Pending Wallet login request (protected owner input) this run waits for, instead of a chat reply. */
     readonly waitingWallet?: string;
     /**

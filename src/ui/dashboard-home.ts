@@ -1,6 +1,7 @@
 import { formatShortTime } from '../common/time.js';
 import { formatMiB } from '../engine/health.js';
 import { domainAttention } from '../engine/attention.js';
+import { isStandaloneTaskWait } from '../engine/task-waits.js';
 import type { DashboardDomain, DomainAttention, ServiceSnapshot } from '../engine/snapshot.js';
 import type { UsageTotals } from '../engine/usage.js';
 import { fit, stringWidth, truncate, wrap } from './ansi.js';
@@ -276,7 +277,9 @@ export function tileLines(snapshot: ServiceSnapshot, tile: HomeTile, terminal: T
             const count = (kinds: readonly string[]): number => snapshot.queue.filter((item) => kinds.includes(item.readiness)).length;
             const parts = [
                 [count(['ready', 'active', 'needs-assignment', 'assigning']), 'ready'],
-                [count(['awaiting-user']), 'waiting for you'],
+                [snapshot.queue.filter(isStandaloneTaskWait).length, 'waiting for you'],
+                [snapshot.queue.filter((task) => task.readiness === 'awaiting-user' && (task.waitingWallet || task.waitingFor?.kind === 'wallet')).length, 'waiting on Wallet'],
+                [snapshot.queue.filter((task) => task.readiness === 'awaiting-user' && (task.waitingChat || task.waitingFor?.kind === 'chat-question')).length, 'waiting in Chats'],
                 [count(['blocked', 'failed', 'needs-recovery', 'incompatible', 'not-ready', 'placeholder']), 'blocked'],
                 [count(['waiting-until', 'waiting-dependency']), 'later'],
             ].filter(([value]) => value) as Array<[number, string]>;

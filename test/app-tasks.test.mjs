@@ -65,6 +65,23 @@ test('App Tasks: filters, stable pagination, permissions and strict input leave 
     assert.deepEqual(await Promise.all(snapshot.tasks.map(task => readFile(task.source.path, 'utf8'))), before);
 });
 
+test('App Tasks: exposes the exact human wait on list and detail without changing readiness', async (t) => {
+    const { call, snapshot } = await fixture(t);
+    const item = snapshot.inventory.find(({ title }) => title === 'Child work');
+    item.readiness = 'awaiting-user';
+    for (const [wait, expected] of [
+        [{ kind: 'wallet', requestId: 'wallet-exact' }, { kind: 'wallet', requestId: 'wallet-exact' }],
+        [{ kind: 'chat-question', chatId: 'Discussion', questionId: 'discussion#2', message: 2 }, { kind: 'chat-question', chatId: 'Discussion', questionId: 'discussion#2', messageId: 'Discussion#2' }],
+    ]) {
+        item.waitingFor = wait;
+        const detail = await call(`/tasks/${opaqueIdOf('childwork')}`);
+        assert.equal(detail.status, 200, JSON.stringify(detail));
+        assert.equal(detail.body.state, 'awaiting-user');
+        assert.deepEqual(detail.body.waitingFor, expected);
+        assert.deepEqual((await call('/tasks?state=awaiting-user')).body.items[0].waitingFor, expected);
+    }
+});
+
 test('App Tasks: parent, dependency, cycles, notes and directed links reflect the same Book graph', async t => {
     const { call } = await fixture(t);
     const child = await call(`/tasks/${opaqueIdOf('childwork')}`);
