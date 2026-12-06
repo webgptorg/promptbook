@@ -157,7 +157,7 @@ test('both final DMGs are packaged and exercised in validation, then uploaded wi
     assert.doesNotMatch(publish, /package:macos|runs-on: macos-15-intel[^]*?Verify the downloadable DMG/);
 });
 
-test('the full matrix (all platforms, both Node versions, desktop installers) runs for releases and on demand; other pushes and pull requests get the light one', async () => {
+test('the full matrix (all platforms, both Node versions on Linux, desktop installers) runs for releases and on demand; other pushes and pull requests get the light one', async () => {
     // The free plan runs 20 jobs at a time for the whole organization: a full ~22-job matrix per feature push queued
     // the release check of 0.119.0-146 behind them for 83 minutes.
     const workflow = await readFile(join(ROOT, '.github', 'workflows', 'check.yml'), 'utf8');
@@ -168,10 +168,18 @@ test('the full matrix (all platforms, both Node versions, desktop installers) ru
     const fullJobs = JSON.parse(fullJson).map(name);
     assert.deepEqual(fullJobs.filter((job) => job.startsWith('ubuntu')), ['ubuntu-latest 22', 'ubuntu-latest 24']);
     assert.deepEqual(fullJobs.filter((job) => job.startsWith('macos')), ['macos-latest 24 1/2', 'macos-latest 24 2/2']);
-    for (const node of ['22', '24']) for (let shard = 1; shard <= 5; shard++) assert.ok(fullJobs.includes(`windows-latest ${node} ${shard}/5`));
+    for (let shard = 1; shard <= 5; shard++) assert.ok(fullJobs.includes(`windows-latest 24 ${shard}/5`));
+    // Node.js 22 is checked on Linux; Windows Node.js 22 shards only queued the release on GitHub's 20-job plan.
+    assert.ok(!fullJobs.some((job) => job.startsWith('windows-latest 22')));
     assert.deepEqual(JSON.parse(lightJson).map(name), ['ubuntu-latest 22', 'ubuntu-latest 24', 'windows-latest 24 1/2', 'windows-latest 24 2/2']);
     for (const job of ['desktop-ui', 'windows-installer-regressions']) {
         assert.ok(workflow.includes(`\n  ${job}:\n    # Desktop installers are checked in the full check only (see the check matrix).\n    if: \${{ inputs.scope != 'engine' && ${full} }}\n`), `${job} runs in the full check only`);
     }
     assert.match(workflow, /\n  workflow_dispatch:\n/);
+});
+
+test('the Android branch check leaves a version commit to its release workflow', async () => {
+    // The release workflow builds the APK of the tag; a second Android job on the version push only held a runner.
+    const workflow = await readFile(join(ROOT, '.github', 'workflows', 'android.yml'), 'utf8');
+    assert.match(workflow, /\n  android:\n(?: +#.*\n)+ +if: \$\{\{ github\.event_name != 'push' \|\| contains\(github\.event\.head_commit\.message, ' '\) \}\}\n/);
 });
