@@ -11,15 +11,16 @@
   <a href="#quickstart"><strong>Quickstart</strong></a> ·
   <a href="#install"><strong>Install</strong></a> ·
   <a href="#deploy-to-your-own-server"><strong>Deploy</strong></a> ·
+  <a href="#how-it-works"><strong>How it works</strong></a> ·
+  <a href="#documentation"><strong>Docs</strong></a> ·
   <a href="https://www.ptbk.io/en"><strong>Website</strong></a> ·
-  <a href="design/README.md"><strong>Brand</strong></a> ·
-  <a href="specs/_main.md"><strong>Specifications</strong></a> ·
   <a href="https://www.ptbk.io/en/partnership"><strong>For partners</strong></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/webgptorg/promptbook/actions/workflows/publish.yml"><img src="https://img.shields.io/github/actions/workflow/status/webgptorg/promptbook/publish.yml?label=publish" alt="Publish ptbk: status of the latest release" /></a>
   <a href="https://www.npmjs.com/package/ptbk"><img src="https://img.shields.io/npm/v/ptbk?label=ptbk" alt="ptbk on npm" /></a>
+  <a href="https://github.com/webgptorg/promptbook/releases"><img src="https://img.shields.io/github/v/release/webgptorg/promptbook?include_prereleases&label=desktop" alt="Desktop and Android downloads on GitHub Releases" /></a>
 </p>
 
 Give Promptbook an ongoing responsibility, a goal and your rules. Its agents find useful work, carry it through and ask when a decision needs you. **Your engine runs on your computer or server, with your files and your choice of models.**
@@ -98,9 +99,21 @@ Each provider button prepares a paid server in your own account; after preparati
 
 On every path the engine runs as a dedicated user, keeps its dashboard private and can resume at boot after initialization. [All installation options](https://www.ptbk.io/en/open-source).
 
-## Built around your project
+## How it works
 
 **Agent → Project → Task.** Agents keep the goals and rules; the project holds context; tasks record concrete work. This is the [APT Framework](specs/whitepaper.md).
+
+A project is an ordinary Git repository:
+
+```text
+my-agenda/
+├── agents/       who works: goals, rules and teams, as .book files
+├── tasks/        concrete work and its results
+├── chats/        conversations between you and the agents
+├── traces/       execution evidence for each task (not committed by default)
+├── report.book   the project brief, kept up to date by Chatter
+└── ptbk.json     configuration: tools, checks, synchronization
+```
 
 Agent definitions are ordinary editable text:
 
@@ -132,7 +145,17 @@ This repository is the **self-hosted engine**. The upcoming **Promptbook app** a
 
 The [first-App specification](specs/app/integration.md) focuses on App-started VPS setup, project chat and native start/pause/stop controls. It also defines later extensions without claiming they are shipped.
 
-[Command reference](specs/cli/cli.md) · [Book language](specs/book-language/_index.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+## Documentation
+
+| Topic | Where |
+| --- | --- |
+| Every command and option | `ptbk help` · [Command reference](specs/cli/cli.md) |
+| Writing agents, tasks and chats | [Book language](specs/book-language/_index.md) · [Dictionary](specs/dictionary.md) |
+| The whole system | [Specifications](specs/_main.md) · [APT whitepaper](specs/whitepaper.md) |
+| Servers and providers | [Deployment guide](deploy/README.md) |
+| Brand assets | [Design](design/README.md) |
+| What changed | [Changelog](CHANGELOG.md) |
+| Helping out | [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Issues](https://github.com/webgptorg/promptbook/issues) |
 
 A star, a reproducible issue or a contribution helps us build Promptbook. See the **[engine licence and proposed commercial terms](https://www.ptbk.io/en/licence)** ([česky](https://www.ptbk.io/cs/licence)). The proposed terms are not yet effective; the [notice accompanying this distribution](LICENSE.md) and any agreement actually accepted govern your rights.
 
