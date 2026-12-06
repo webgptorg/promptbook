@@ -1601,6 +1601,13 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                     openPage(actionsPage({ task: traceBasenameOf(task.source)! }, { grouping: 'task', sort: lastActionView.sort, showAll: lastActionView.showAll }));
                     return;
                 }
+                else if (key === 'l' && task?.waitingFor?.kind === 'wallet') {
+                    const { requestId } = task.waitingFor;
+                    const focus = snapshot.wallet?.pending.findIndex(({ id }) => id === requestId) ?? -1;
+                    if (focus < 0) notify('That Wallet request no longer waits for input.');
+                    else openPage({ kind: 'wallet', selected: requestId, focus, scroll: 0 });
+                    return;
+                }
                 // One question, one answer: the task's pending question opens in its chat.
                 else if (key === 'a' && task?.waitingChat) {
                     void openChat({ kind: 'existing', name: task.waitingChat });

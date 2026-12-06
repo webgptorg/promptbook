@@ -6,6 +6,12 @@
         "92d334b1eb75ab65fa9c5ee68a2633787ddd256c"
     ],
     "gatewayPagesCommit": "fddfd05a05bc8a6888760013f86aedea81758be2",
+    "contractExtensions": [
+        {
+            "commit": "a871a2596113cbb4ff2f8365650290c0eb755570",
+            "fields": ["Task.waitingFor", "WalletRequest.linkedTasks"]
+        }
+    ],
     "generatedBy": "scripts/vendor-app-platform.mjs",
     "bundler": "bun 1.4.3",
     "workspaces": [

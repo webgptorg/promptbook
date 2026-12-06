@@ -83,6 +83,7 @@ import { HarnessPool, instanceEnvironment, accountHome, nativeSetupTool } from '
 import { aiToolId, type AiToolsBackend, type AiToolTarget } from '../app/ai-tools.js';
 import { parseEnvironmentReference } from '../tools/environment.js';
 import { domainAttention } from './attention.js';
+import { taskWaits } from './task-waits.js';
 import { HealthSubEngine, type CachePreview, type SwapPlan } from './health.js';
 import type { TabControlView } from '../browser/tab-control.js';
 import { WalletSubEngine, type LoginContext } from '../wallet/wallet.js';
@@ -3618,6 +3619,10 @@ export class Agenda {
         const parkedRecords = await this.state.readParked();
         this.waitingWork = parkedRecords.length;
         const { awaitingUser, integrations, prerequisites } = parkedReadiness(parkedRecords);
+        const legacyQuestions = parkedRecords.some((record) => record.phase === 'awaiting-user' && record.waitingChat && record.waitingChatMessage === undefined)
+            ? new Set((await this.chats.outstandingRequests().catch(() => [])).map(({ id }) => id))
+            : new Set<string>();
+        const waitingForTask = taskWaits(parkedRecords, legacyQuestions);
         const uncommitted = new Set<string>();
         if (this.commitMode && this.repositoryRoot) {
             const dirty = await captureSnapshot({ project: this.options.project, repositoryRoot: this.repositoryRoot }, new Set());
@@ -3666,6 +3671,7 @@ export class Agenda {
         this.inventory = evaluated.map(({ task, readiness }) => {
             const resolution = routeCache.get(task.ref);
             const agent = resolution?.kind === 'routable' ? resolution.selection.agent : task.routing.agent;
+            const waitingFor = readiness.kind === 'awaiting-user' ? waitingForTask.get(task.key) : undefined;
             return {
                 ref: task.ref,
                 title: task.title,
@@ -3684,6 +3690,7 @@ export class Agenda {
                 // Purpose and core provenance are independent descriptive properties (presentation only).
                 ...(task.purpose ? { purpose: task.purpose } : {}),
                 ...(agent && isCoreAgent(agent) ? { core: true } : {}),
+                ...(waitingFor ? { waitingFor } : {}),
                 ...(readiness.kind === 'awaiting-user' && readiness.chat !== 'checkpoint' && readiness.chat !== WALLET_WAIT ? { waitingChat: readiness.chat } : {}),
             } satisfies TaskInventoryItem;
         });
@@ -3693,6 +3700,7 @@ export class Agenda {
             .slice(0, 60)
             .map((item) => {
                 const resolution = routeCache.get(item.task.ref);
+                const waitingFor = item.readiness.kind === 'awaiting-user' ? waitingForTask.get(item.task.key) : undefined;
                 return {
                     ref: item.task.ref,
                     title: item.task.title,
@@ -3709,6 +3717,7 @@ export class Agenda {
                     // Presentation only: views mute supporting system work.
                     ...(item.task.purpose ? { purpose: item.task.purpose } : {}),
                     // What an awaiting task waits for (its attention is that request's, never a second occurrence).
+                    ...(waitingFor ? { waitingFor } : {}),
                     ...(item.readiness.kind === 'awaiting-user' && item.readiness.chat === WALLET_WAIT ? { waitingWallet: true as const } : {}),
                     ...(item.readiness.kind === 'awaiting-user' && item.readiness.chat !== 'checkpoint' && item.readiness.chat !== WALLET_WAIT ? { waitingChat: item.readiness.chat } : {}),
                 };

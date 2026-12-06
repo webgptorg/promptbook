@@ -8,6 +8,7 @@
 
 # Unreleased
 
+- Show a Wallet login request or chat question only once in Home attention. The affected tasks keep their waiting state and link to the specific request in the App and Console.
 - Check selected hosted harnesses concurrently in App onboarding and handle sign-ins one at a time. Skip an individual sign-in or key form when another tool passed or can still sign in. The review lists the verified and skipped tools separately.
 - Report a Claude Code executable that cannot start as an installation problem, and explain how to continue when Qwen Code is configured for an OpenAI-compatible API key rather than a Qwen login.
 - Show saved Wallet logins in the App and Console by last use, newest first. Never-used logins follow alphabetically, and waiting requests keep their separate section.

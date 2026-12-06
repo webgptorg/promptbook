@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { EngineApi } from '../dist/app/api/engine-api.js';
+import { EngineApi, opaqueIdOf } from '../dist/app/api/engine-api.js';
 import { ALL_PERMISSIONS } from '../dist/app/web/access.js';
 import { keepSelection, walletItems } from '../dist/ui/dashboard-pages.js';
 import { WalletSubEngine } from '../dist/wallet/wallet.js';
@@ -13,17 +13,45 @@ async function fixture(t, ready = true) {
     const logs = [];
     const wallet = new WalletSubEngine({ project: { root, runtime: { root: join(root, '.ptbk') } }, env: { ...process.env, PTBK_HOME: join(root, 'home'), PTBK_HOST_UNLOCK: 'insecure-test-file' }, onChange: () => undefined, log: (text) => logs.push(text) });
     await wallet.initialize({ provisionIfEmpty: ready });
-    const api = new EngineApi({ agenda: { wallet, snapshot: () => ({ project: { name: 'Wallet test' } }) }, projectRoot: root, stateDirectory: join(root, 'app'), engineId: () => null, hostname: () => 'engine.test', dashboardUrl: () => null, security: () => undefined, ui: () => ({}) });
+    const inventory = [];
+    const api = new EngineApi({ agenda: { wallet, taskInventory: async () => inventory, snapshot: () => ({ project: { name: 'Wallet test' } }) }, projectRoot: root, stateDirectory: join(root, 'app'), engineId: () => null, hostname: () => 'engine.test', dashboardUrl: () => null, security: () => undefined, ui: () => ({}) });
     const actor = { memberId: 'owner', displayName: 'Owner', role: 'owner', permissions: [...ALL_PERMISSIONS], stepUpFresh: true };
     const call = async (path, method = 'GET', body, overrides = {}) => {
         const response = await api.handle(new Request(`https://engine.test/api/v1${path}`, { method, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }), { ...actor, ...overrides }, {});
         return { status: response.status, body: response.status === 204 ? null : await response.json() };
     };
-    return { wallet, logs, call };
+    return { wallet, logs, call, inventory };
 }
 
 /** Synthetic write-only credentials, never an account or real password. */
 const login = { origin: 'https://service.test', username: 'owner@example.test', password: 'test-password-private-value', fields: [{ label: 'Customer number', value: 'test-field-private-value' }] };
+
+test('App Wallet attaches tasks by pending request ID, only for callers with task access', async (t) => {
+    const { call, wallet, inventory } = await fixture(t);
+    const page = { inspect: async () => ({ origin: login.origin, form: 'password' }) };
+    const first = await wallet.login(page, { task: 'Display name only', account: 'one@example.test' });
+    const another = await wallet.login(page, { task: 'Display name only', account: 'other@example.test' });
+    assert.equal(first.status, 'waiting');
+    assert.equal(another.status, 'waiting');
+    assert.notEqual(first.action, another.action);
+    inventory.push(
+        { ref: '{Post}', title: 'Verify the post', readiness: 'awaiting-user', waitingFor: { kind: 'wallet', requestId: first.action } },
+        { ref: '{Stats}', title: 'Download statistics', readiness: 'awaiting-user', waitingFor: { kind: 'wallet', requestId: first.action } },
+        { ref: '{Other}', title: 'Verify the post', readiness: 'awaiting-user', waitingFor: { kind: 'wallet', requestId: another.action } },
+    );
+    const result = await call('/wallet');
+    assert.equal(result.status, 200, JSON.stringify(result));
+    assert.deepEqual(result.body.pending.find(({ id }) => id === first.action).linkedTasks, [
+        { taskId: opaqueIdOf('post'), name: 'Verify the post' },
+        { taskId: opaqueIdOf('stats'), name: 'Download statistics' },
+    ]);
+    assert.deepEqual(result.body.pending.find(({ id }) => id === another.action).linkedTasks, [
+        { taskId: opaqueIdOf('other'), name: 'Verify the post' },
+    ]);
+    const limited = await call('/wallet', 'GET', undefined, { permissions: ['wallet.read'] });
+    assert.equal(limited.status, 200);
+    assert.ok(limited.body.pending.every((request) => !('linkedTasks' in request)));
+});
 
 test('App Wallet: encrypted add, upsert, update and remove obey the contract and never return secrets', async (t) => {
     const { call, logs } = await fixture(t);
