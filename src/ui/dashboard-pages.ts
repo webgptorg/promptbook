@@ -612,7 +612,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
             const wallet = snapshot.wallet;
             if (!wallet) return { title: 'Wallet', context: 'Website logins of this project', body: [style.muted('This engine does not report a Wallet (another ptbk version).')], legend: back };
             const items = walletItems(wallet);
-            const waitingTasks = tasksByWalletRequest(context.inventory ?? snapshot.queue);
+            const waitingTasks = tasksByWalletRequest<Pick<TaskInventoryItem, 'title' | 'readiness' | 'waitingFor'>>(context.inventory ?? snapshot.queue);
             const time = (iso?: string): string => (iso ? formatShortTime(Date.parse(iso)) : '');
             const body: string[] = [
                 `${style.muted('State     ')} ${wallet.state === 'ready' ? style.success(wallet.summary) : wallet.state === 'unavailable' ? style.error(wallet.summary) : style.warning(wallet.summary)}`,
