@@ -17,9 +17,9 @@ export const PROBE_TIMEOUT_MS = 15_000;
  *
  * @private harness plugin helpers
  */
-export async function probe(context: HarnessContext, executable: string, args: readonly string[], env?: NodeJS.ProcessEnv): Promise<{ ok: boolean; output: string; exitCode: number | null }> {
+export async function probe(context: HarnessContext, executable: string, args: readonly string[], env?: NodeJS.ProcessEnv): Promise<{ ok: boolean; output: string; exitCode: number | null; spawnError?: string }> {
     const result = await runProcess(executable, args, { cwd: context.projectRoot, env: env ?? context.env, timeoutMs: PROBE_TIMEOUT_MS, signal: context.signal, maxOutputBytes: 512 * 1024 });
-    return { ok: result.exitCode === 0, output: `${result.stdout}\n${result.stderr}`.trim(), exitCode: result.exitCode };
+    return { ok: result.exitCode === 0, output: `${result.stdout}\n${result.stderr}`.trim(), exitCode: result.exitCode, spawnError: result.spawnError };
 }
 
 /**
@@ -95,7 +95,7 @@ export function observedSessionSupport(options: {
 export async function baseInspection(
     plugin: Pick<HarnessPlugin, 'id' | 'displayName' | 'executable' | 'npmPackage' | 'thinkingLevels' | 'capabilities' | 'homepage'>,
     context: HarnessContext,
-): Promise<{ inspection: HarnessInspection; executablePath?: string }> {
+): Promise<{ inspection: HarnessInspection; executablePath?: string; versionProbe?: Awaited<ReturnType<typeof probe>> }> {
     const executablePath = await which(plugin.executable, context.env);
     const now = Date.now();
     if (!executablePath) {
@@ -120,6 +120,7 @@ export async function baseInspection(
     const versionProbe = await probe(context, executablePath, ['--version']);
     return {
         executablePath,
+        versionProbe,
         inspection: {
             id: plugin.id,
             displayName: plugin.displayName,

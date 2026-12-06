@@ -87,10 +87,135 @@ test('an additional harness failure remains visible with the real completed chec
     assert.deepEqual(review.prompt.details.map(item => item.label), ['Project', 'Folder', 'AI tools']);
     assert.equal(review.prompt.details[0].text, 'Browser project');
     assert.equal(review.prompt.details[1].text, 'browser-project');
+    assert.equal(review.prompt.details[2].text, 'OpenAI Codex', 'a tool that never passed is not sent to project creation');
     assert.equal(review.activity.find(item => item.id === failed.id).status, 'failed');
     api.ENGINE_API_ROUTES.getOnboarding.responses[200].schema.parse(review);
     const restored = new OnboardingSession(project, await readOnboarding(project), session.uploads, fixture.env, async () => assert.fail('not confirmed'));
     assert.deepEqual(restored.state(), review);
+});
+
+test('Codex can finish while the first tool is still being checked; skipping its key prompt preserves Codex', { skip: process.platform === 'win32' }, async (t) => {
+    const { home, project, draft } = await pending(t);
+    const { env, variant } = await fakeApiHarness(t, home, 'qwen-code');
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const inspect = variant.inspect;
+    variant.inspect = async context => {
+        started.resolve();
+        await release.promise;
+        return await inspect(context);
+    };
+    t.after(() => { variant.inspect = inspect; });
+    const session = new OnboardingSession(project, draft, new OnboardingUploads(join(project.root, 'uploads')), { ...env, HOME: home }, async () => assert.fail());
+    t.after(() => { release.resolve(); return session.stop(); });
+    await session.answer(answer(session.state(), { kind: 'text', text: '', fileIds: [] }));
+    await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['qwen-code', 'openai-codex'] }));
+    try {
+        await started.promise;
+        await waitFor(() => session.state().activity.some(item => item.id === 'openai-codex-check' && item.status === 'done'));
+        assert.equal(session.state().prompt, null);
+    } finally {
+        release.resolve();
+    }
+
+    const login = await waitFor(() => session.state().prompt ?? false);
+    assert.equal(login.declineLabel, 'Skip Qwen Code');
+    const key = await session.answer({ promptId: login.id, action: 'alternative', alternativeId: 'api-key' });
+    assert.equal(key.prompt.kind, 'secret');
+    const skip = { promptId: key.prompt.id, action: 'alternative', alternativeId: 'skip-harness' };
+    await session.answer(skip);
+    await assert.rejects(session.answer(skip), /changed/);
+    await waitFor(() => session.state().prompt?.title === 'Project name');
+    const saved = await readOnboarding(project);
+    assert.deepEqual(saved.harnesses, ['openai-codex']);
+    assert.deepEqual(saved.activity.map(({ id, status }) => [id, status]).sort(), [
+        ['openai-codex-check', 'done'], ['qwen-code-check', 'skipped'],
+    ]);
+
+    await session.answer(answer(session.state(), { kind: 'text', text: 'Skip test', fileIds: [] }));
+    await session.answer(answer(session.state(), { kind: 'text', text: 'skip-test', fileIds: [] }));
+    assert.deepEqual(session.state().prompt.details.slice(2, 4), [
+        { label: 'AI tools', text: 'OpenAI Codex' }, { label: 'Skipped AI tools', text: 'Qwen Code' },
+    ]);
+});
+
+test('skip can advance to another pending sign-in, but not discard the only remaining tool', { skip: process.platform === 'win32' }, async (t) => {
+    const { home, project, draft } = await pending(t);
+    const { env } = await fakeApiHarness(t, home, 'qwen-code');
+    const gemini = join(home, 'provider-bin', 'gemini');
+    await writeFile(gemini, '#!/bin/sh\nif test "$1" = --version; then echo 1.0.0; else exit 1; fi\n', { mode: 0o755 });
+    await mkdir(join(home, '.qwen'));
+    await writeFile(join(home, '.qwen', 'settings.json'), JSON.stringify({ security: { auth: { selectedType: 'openai' } } }));
+    const session = new OnboardingSession(project, draft, new OnboardingUploads(join(project.root, 'uploads')), { ...env, HOME: home }, async () => assert.fail());
+    t.after(() => session.stop());
+    await session.answer(answer(session.state(), { kind: 'text', text: '', fileIds: [] }));
+    await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['qwen-code', 'gemini'] }));
+    const qwen = await waitFor(() => session.state().prompt?.title === 'Qwen Code sign-in' && session.state());
+    assert.match(qwen.prompt.error, /OpenAI-compatible API key, not a Qwen account/);
+    assert.equal(qwen.prompt.declineLabel, 'Skip Qwen Code');
+    await session.answer(answer(qwen, { kind: 'confirm', confirmed: false }));
+    const second = await waitFor(() => session.state().prompt?.title === 'Gemini CLI sign-in' && session.state());
+    assert.equal(second.prompt.declineLabel, 'Choose AI tools');
+    const key = await session.answer({ promptId: second.prompt.id, action: 'alternative', alternativeId: 'api-key' });
+    assert(!key.prompt.alternatives.some(item => item.id === 'skip-harness'));
+    await assert.rejects(session.answer({ promptId: key.prompt.id, action: 'alternative', alternativeId: 'skip-harness' }), /offered action/);
+    assert.deepEqual((await readOnboarding(project)).harnesses, ['gemini']);
+});
+
+test('an unlaunchable Claude executable is an installation problem, not an account prompt', async (t) => {
+    const { home, project, draft } = await pending(t);
+    const { env } = await fakeHarness(t, home);
+    const bin = join(home, 'fake bin');
+    const marker = join(home, 'unexpected-sign-in');
+    const script = join(bin, 'broken-claude.cjs');
+    await writeFile(script, `
+if (process.argv[2] === '--version') console.error('claude.exe is not compatible with the version of Windows you are running.');
+else require('node:fs').writeFileSync(process.env.CLAUDE_FIXTURE_UNEXPECTED_SIGN_IN, 'unexpected');
+process.exit(1);
+`);
+    if (process.platform === 'win32') {
+        await writeFile(join(bin, 'claude.cmd'), `@echo off\r\n"${process.execPath}" "%~dp0broken-claude.cjs" %*\r\n`);
+    } else {
+        await writeFile(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o755 });
+    }
+    const session = new OnboardingSession(project, draft, new OnboardingUploads(join(project.root, 'uploads')),
+        { ...env, CLAUDE_FIXTURE_UNEXPECTED_SIGN_IN: marker }, async () => assert.fail());
+    t.after(() => session.stop());
+    await session.answer(answer(session.state(), { kind: 'text', text: '', fileIds: [] }));
+    await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['claude-code', 'openai-codex'] }));
+    await waitFor(() => session.state().prompt?.title === 'Project name');
+    const failed = session.state().activity.find(item => item.id === 'claude-code-check');
+    assert.equal(failed.status, 'failed');
+    assert.match(failed.detail, /Windows could not run.*claude --version/);
+    await assert.rejects(stat(marker), { code: 'ENOENT' });
+    assert.deepEqual((await readOnboarding(project)).harnesses, ['openai-codex']);
+});
+
+test('skipping a device-code prompt stops that challenge and keeps the verified tool', { skip: process.platform === 'win32' }, async (t) => {
+    const { home, project, draft } = await pending(t);
+    const { env } = await fakeHarness(t, home);
+    const bin = join(home, 'fake bin');
+    await writeFile(join(bin, 'copilot'), `#!/bin/sh
+case "$*" in
+    --version) echo 1.0.0;;
+    'login --help') echo --device-code;;
+    'login --device-code')
+        printf 'To authenticate, visit https://github.com/login/device and enter code ABCD-1234\n'
+        exec sleep 60;;
+esac
+`, { mode: 0o755 });
+    const session = new OnboardingSession(project, draft, new OnboardingUploads(join(project.root, 'uploads')),
+        { ...env, COPILOT_HOME: join(home, 'copilot-home') }, async () => assert.fail());
+    t.after(() => session.stop());
+    await session.answer(answer(session.state(), { kind: 'text', text: '', fileIds: [] }));
+    await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['github-copilot', 'openai-codex'] }));
+    const prompt = await waitFor(() => session.state().prompt?.kind === 'harness-login' && session.state().prompt);
+    assert.equal(prompt.userCode, 'ABCD-1234');
+    api.ENGINE_API_ROUTES.getOnboarding.responses[200].schema.parse(session.state());
+    await session.answer({ promptId: prompt.id, action: 'alternative', alternativeId: 'skip-harness' });
+    await waitFor(() => session.state().prompt?.title === 'Project name', { timeoutMs: 8_000 });
+    assert.deepEqual((await readOnboarding(project)).harnesses, ['openai-codex']);
+    assert.doesNotMatch(JSON.stringify(await readOnboarding(project)), /ABCD-1234/);
 });
 
 test('Claude uses a stable private profile for each engine from the first check through restart', async (t) => {

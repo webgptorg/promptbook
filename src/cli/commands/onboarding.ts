@@ -50,6 +50,7 @@ async function interact(context: CommandContext, project: Project, client: Contr
             const choice = await selectOne(terminal, { frame, question: prompt.question, choices: [
                 ...(signIn.apiKey ? [{ value: 'key', label: 'Use a ' + signIn.apiKey.label }] : []),
                 { value: 'terminal', label: 'Open native sign-in terminal' }, { value: 'check', label: 'Check sign-in' },
+                ...(signIn.skipLabel ? [{ value: 'skip', label: signIn.skipLabel }] : []),
                 { value: 'back', label: 'Choose harnesses' }, { value: 'later', label: 'Continue later' },
             ] });
             if (choice === CANCELLED || choice === 'later') return undefined;
@@ -73,7 +74,7 @@ async function interact(context: CommandContext, project: Project, client: Contr
                     await nativeLoginTerminal(context, client, prompt.id);
                 }
                 await submit(client, choice === 'back' ? { promptId: prompt.id, action: 'back' } :
-                    { promptId: prompt.id, action: 'answer', answer: { kind: 'confirm', confirmed: true } });
+                    { promptId: prompt.id, action: 'answer', answer: { kind: 'confirm', confirmed: choice !== 'skip' } });
             } catch (error) {
                 if (error instanceof PtbkError && error.details.kind === 'cancelled') continue;
                 terminal.write(errorMessage(error) + '\n');

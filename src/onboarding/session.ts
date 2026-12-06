@@ -22,6 +22,28 @@ import { MAX_ONBOARDING_FILES, type OnboardingFile, type OnboardingUploads } fro
 /** The lifetime of one preparation or publication job. */
 type Job = { readonly abort: AbortController };
 
+/** An attended sign-in can be abandoned without cancelling preparation for the other tools. */
+type Recovery = { readonly plugin: HarnessPlugin; readonly abort: AbortController; readonly canSkip: boolean };
+
+/** Automatic checks never open a sign-in or ask the owner for input. */
+type HarnessCheck =
+    | { readonly call: PreparatoryCall }
+    | { readonly diagnostic: string; readonly canSignIn: boolean; readonly usedApiKey?: boolean };
+
+/** The wire action used on device-code and API-key prompts, which have no decline button. */
+const SKIP_HARNESS = 'skip-harness';
+
+/** The current tool can be removed from setup without going back to the picker. */
+function skipLabel(plugin: HarnessPlugin): string {
+    return 'Skip ' + plugin.displayName;
+}
+
+/** Replaces one entry without dropping the other concurrent checks. */
+function withActivity(current: readonly OnboardingActivity[] = [], entry: OnboardingActivity): readonly OnboardingActivity[] {
+    const activity = current.some(item => item.id === entry.id) ? current.map(item => item.id === entry.id ? entry : item) : [...current, entry];
+    return activity.slice(-16);
+}
+
 /** What the operator sees over the local control socket, including a completed project's location. @private onboarding */
 export type OnboardingView = {
     readonly engineId: string;
@@ -38,6 +60,7 @@ export type HarnessSignInOptions = {
     readonly harness: string;
     readonly instructions: string;
     readonly apiKey?: { readonly label: string; readonly url: string };
+    readonly skipLabel?: string;
 };
 
 /** Live sign-in state. The draft holds only the surrounding setup step. */
@@ -75,6 +98,7 @@ export class OnboardingSession {
     private readonly running = new Set<Promise<void>>();
     private login?: OnboardingPrompt;
     private nativeLogin?: NativeLogin;
+    private recovery?: Recovery;
     private deviceLogin?: AbortController;
     private loginFallback?: 'native-terminal' | 'api-key';
     private secretJob?: Promise<void>;
@@ -115,7 +139,9 @@ export class OnboardingSession {
 
     /** Switches a running device-code sign-in to the same adapter's native terminal. */
     public useTerminal(promptId: unknown): void {
-        if (!this.deviceLogin || this.login?.id !== promptId) throw new PtbkError('The sign-in step has changed.', { kind: 'conflict' });
+        if (!this.deviceLogin || this.deviceLogin.signal.aborted || !this.login || this.login.id !== promptId) {
+            throw new PtbkError('The sign-in step has changed.', { kind: 'conflict' });
+        }
         this.loginFallback = 'native-terminal';
         this.deviceLogin.abort();
     }
@@ -224,6 +250,10 @@ export class OnboardingSession {
             if (!prompt || reply.promptId !== prompt.id) throw new PtbkError('The onboarding prompt has changed.', { kind: 'conflict' });
             if (reply.action === 'alternative') {
                 const alternative = prompt.alternatives?.find(item => item.id === reply.alternativeId && item.href === null);
+                if (alternative?.id === SKIP_HARNESS) {
+                    await this.skipCurrentHarness();
+                    return this.state();
+                }
                 if (alternative?.id === 'api-key' && this.deviceLogin) {
                     this.loginFallback = 'api-key';
                     this.deviceLogin.abort();
@@ -304,8 +334,11 @@ export class OnboardingSession {
                     if (this.nativeLogin) {
                         const login = this.nativeLogin;
                         if (!reply.answer.confirmed) {
-                            this.cancelPreparation();
-                            await this.next('harnesses', { activity: [] });
+                            if (this.recovery?.canSkip) await this.skipCurrentHarness();
+                            else {
+                                this.cancelPreparation();
+                                await this.next('harnesses', { activity: [] });
+                            }
                         } else if (!login.checking) {
                             login.checking = true;
                             try {
@@ -360,6 +393,7 @@ export class OnboardingSession {
         this.job = undefined;
         this.nativeLogin?.terminal.close();
         this.nativeLogin = undefined;
+        this.recovery = undefined;
         this.deviceLogin = undefined;
         this.login = undefined;
         this.secretReturn = undefined;
@@ -367,11 +401,30 @@ export class OnboardingSession {
         this.loginFallback = undefined;
     }
 
+    /** The skip is durable before closing the current sign-in or opening the next one. */
+    private async skipCurrentHarness(): Promise<void> {
+        const recovery = this.recovery;
+        if (!recovery?.canSkip || recovery.abort.signal.aborted) throw new PtbkError('Choose an offered action for this prompt.', { kind: 'usage' });
+        const { id, displayName } = recovery.plugin;
+        await this.save({
+            harnesses: this.draft.harnesses?.filter(selected => selected !== id),
+            activity: withActivity(this.draft.activity, { id: id + '-check', label: displayName, status: 'skipped', detail: null }),
+        });
+        recovery.abort.abort();
+        this.login = undefined;
+    }
+
+    /** Offered only while a different tool is verified or still has a sign-in step ahead. */
+    private skipAlternative(): NonNullable<OnboardingPrompt['alternatives']> {
+        return this.recovery?.canSkip ? [{ id: SKIP_HARNESS, label: skipLabel(this.recovery.plugin), description: null, href: null }] : [];
+    }
+
     /** Collects the key through the owner-only secret input shared by all setup clients. */
     private showKeyPrompt(prompt: OnboardingPrompt, key: { label: string; url: string }): void {
         this.secretReturn = prompt;
         this.login = { id: randomUUID(), kind: 'secret', title: key.label, question: 'Enter your provider API key.', label: key.label,
-            helpUrl: key.url, placeholder: null, hint: 'The engine verifies the key without putting it in the setup draft or history.', error: null, canGoBack: true };
+            helpUrl: key.url, placeholder: null, hint: 'The engine verifies the key without putting it in the setup draft or history.', error: null, canGoBack: true,
+            alternatives: this.skipAlternative() };
     }
 
     /** Gives the owner the native terminal and any supported explicit key, then checks the chosen account. */
@@ -383,17 +436,18 @@ export class OnboardingSession {
         const completed = new Promise<PreparatoryCall | undefined>((resolve) => { finish = resolve; });
         const { label: keyLabel, url } = plugin.setupApiKey ?? {};
         const options = { promptId, harness: plugin.displayName, instructions: method.instructions,
-            ...(keyLabel && url ? { apiKey: { label: keyLabel, url } } : {}) };
+            ...(keyLabel && url ? { apiKey: { label: keyLabel, url } } : {}),
+            ...(this.recovery?.canSkip ? { skipLabel: skipLabel(plugin) } : {}) };
         const login = { terminal, finish, options, context, plugin, checking: false };
         this.nativeLogin = login;
         this.login = { id: promptId, title: plugin.displayName + ' sign-in', kind: 'confirm', canGoBack: true, error: diagnostic ?? null,
             question: options.apiKey ? 'Connect a provider API key or sign in in the native terminal.' : 'Sign in in the native terminal.',
-            confirmLabel: 'Check sign-in', declineLabel: 'Choose AI tools',
+            confirmLabel: 'Check sign-in', declineLabel: options.skipLabel ?? 'Choose AI tools',
             alternatives: [
                 ...(options.apiKey ? [{ id: 'api-key', label: 'Use an API key instead', description: null, href: null }] : []),
                 { id: 'native-terminal', label: 'Sign in in a terminal instead', description: null, href: HARNESS_TERMINAL_PATH },
             ],
-            hint: 'Open the sign-in page on this engine at ' + HARNESS_TERMINAL_PATH };
+            hint: null };
         if (this.loginFallback === 'api-key' && options.apiKey) this.showKeyPrompt(this.login, options.apiKey);
         this.loginFallback = undefined;
         const cancel = (): void => finish();
@@ -419,7 +473,7 @@ export class OnboardingSession {
         this.deviceLogin = abort;
         try {
             return await presentHarnessChallenge(plugin, context, method, AbortSignal.any([signal, abort.signal]), diagnostic, Boolean(plugin.setupApiKey), (prompt, submit) => {
-                this.login = prompt;
+                this.login = { ...prompt, alternatives: [...(prompt.alternatives ?? []), ...this.skipAlternative()] };
                 this.returnCode = submit && { promptId: prompt.id, submit };
             });
         } finally {
@@ -448,10 +502,7 @@ export class OnboardingSession {
     private async noteActivity(signal: AbortSignal, id: string, label: string, status: OnboardingActivity['status'], detail: string | null = null): Promise<void> {
         await this.exclusive(async () => {
             signal.throwIfAborted();
-            const previous = this.draft.activity ?? [];
-            const entry = { id, label, status, detail };
-            const activity = previous.some(item => item.id === id) ? previous.map(item => item.id === id ? entry : item) : [...previous, entry];
-            await this.save({ activity: activity.slice(-16) });
+            await this.save({ activity: withActivity(this.draft.activity, { id, label, status, detail }) });
         });
     }
 
@@ -478,13 +529,16 @@ export class OnboardingSession {
                 return { ...text, title: 'Project name', question: 'What should this project be called?', initial: title ?? 'My project' };
             case 'folder':
                 return { ...text, title: 'Project folder', question: 'Choose a new folder name in your Promptbook projects home.', initial: folder ?? 'my-project' };
-            case 'review':
+            case 'review': {
+                const skipped = this.draft.activity?.filter(item => item.status === 'skipped').map(item => item.label);
                 return { ...base, kind: 'confirm', title: 'Create and start', question: 'Create ' + title + ' in ' + folder + ' and start its agenda?',
                     hint: 'The engine will save the brief and attachments in the project and create the first task for Expert.',
                     confirmLabel: 'Create and start', declineLabel: 'Review folder',
                     details: [{ label: 'Project', text: title ?? 'My project' }, { label: 'Folder', text: folder ?? 'my-project' },
                         { label: 'AI tools', text: (harnesses ?? []).map(selectionLabel).join(', ') || 'None' },
+                        ...(skipped?.length ? [{ label: 'Skipped AI tools', text: skipped.join(', ') }] : []),
                         ...(this.draft.walletProblem ? [{ label: 'Wallet', text: this.draft.walletProblem }] : [])] };
+            }
             case 'publish':
             case 'published':
                 return error ? { ...base, canGoBack: false, kind: 'confirm', title: 'Finish setup', question: 'Retry finishing the project setup?', confirmLabel: 'Retry', declineLabel: 'Later' } : undefined;
@@ -544,100 +598,164 @@ export class OnboardingSession {
         return await prepareLocalSetup(this.env, plan, { accepted: true, signal });
     }
 
-    /** Installs or checks the chosen native harnesses, then offers an editable project name. */
-    private async prepare(start: OnboardingDraft, signal: AbortSignal): Promise<void> {
-        const problems: string[] = [];
-        let name: Awaited<ReturnType<typeof proposeProjectName>> | undefined;
-        let ready = false;
-        for (const id of start.harnesses ?? []) {
+    /** Checks one tool without starting a sign-in or writing the engine user's credentials. */
+    private async checkHarness(plugin: HarnessPlugin, signal: AbortSignal, install: typeof installHarness): Promise<HarnessCheck> {
+        const { id, displayName } = plugin;
+        const checking = 'Check ' + displayName;
+        const installing = 'Install ' + displayName;
+        await this.noteActivity(signal, id + '-check', checking, 'running');
+        try {
+            const native = harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal);
+            const api = await readPreparedApiHarness(this.staging.root, plugin);
+            const context = api ? harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal, api) : native;
+            let inspection = await plugin.inspect(context);
             signal.throwIfAborted();
-            if (id === LOCAL_MODELS) {
-                const activity = 'Prepare local models';
-                await this.noteActivity(signal, id, activity, 'running');
-                try {
-                    const result = await this.prepareLocal(start, signal);
-                    signal.throwIfAborted();
-                    if (result.status !== 'ready') throw new Error(result.summary);
-                    this.preparedLocal = result;
-                    ready = true;
-                    await this.noteActivity(signal, id, activity, 'done', result.summary);
-                    if (!name && !start.title && start.intent?.trim()) {
-                        const local = await localPreparatoryCall(this.env, result.plan, this.staging.root, { signal }).catch(() => undefined);
-                        if (local?.call) name = await proposeProjectName(local.call, start.intent).catch(() => undefined);
-                    }
-                } catch (error) {
-                    signal.throwIfAborted();
-                    const reason = label(errorMessage(error));
-                    problems.push(selectionLabel(id) + ': ' + reason);
-                    await this.noteActivity(signal, id, activity, 'failed', reason);
-                }
-                continue;
+            if (!inspection.installed && plugin.npmPackage) {
+                const result = await install(plugin, native);
+                inspection = await plugin.inspect(context);
+                const failed = result.outcome !== 'installed' || !inspection.installed || inspection.problem === 'unstartable';
+                await this.noteActivity(signal, id + '-install', installing, failed ? 'failed' : 'done', failed ? 'The CLI installation could not be verified.' : null);
             }
-            const plugin = harnessPlugin(id)!;
-            await this.noteActivity(signal, id + '-check', 'Check ' + plugin.displayName, 'running');
-            try {
-                const native = harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal);
-                const api = await readPreparedApiHarness(this.staging.root, plugin);
-                const context = api ? harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal, api) : native;
-                let inspection = await plugin.inspect(context);
+            if (!inspection.installed || inspection.problem === 'unstartable') {
+                return { canSignIn: false, diagnostic: label([inspection.summary, inspection.nextAction].filter(Boolean).join(' ')) };
+            }
+            const checked = await verifyHarness(plugin, context, inspection, 45_000);
+            if (!checked.call) return { canSignIn: true, diagnostic: checked.diagnostic, usedApiKey: Boolean(api) };
+            await this.noteActivity(signal, id + '-check', checking, 'done');
+            return { call: checked.call };
+        } catch {
+            signal.throwIfAborted();
+            const entry = this.draft.activity?.find(item => item.id === id + '-install');
+            if (entry?.status === 'running') await this.noteActivity(signal, entry.id, entry.label, 'failed', 'The installation did not complete. Retry or check the engine host.');
+            return { canSignIn: false, diagnostic: 'The tool could not be prepared and verified.' };
+        }
+    }
+
+    /** Handles one unresolved sign-in. Its signal can end just this tool, including a running native device flow. */
+    private async recoverHarness(plugin: HarnessPlugin, checked: Extract<HarnessCheck, { canSignIn: boolean }>, signal: AbortSignal): Promise<PreparatoryCall | undefined> {
+        const native = harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal);
+        const methods = await harnessLoginMethods(plugin, native, 'remote');
+        signal.throwIfAborted();
+        const challenge = methods.find((method) => method.deviceChallenge || method.returnChallenge);
+        let diagnostic = checked.diagnostic;
+        if (challenge && !checked.usedApiKey) {
+            const loginProblem = await this.presentSignIn(plugin, native, challenge, signal, diagnostic);
+            signal.throwIfAborted();
+            if (!this.loginFallback) {
+                const recheck = await verifyHarness(plugin, native, await plugin.inspect(native), 45_000);
+                if (recheck.call) return recheck.call;
+                diagnostic = loginProblem ?? recheck.diagnostic;
+            }
+        }
+        const terminal = methods.find((method) => method.remote && !method.deviceChallenge) ?? methods[0] ?? {
+            id: 'native', label: 'Native sign-in', args: [], remote: false, terminal: 'inherit' as const,
+            instructions: plugin.loginHint,
+        };
+        return await this.waitForNativeLogin(plugin, native, terminal, signal, diagnostic);
+    }
+
+    /** Runs independent probes concurrently, then presents at most one unresolved sign-in at a time. */
+    private async prepare(start: OnboardingDraft, signal: AbortSignal): Promise<void> {
+        const selected = start.harnesses ?? [];
+        const problems: string[] = [];
+        const ready = new Set<string>();
+        const calls = new Map<string, PreparatoryCall>();
+        // All these packages install into the same global npm prefix. Do not let two writers contend there.
+        let installs: Promise<unknown> = Promise.resolve();
+        const install: typeof installHarness = (plugin, context) => {
+            const next = installs.then(async () => {
                 signal.throwIfAborted();
-                if (!inspection.installed && plugin.npmPackage) {
-                    await this.noteActivity(signal, id + '-install', 'Install ' + plugin.displayName, 'running');
-                    await installHarness(plugin, native);
-                    await this.noteActivity(signal, id + '-install', 'Install ' + plugin.displayName, 'done');
-                    inspection = await plugin.inspect(context);
-                }
-                const checked = await verifyHarness(plugin, context, inspection);
-                let call = checked.call;
-                let diagnostic = checked.diagnostic;
-                if (!call && inspection.installed) {
-                    const methods = await harnessLoginMethods(plugin, native, 'remote');
-                    signal.throwIfAborted();
-                    const device = methods.find((method) => method.deviceChallenge || method.returnChallenge);
-                    if (device && !api) {
-                        const loginProblem = await this.presentSignIn(plugin, native, device, signal, diagnostic);
-                        signal.throwIfAborted();
-                        if (!this.loginFallback) {
-                            const recheck = await verifyHarness(plugin, native, await plugin.inspect(native));
-                            call = recheck.call;
-                            diagnostic = loginProblem ?? recheck.diagnostic;
-                        }
-                    }
-                    if (!call) {
-                        const terminal = methods.find((method) => method.remote && !method.deviceChallenge) ?? methods[0] ?? {
-                            id: 'native', label: 'Native sign-in', args: [], remote: false, terminal: 'inherit' as const,
-                            instructions: plugin.loginHint,
-                        };
-                        call = await this.waitForNativeLogin(plugin, native, terminal, signal, diagnostic);
-                    }
-                }
-                if (!call) {
-                    const detail = diagnostic ?? 'The engine could not verify a real provider response.';
-                    problems.push(plugin.displayName + ': ' + detail);
-                    await this.noteActivity(signal, id + '-check', 'Check ' + plugin.displayName, 'failed', detail);
+                await this.noteActivity(signal, plugin.id + '-install', 'Install ' + plugin.displayName, 'running');
+                return await installHarness(plugin, context);
+            });
+            installs = next.catch(() => undefined);
+            return next;
+        };
+        const checks = await Promise.allSettled(selected.filter(id => id !== LOCAL_MODELS).map(async id => {
+            const plugin = harnessPlugin(id)!;
+            return { plugin, result: await this.checkHarness(plugin, signal, install) };
+        }));
+        signal.throwIfAborted();
+        const unresolved: { plugin: HarnessPlugin; result: Extract<HarnessCheck, { canSignIn: boolean }> }[] = [];
+        for (const outcome of checks) {
+            if (outcome.status === 'rejected') throw outcome.reason;
+            const { plugin, result } = outcome.value;
+            if ('call' in result) {
+                ready.add(plugin.id);
+                calls.set(plugin.id, result.call);
+            } else if (result.canSignIn) unresolved.push({ plugin, result });
+            else {
+                await this.noteActivity(signal, plugin.id + '-check', 'Check ' + plugin.displayName, 'failed', result.diagnostic);
+                problems.push(plugin.displayName + ': ' + result.diagnostic);
+            }
+        }
+        // Local setup may install the same CLI and pull a model. Finish it before offering sign-in, so a ready local
+        // model can also let the owner skip the last hosted tool.
+        if (selected.includes(LOCAL_MODELS)) {
+            const activity = 'Prepare local models';
+            await this.noteActivity(signal, LOCAL_MODELS, activity, 'running');
+            try {
+                const result = await this.prepareLocal(start, signal);
+                signal.throwIfAborted();
+                if (result.status !== 'ready') throw new Error(result.summary);
+                this.preparedLocal = result;
+                ready.add(LOCAL_MODELS);
+                await this.noteActivity(signal, LOCAL_MODELS, activity, 'done', result.summary);
+            } catch (error) {
+                signal.throwIfAborted();
+                const reason = label(errorMessage(error));
+                problems.push(selectionLabel(LOCAL_MODELS) + ': ' + reason);
+                await this.noteActivity(signal, LOCAL_MODELS, activity, 'failed', reason);
+            }
+        }
+        for (const [index, { plugin, result }] of unresolved.entries()) {
+            signal.throwIfAborted();
+            const recovery = { plugin, abort: new AbortController(), canSkip: ready.size > 0 || index < unresolved.length - 1 };
+            this.recovery = recovery;
+            let problem = result.diagnostic;
+            try {
+                const call = await this.recoverHarness(plugin, result, AbortSignal.any([signal, recovery.abort.signal]));
+                if (call) {
+                    await this.noteActivity(signal, plugin.id + '-check', 'Check ' + plugin.displayName, 'done');
+                    ready.add(plugin.id);
+                    calls.set(plugin.id, call);
                     continue;
-                }
-                await this.noteActivity(signal, id + '-check', 'Check ' + plugin.displayName, 'done');
-                ready = true;
-                if (!name && !start.title && start.intent?.trim()) {
-                    name = await proposeProjectName(call, start.intent).catch(() => undefined);
                 }
             } catch {
                 signal.throwIfAborted();
-                const installing = this.draft.activity?.find(item => item.id === id + '-install');
-                if (installing?.status === 'running') await this.noteActivity(signal, installing.id, installing.label, 'failed', 'The installation did not complete. Retry or check the engine host.');
-                await this.noteActivity(signal, id + '-check', 'Check ' + plugin.displayName, 'failed', 'The tool could not be prepared and verified.');
-                problems.push(plugin.displayName + ': preparation did not complete.');
+                if (recovery.abort.signal.aborted) continue;
+                problem = 'The sign-in could not be prepared and verified.';
+            } finally {
+                if (this.recovery === recovery) {
+                    this.recovery = undefined;
+                    this.loginFallback = undefined;
+                }
+            }
+            await this.noteActivity(signal, plugin.id + '-check', 'Check ' + plugin.displayName, 'failed', problem);
+            problems.push(plugin.displayName + ': ' + problem);
+        }
+        let name: Awaited<ReturnType<typeof proposeProjectName>> | undefined;
+        if (!start.title && start.intent?.trim()) {
+            for (const id of selected) {
+                signal.throwIfAborted();
+                const call = id === LOCAL_MODELS && this.preparedLocal?.status === 'ready'
+                    ? (await localPreparatoryCall(this.env, this.preparedLocal.plan, this.staging.root, { signal }).catch(() => undefined))?.call
+                    : calls.get(id);
+                if (call) name = await proposeProjectName(call, start.intent).catch(() => undefined);
+                if (name) break;
             }
         }
-        if (signal.aborted) return;
-        const walletProblem = ready && process.platform === 'linux'
+        const walletProblem = ready.size > 0 && process.platform === 'linux'
             ? await hostUnlock(this.env).problem().catch(() => 'Wallet credential protection could not be checked. Check the Wallet page after setup.')
             : undefined;
         await this.exclusive(async () => {
-            if (signal.aborted || this.draft.step !== 'prepare' || this.draft.promptId !== start.promptId || this.draft.harnesses !== start.harnesses) return;
-            if (!ready) await this.next('harnesses', { error: problems.join(' ').slice(0, 2000) || 'No selected harness passed its check.', deferred: this.draft.deferred });
-            else await this.next('title', { walletProblem: walletProblem && label(walletProblem).slice(0, 400), title: this.draft.title ?? name?.title ?? 'My project', folder: this.draft.folder ?? name?.folder ?? 'my-project', deferred: this.draft.deferred });
+            if (signal.aborted || this.draft.step !== 'prepare' || this.draft.promptId !== start.promptId) return;
+            if (!ready.size) await this.next('harnesses', { error: problems.join(' ').slice(0, 2000) || 'No selected harness passed its check.', deferred: this.draft.deferred });
+            else await this.next('title', {
+                harnesses: selected.filter(id => ready.has(id)), localModel: ready.has(LOCAL_MODELS) ? start.localModel : undefined,
+                walletProblem: walletProblem && label(walletProblem).slice(0, 400), title: this.draft.title ?? name?.title ?? 'My project',
+                folder: this.draft.folder ?? name?.folder ?? 'my-project', deferred: this.draft.deferred,
+            });
         });
     }
 }
