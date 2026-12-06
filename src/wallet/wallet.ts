@@ -374,6 +374,17 @@ type StoredRecord = {
     readonly secret: Envelope;
 };
 
+/** Puts recently used logins first; ties and logins without a use date fall back to their display labels. */
+function compareWalletRecordsForDisplay(left: StoredRecord, right: StoredRecord): number {
+    const leftUsedAt = Date.parse(left.lastUsedAt ?? '');
+    const rightUsedAt = Date.parse(right.lastUsedAt ?? '');
+    const leftUsed = !Number.isNaN(leftUsedAt);
+    const rightUsed = !Number.isNaN(rightUsedAt);
+    if (leftUsed !== rightUsed) return leftUsed ? -1 : 1;
+    if (leftUsed && leftUsedAt !== rightUsedAt) return rightUsedAt - leftUsedAt;
+    return left.account.localeCompare(right.account, 'en') || left.origin.localeCompare(right.origin, 'en') || left.id.localeCompare(right.id, 'en');
+}
+
 /**
  * One persisted login request.
  */
@@ -2498,7 +2509,7 @@ export class WalletSubEngine {
             ...(state === 'ready' && this.recoveryPending ? { recoveryPending: true as const } : {}),
             ...(this.problem ? { problem: this.problem } : {}),
             ...(this.metadata ? { facility: this.unlock.facility } : {}),
-            records: this.records.map((record): WalletRecordView => {
+            records: [...this.records].sort(compareWalletRecordsForDisplay).map((record): WalletRecordView => {
                 const { id, origin, account, updatedAt, lastUsedAt, lastOutcome, verification } = record;
                 const fields = this.fieldsOf(record);
                 return {
