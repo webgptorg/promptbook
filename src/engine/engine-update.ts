@@ -1,7 +1,7 @@
 import { open, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promptbookAppData } from '../common/app-data.js';
-import { errorMessage } from '../common/errors.js';
+import { errorMessage, PtbkError } from '../common/errors.js';
 import { ensureDirectory, pathExists, readJsonIfExists, sha256, writeJsonAtomic } from '../common/fs.js';
 import { isProcessAlive } from '../common/process.js';
 import { compareVersions } from '../common/semver.js';
@@ -162,6 +162,9 @@ export type EngineUpdateView = {
     readonly isSupported: boolean;
 };
 
+/** Local operator's receipt for a request, not a claim that the engine already updated. @private engine self-update */
+export type EngineUpdateRequest = { readonly applied: boolean; readonly outcome: string; readonly version?: string };
+
 /**
  * What the agenda provides to the updater.
  *
@@ -199,8 +202,11 @@ export type EngineUpdaterOptions = {
 export class EngineUpdater {
     private record: EngineUpdateRecord = { version: 1 };
     private phase: EngineUpdatePhase = 'idle';
-    private lookingUp = false;
+    /** A periodic and an impatient local caller share the same in-flight npm lookup. */
+    private lookupInFlight?: Promise<void>;
     private running = false;
+    /** A one-off approval for exactly this release, never persisted as permission for another update. */
+    private requestedTarget?: string;
     private readonly startedAt = Date.now();
     private readonly installation: InstallationInfo;
     private readonly current: string;
@@ -326,17 +332,25 @@ export class EngineUpdater {
     }
 
     /** The current selection under the live policy and the last known published versions (compatible with the minimum). */
-    private selection(): UpdateSelection & { readonly policy: UpdatePolicy } {
-        const { source: _source, ...policy } = this.options.policy();
-        void _source;
+    private selection(offer = false): UpdateSelection {
+        const policy = this.options.policy();
         // A release this host's Node.js cannot run is never a candidate (an older compatible one still can be).
         const skipped = new Set(this.skippedReleases().map((entry) => entry.version));
         const published = (this.record.published ?? []).filter((version) => !skipped.has(version));
-        if (!this.minimum) return { ...selectUpdate(this.current, published, policy), policy };
+        if (!offer && this.requestedTarget && published.includes(this.requestedTarget)) {
+            const requested = this.selectAdmitted([this.requestedTarget], { ...policy, isAutoUpdateEnabled: true });
+            if (requested.target) return requested;
+        }
+        return this.selectAdmitted(published, offer ? { ...policy, isAutoUpdateEnabled: true } : policy);
+    }
+
+    /** Applies the version channel, project range and minimum compatible version to a set of published versions. */
+    private selectAdmitted(published: readonly string[], policy: UpdatePolicy): UpdateSelection {
+        if (!this.minimum) return selectUpdate(this.current, published, policy);
         const selection = selectCompatibleUpdate(this.current, published, policy, this.minimum);
-        if (selection.target) return { ...selection, policy };
+        if (selection.target) return selection;
         const why = selection.reason.replace(/\.$/, '');
-        return { reason: `This project's configuration needs ptbk ${this.minimum} or newer, but ${why.charAt(0).toLowerCase()}${why.slice(1)}. The project is kept as it is (never downgraded).`, constraint: selection.constraint ?? 'none', policy };
+        return { reason: `This project's configuration needs ptbk ${this.minimum} or newer, but ${why.charAt(0).toLowerCase()}${why.slice(1)}. The project is kept as it is (never downgraded).`, constraint: selection.constraint ?? 'none' };
     }
 
     /** Published releases skipped because they declare a Node.js requirement this engine's Node.js does not meet. */
@@ -363,15 +377,17 @@ export class EngineUpdater {
         const policy = this.options.policy();
         const limitation = this.limitation;
         const selection = this.selection();
-        const available = selectUpdate(this.current, (this.record.published ?? []).filter((version) => !this.skippedReleases().some((entry) => entry.version === version)), { ...policy, isAutoUpdateEnabled: true }).target;
-        const target = limitation ? undefined : selection.target;
+        const available = this.selection(true).target;
+        const runTarget = this.active || this.phase === 'restarting' ? this.record.run?.target : undefined;
+        const target = limitation ? undefined : runTarget === this.current ? undefined : runTarget ?? selection.target;
         const deferral = this.record.deferral && Date.parse(this.record.deferral.until) > Date.now() ? this.record.deferral : undefined;
         let phase = this.phase;
         let reason: string;
         if (limitation) {
             phase = 'unsupported';
             reason = limitation;
-        } else if (this.active) reason = this.runningReason;
+        } else if (this.active || phase === 'restarting') reason = this.runningReason || 'Verifying the restarted engine.';
+        else if (this.record.lookupProblem) reason = `Release information is unknown: ${this.record.lookupProblem}`;
         else if (phase === 'verified' && !target) reason = `Updated to ptbk ${this.current}.`;
         else if (target) {
             phase = this.record.nextAttemptAt && Date.parse(this.record.nextAttemptAt) > Date.now() ? 'recovering' : 'waiting';
@@ -380,10 +396,10 @@ export class EngineUpdater {
                     ? `ptbk ${target} waits for its automatic recheck after a failed update (${this.record.failure ?? 'unknown cause'}).`
                     : deferral
                       ? `ptbk ${target} waits: ${deferral.reason}`
-                      : `ptbk ${target} is installed when this engine has free hands (low priority; ordinary work goes first).`;
+                       : `ptbk ${target} ${this.requestedTarget === target ? 'was requested once and installs' : 'installs'} when this engine has free hands (low priority; ordinary work goes first).`;
         } else {
             phase = this.record.failure && this.record.lastOutcome?.outcome === 'failed' ? 'failed' : 'idle';
-            reason = this.record.lookupProblem ? `Release information is unknown: ${this.record.lookupProblem}` : available ? `ptbk ${available} is available. Automatic installation is off; turn it on to update when the engine has free hands.` : this.record.checkedAt ? selection.reason : 'No release lookup yet.';
+            reason = available ? `ptbk ${available} is available. Automatic installation is off. Use Install once in System → Engine updates.` : this.record.checkedAt ? this.selection(true).reason : 'No release lookup yet.';
         }
         // A newer release this Node.js cannot run stays visible as skipped instead of silently missing.
         const skipped = target || limitation || this.active ? [] : this.skippedReleases();
@@ -405,6 +421,27 @@ export class EngineUpdater {
             ...(this.record.nextAttemptAt ? { nextAttemptAt: this.record.nextAttemptAt } : {}),
             ...(this.record.lastOutcome ? { lastOutcome: this.record.lastOutcome } : {}),
         };
+    }
+
+    /** Queues a locally approved update on the same maintenance path as automatic updates. */
+    public async requestInstall(): Promise<EngineUpdateRequest> {
+        const limitation = this.limitation;
+        if (limitation) throw new PtbkError('This installation cannot update itself.', { kind: 'unsupported', reason: limitation });
+        if (this.replacing) return { applied: false, outcome: 'An engine update is already in progress.' };
+        await this.lookupIfDue(true);
+        if (this.replacing) return { applied: false, outcome: 'An engine update is already in progress.' };
+        if (this.record.lookupProblem) throw new PtbkError('Could not check npm for a new engine version.', { kind: 'technical', reason: this.record.lookupProblem });
+        const { target, reason } = this.selection(true);
+        if (!target) return { applied: false, outcome: reason };
+        this.requestedTarget = target;
+        this.options.changed();
+        this.options.wake?.();
+        return { applied: true, version: target, outcome: `Queued ptbk ${this.current} → ${target}. It installs when the engine is running and idle. The automatic update setting is unchanged.` };
+    }
+
+    /** A run already owns the maintenance boundary or is waiting for its replacement process. */
+    private get replacing(): boolean {
+        return this.running || this.phase === 'restarting';
     }
 
     /** Explanation of the running phase. */
@@ -477,20 +514,26 @@ export class EngineUpdater {
         return this.startedAt + FIRST_LOOKUP_DELAY_MS;
     }
 
+    /** While looking up, the completion already wakes the agenda, so there is no second deadline to wait for. */
+    public lookupWakeAt(): number | undefined {
+        return this.lookupInFlight ? undefined : this.nextLookupAt();
+    }
+
     /** The next time the agenda should wake for this task (a lookup or a recheck). */
     public wakeAt(): number | undefined {
-        const times = [this.nextLookupAt(), this.record.nextAttemptAt ? Date.parse(this.record.nextAttemptAt) : undefined, this.record.deferral ? Date.parse(this.record.deferral.until) : undefined].filter((time): time is number => time !== undefined && Number.isFinite(time));
+        const times = [this.lookupWakeAt(), this.record.nextAttemptAt ? Date.parse(this.record.nextAttemptAt) : undefined, this.record.deferral ? Date.parse(this.record.deferral.until) : undefined].filter((time): time is number => time !== undefined && Number.isFinite(time));
         return times.length ? Math.min(...times) : undefined;
     }
 
     /** Starts a due lookup in the background (never blocks the agenda loop); `force` checks now. */
     public lookupIfDue(force = false): Promise<void> | undefined {
-        if (this.lookingUp || this.options.mode === 'maintenance' || this.options.env.PTBK_ANDROID_NODE) return undefined;
+        if (this.lookupInFlight) return force ? this.lookupInFlight : undefined;
         if (!force && (this.nextLookupAt() ?? Infinity) > Date.now()) return undefined;
-        this.lookingUp = true;
-        return this.lookup().finally(() => {
-            this.lookingUp = false;
+        if (this.options.mode === 'maintenance' || this.options.env.PTBK_ANDROID_NODE) return undefined;
+        this.lookupInFlight = this.lookup().finally(() => {
+            this.lookupInFlight = undefined;
         });
+        return this.lookupInFlight;
     }
 
     /** One lookup: remembers newer published versions and announces a newly selected target. */
@@ -508,7 +551,7 @@ export class EngineUpdater {
         const target = this.view().available;
         if (target && target !== previous) {
             await this.save({ discoveredAt: new Date(now).toISOString() });
-            this.options.log(`Engine update available: ptbk ${this.current} → ${target}. ${this.limitation ?? (this.options.policy().isAutoUpdateEnabled ? 'It installs as a low-priority system task when this engine has free hands.' : 'Automatic installation is off; enable it in System → Engine updates to install.')}`);
+            this.options.log(`Engine update available: ptbk ${this.current} → ${target}. ${this.limitation ?? (this.options.policy().isAutoUpdateEnabled ? 'It installs as a low-priority system task when this engine has free hands.' : 'Automatic installation is off. Run ptbk update to install it once.')}`);
         }
     }
 
@@ -517,8 +560,8 @@ export class EngineUpdater {
      * no active unit and no other eligible work).
      */
     public get isDue(): boolean {
-        if (this.running || this.limitation) return false;
-        if (!this.selection().target) return false;
+        if (this.replacing || this.limitation) return false;
+        if (this.record.lookupProblem || !this.selection().target) return false;
         const now = Date.now();
         if (this.record.nextAttemptAt && Date.parse(this.record.nextAttemptAt) > now) return false;
         if (this.record.deferral && Date.parse(this.record.deferral.until) > now) return false;
@@ -644,9 +687,14 @@ export class EngineUpdater {
         this.options.changed();
         let release: (() => Promise<void>) | undefined;
         try {
-            await this.lookup();
+            await this.lookupIfDue(true);
+            if (this.record.lookupProblem) {
+                this.phase = 'waiting';
+                return;
+            }
             const target = this.selection().target;
             if (!target) {
+                this.requestedTarget = undefined;
                 this.phase = 'idle';
                 return;
             }
@@ -654,6 +702,7 @@ export class EngineUpdater {
             const runtime = await this.verifyRuntime(target);
             if (runtime && 'skipped' in runtime) {
                 this.phase = 'idle';
+                if (this.requestedTarget === target) this.requestedTarget = undefined;
                 this.options.log(`Engine update: ${runtime.skipped} ptbk ${this.current} stays in place.`, 'warning');
                 return;
             }
@@ -687,8 +736,13 @@ export class EngineUpdater {
                 await this.defer(`keep awake: ${handoffProblem.replace(/\.$/, '')}.`);
                 return;
             }
+            if (!hooks.stillFree() || this.selection().target !== target || this.record.lookupProblem) {
+                this.phase = 'waiting';
+                return;
+            }
             const from = this.current;
             const onDisk = await this.installedVersion();
+            this.requestedTarget = undefined;
             await this.save({ run: { from, target, installation: this.installation.root, scope: this.installation.scope, phase: 'installing', startedAt: new Date().toISOString() }, deferral: undefined });
             this.phase = 'installing';
             this.runningReason = `Installing ptbk ${target} into the ${this.installation.scope} installation.`;
@@ -724,9 +778,11 @@ export class EngineUpdater {
             hooks.restart();
         } catch (error) {
             const run = this.record.run;
+            const target = run?.target ?? this.selection().target ?? '?';
+            this.requestedTarget = undefined;
             this.options.log(`Engine update failed: ${errorMessage(error)}`, 'warning');
             if (run) await this.restoreIfBroken(run.from);
-            await this.fail(errorMessage(error), this.current, run?.target ?? this.selection().target ?? '?');
+            await this.fail(errorMessage(error), this.current, target);
         } finally {
             await release?.().catch(() => undefined);
             this.running = false;

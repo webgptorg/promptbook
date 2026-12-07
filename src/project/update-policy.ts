@@ -217,6 +217,7 @@ export function selectUpdate(current: string, published: readonly string[], poli
     const newest = (versions: readonly string[]): string | undefined => [...versions].sort((a, b) => compareVersions(b, a) ?? 0)[0];
     if (range?.exact) {
         if (compareVersions(current, range.exact) === 0) return { reason: `Pinned to ${range.exact}.`, constraint: 'pinned' };
+        if (!isPrerelease(current) && isPrerelease(range.exact)) return { reason: `Pinned to ${range.exact}, a prerelease outside the running stable channel.`, constraint: 'pinned' };
         const target = newer.find((version) => compareVersions(version, range.exact!) === 0);
         return target ? { target, reason: `Pinned to ${range.exact}.` } : { reason: `Pinned to ${range.exact}${compareVersions(range.exact, current)! < 0 ? ', older than the running version (never downgraded)' : ', which is not published'}.`, constraint: 'pinned' };
     }

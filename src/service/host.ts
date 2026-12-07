@@ -862,6 +862,8 @@ export class ServiceHost {
                 return agenda.engineUpdate;
             case 'update-check':
                 return await agenda.checkEngineUpdate();
+            case 'update-install':
+                return await agenda.requestEngineUpdate();
             case 'update-policy':
                 if (typeof params.isAutoUpdateEnabled !== 'boolean') throw new PtbkError('update-policy needs a boolean isAutoUpdateEnabled.', { kind: 'usage' });
                 await agenda.setAutoUpdate(params.isAutoUpdateEnabled);

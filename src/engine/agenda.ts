@@ -88,7 +88,7 @@ import { HealthSubEngine, type CachePreview, type SwapPlan } from './health.js';
 import type { TabControlView } from '../browser/tab-control.js';
 import { WalletSubEngine, type LoginContext } from '../wallet/wallet.js';
 import { readOperatorIntent, saveOperatorIntent, type ManualPauseCause } from './operator-intent.js';
-import { EngineUpdater } from './engine-update.js';
+import { EngineUpdater, type EngineUpdateRequest } from './engine-update.js';
 import { SyncCoordinator, type SyncOutcome } from './sync.js';
 import { maintainProjectConfiguration } from '../project/configuration.js';
 import { projectText } from '../project/language.js';
@@ -1567,6 +1567,12 @@ export class Agenda {
         await this.updater.lookupIfDue(true);
         this.wake();
         return this.updater.view();
+    }
+
+    /** A local install request queues one release, even with automatic updates disabled. */
+    public async requestEngineUpdate(): Promise<EngineUpdateRequest> {
+        if (this.stopRequested) throw new PtbkError('The engine is stopping or restarting. No update was queued.', { kind: 'conflict' });
+        return await this.updater.requestInstall();
     }
 
     /** Turns automatic engine updates on or off: the shared policy operation of every client, committed on its own. */
@@ -3286,7 +3292,10 @@ export class Agenda {
             this.waiterSkipped = false;
             return 'woken';
         }
-        const until = view.kind === 'user' || view.kind === 'paused' ? undefined : Number.isFinite(ms) ? new Date(Date.now() + ms).toISOString() : view.until;
+        const now = Date.now();
+        const lookupDelay = Math.max(1000, (this.updater.lookupWakeAt() ?? Infinity) - now);
+        const timerDelay = Math.min(ms, lookupDelay);
+        const until = view.kind === 'user' || view.kind === 'paused' ? undefined : Number.isFinite(ms) ? new Date(now + ms).toISOString() : view.until;
         this.waitView = { ...view, until };
         if (!this.executing) this.phase = view.kind === 'paused' ? 'paused' : ['setup', 'recovery', 'workspace', 'persistence'].includes(view.kind) ? 'blocked' : view.kind === 'user' ? 'awaiting-user' : view.kind === 'idle' || view.kind === 'schedule' || view.kind === 'discovery' ? 'idle' : 'waiting';
         this.touch();
@@ -3298,7 +3307,8 @@ export class Agenda {
                 this.waiter = undefined;
                 resolvePromise(result);
             };
-            if (Number.isFinite(ms)) timer = setTimeout(() => done('elapsed'), Math.max(0, Math.min(ms, 2_147_000_000)));
+            // Waking to check npm is not completion of the work wait shown to the operator.
+            if (Number.isFinite(timerDelay)) timer = setTimeout(() => done(lookupDelay < ms ? 'woken' : 'elapsed'), Math.max(0, Math.min(timerDelay, 2_147_000_000)));
             this.waiter = { skippable: view.skippable, resolve: done };
             // Publishing the wait can synchronously notify a listener that wakes the engine before registration.
             if (this.wakePending) done('woken');
@@ -3328,6 +3338,8 @@ export class Agenda {
             this.waitView = undefined;
             return;
         }
+        // Discover releases even with queued work, failed work checks or a pause. Only installation needs an idle engine.
+        void this.updater.lookupIfDue()?.then(() => this.wake());
         if (this.pauseActive) {
             await this.wait(Infinity, { kind: 'paused', reason: this.pauseExplanation(), skippable: false });
             return;
@@ -3443,8 +3455,7 @@ export class Agenda {
             if (chosen && this.launch({ label: `Goal enquiry of ${chosen.name}` }, async (unit) => await this.runDiscovery(chosen, unit))) return;
         }
         // The engine's self-update is the lowest-priority system task: it claims its maintenance boundary only when this
-        // engine has free hands (running, no active task or chat turn, nothing else eligible). Lookups never block.
-        void this.updater.lookupIfDue()?.then(() => this.wake());
+        // engine has free hands (running, no active task or chat turn, nothing else eligible).
         if (this.claimable && !this.units.size && this.updater.isDue) {
             await this.runEngineUpdate();
             return;
