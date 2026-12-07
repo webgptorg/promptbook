@@ -1,12 +1,11 @@
-import { chmod, readdir, readFile, rm } from 'node:fs/promises';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promptbookAppData } from '../common/app-data.js';
 import { errorMessage } from '../common/errors.js';
-import { ensureDirectory, writeJsonAtomic } from '../common/fs.js';
 import { ipcRequest } from '../common/ipc.js';
 import { isProcessAlive } from '../common/process.js';
 import { projectAt } from '../project/workspace.js';
 import { ControlClient } from './control.js';
+import { hostRegistryRoot, writeHostRegistryRecord } from './host-registry.js';
 import { readProcessRecord } from './records.js';
 
 /**
@@ -15,11 +14,6 @@ import { readProcessRecord } from './records.js';
  * @private service discovery
  */
 export const DISCOVERY_VERSION = 1;
-
-/**
- * Permissions of the per-user registry directory (owner only).
- */
-const REGISTRY_DIRECTORY_MODE = 0o700;
 
 /**
  * Bound of a full snapshot request to engines without the `summary` method.
@@ -65,7 +59,7 @@ export type DiscoveryEntry = {
  * @private service discovery
  */
 export function discoveryDirectory(env: NodeJS.ProcessEnv = process.env): string {
-    return join(promptbookAppData(env), 'services');
+    return join(hostRegistryRoot(env), 'services');
 }
 
 /**
@@ -74,11 +68,8 @@ export function discoveryDirectory(env: NodeJS.ProcessEnv = process.env): string
  * @private service discovery
  */
 export async function registerEngine(entry: DiscoveryEntry, env: NodeJS.ProcessEnv = process.env): Promise<() => Promise<void>> {
-    const directory = discoveryDirectory(env);
-    await ensureDirectory(directory);
-    await chmod(directory, REGISTRY_DIRECTORY_MODE).catch(() => undefined);
-    const path = join(directory, `${entry.instanceId}.json`);
-    await writeJsonAtomic(path, entry, { mode: 0o600 });
+    const path = join(discoveryDirectory(env), `${entry.instanceId}.json`);
+    await writeHostRegistryRecord(path, entry, env);
     return async () => {
         const current = await readFile(path, 'utf8')
             .then((text) => JSON.parse(text) as Partial<DiscoveryEntry>)

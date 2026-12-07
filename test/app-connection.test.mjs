@@ -22,6 +22,7 @@ import { appDetailLines, appPlainLines, appSummaryLine, appTileLines } from '../
 import { createStyle, stringWidth, stripAnsi } from '../dist/ui/ansi.js';
 import { renderEngineFingerprint } from '../dist/ui/engine-fingerprint.js';
 import { protocol } from '../dist/vendor/app-platform.js';
+import { fixtureAccountEnvironment } from './fixtures/account-home.mjs';
 import { BIN, fakeHarness, initializedProject, ptbk, stopFixtureWatcher, temporaryDirectory, waitFor } from './helpers.mjs';
 
 /** Golden vectors of the App contract (copied from webgptorg/app, see the fixture README). */
@@ -648,7 +649,7 @@ test('the App install command appears once in an already-open global console whi
     // The test home stops its background engine before the fake App tears down its relay.
     const app = await fakeApp(t);
     const { env: harnessEnv } = await fakeHarness(t, home);
-    const env = { ...harnessEnv, ...app.env, HOME: home, USERPROFILE: home, NODE_EXTRA_CA_CERTS: fileURLToPath(CA_PATH) };
+    const env = fixtureAccountEnvironment(home, { ...harnessEnv, ...app.env, NODE_EXTRA_CA_CERTS: fileURLToPath(CA_PATH) });
     const watcher = spawn(process.execPath, [BIN, 'dashboard', '--global', '--raw'], { cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     // Windows locks a running process's working directory. Stop the console inside the home cleanup, before rm.
     // If rm throws in an earlier after hook, node:test skips a later shutdown hook and the console never exits.

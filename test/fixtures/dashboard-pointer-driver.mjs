@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { stripAnsi } from '../../dist/ui/ansi.js';
 import { renderHome } from '../../dist/ui/dashboard-home.js';
@@ -7,12 +8,12 @@ import { waitFor } from '../helpers.mjs';
 import { snapshot } from './dashboard-pointer.mjs';
 
 /** Runs the real Console on the platform PTY. The parent test can end this process even when native I/O blocks. */
-async function drive(pty) {
+async function drive(pty, receipt) {
     const columns = 140;
     const rows = 32;
     const env = { ...process.env, TERM: 'xterm-256color', TERM_PROGRAM: 'vscode', NO_COLOR: '1', PTBK_REDUCED_MOTION: '1' };
     delete env.PTBK_TERMINAL_POINTER;
-    const child = pty.spawn(process.execPath, [fileURLToPath(new URL('./dashboard-pointer.mjs', import.meta.url))], {
+    const child = pty.spawn(process.execPath, [fileURLToPath(new URL('./dashboard-pointer.mjs', import.meta.url)), receipt], {
         name: 'xterm-256color', cols: columns, rows, env,
     });
     let exit;
@@ -54,14 +55,20 @@ async function drive(pty) {
         await rendered(/Y confirm/);
         click(rows - 2, 2);
         await rendered(/Nothing changed/);
+        assert.deepEqual(JSON.parse(await readFile(receipt, 'utf8')), []);
         child.write('d');
         await rendered(/Y confirm/);
         click(rows - 2, 15);
         await rendered(/Fixture operation applied/);
-        child.write('\x03');
-        const result = await rendered(/Fixture operations:/);
-        assert.match(result, /Fixture operations: \[\{"kind":"remove","name":"first-fixture-tool"\}\]/);
-        await waitFor(() => exit !== undefined, { timeoutMs: 4000, intervalMs: 25, message: 'dashboard exit' });
+        assert.deepEqual(JSON.parse(await readFile(receipt, 'utf8')), [{ kind: 'remove', name: 'first-fixture-tool' }]);
+
+        // Back twice and Q go through the Console. ETX and trailing text after closing the PTY are host-dependent.
+        click(rows - 2, 2);
+        await rendered(/Enter details/);
+        click(rows - 2, 2);
+        await rendered(/Q leave/);
+        child.write('q');
+        await waitFor(() => exit !== undefined, { timeoutMs: 8000, intervalMs: 25, message: 'dashboard exit' });
         assert.equal(exit.exitCode, 0);
     } catch (error) {
         process.stderr.write(`${error.stack ?? error}\n`);
@@ -72,7 +79,7 @@ async function drive(pty) {
 }
 
 const pty = await import('@lydell/node-pty').catch(() => undefined);
-if (pty) await drive(pty);
+if (pty) await drive(pty, process.argv[2]);
 await new Promise((resolve) => process.stdout.write(pty ? 'PTY click flow passed\n' : 'Optional native PTY unavailable\n', resolve));
 // The Console already exited successfully. A PTY implementation may still have native handles open in this driver.
 process.exit(0);

@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { api, protocol } from '../../vendor/app-platform.js';
+import { MemberDisplayName } from '../../vendor/member-profile.js';
 import { PtbkError } from '../../common/errors.js';
 import { encodeBase64Url } from '../encoding.js';
 import { ensurePrivateDirectory, readPrivateFile, writePrivateFile } from '../files.js';
@@ -122,6 +123,10 @@ export type StoredMember = {
     readonly joinedAt?: string;
     readonly ticketId?: string;
     displayName: string;
+    /** Distinguishes an agreed name from old role and dashboard-email placeholders. */
+    profileNameSet?: boolean;
+    suggestedDisplayName?: string;
+    profilePromptDismissed?: boolean;
     role: Role;
     /** An explicit permission set (conformance members); otherwise the role's. */
     readonly permissions?: readonly Permission[];
@@ -193,7 +198,40 @@ type Joining = { request: AccessRequest; ticketId: string | null; dashboardUserI
 export type AccessAudit = { readonly id: string; readonly seq: number; readonly at: string; readonly actor: { readonly kind: 'member'; readonly memberId: string } | { readonly kind: 'system' }; readonly action: string; readonly target: { readonly kind: string; readonly id: string; readonly name: null } | null; readonly outcome: 'success' | 'denied' | 'failed'; readonly client: StoredSession['client']; readonly prevHash: string | null; readonly details: { readonly code: string } | { readonly method: 'account' | 'api-key' } | null; readonly hash: string };
 
 /** The additive v2 migration preserves every existing member, passkey, session and pending setup secret. */
-type AccessState = { v: 2; orgId: string; members: StoredMember[]; passkeys: StoredPasskey[]; sessions: StoredSession[]; setup?: { secretDigest: string; expiresAt: string }; joining: Joining[]; spent: { id: string; until: number }[]; acks: HeartbeatAck[]; revocations: HeartbeatAck[]; invites: StoredInvite[]; dashboardRemovals: boolean; audit: AccessAudit[] };
+type AccessState = { v: 2; orgId: string; pendingOwnerDisplayName?: string; members: StoredMember[]; passkeys: StoredPasskey[]; sessions: StoredSession[]; setup?: { secretDigest: string; expiresAt: string }; joining: Joining[]; spent: { id: string; until: number }[]; acks: HeartbeatAck[]; revocations: HeartbeatAck[]; invites: StoredInvite[]; dashboardRemovals: boolean; audit: AccessAudit[] };
+
+/** A confirmed name, the editable first-owner hint, and the optional prompt's state. @private App profile */
+export type MemberProfile = {
+    readonly displayName: string | null;
+    readonly suggestedDisplayName: string | null;
+    readonly promptDismissed: boolean;
+};
+
+/** A profile change can never include a target member, role or credential. @private App profile */
+export type MemberProfileChange = { readonly displayName: string } | { readonly dismiss: true };
+
+/** A legacy role name or dashboard-email default is not an agreed profile name. */
+function viewProfile(member: StoredMember): MemberProfile {
+    const placeholder =
+        (member.role === 'owner' && member.displayName === 'Owner') ||
+        member.displayName === 'Invited member' ||
+        (member.dashboardUserId !== undefined && /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(member.displayName));
+    const displayName = (member.profileNameSet ?? !placeholder) ? member.displayName : null;
+    const promptDismissed = member.profilePromptDismissed === true;
+    return {
+        displayName,
+        suggestedDisplayName: displayName === null && !promptDismissed ? member.suggestedDisplayName ?? null : null,
+        promptDismissed,
+    };
+}
+
+/** One canonical update for both the owner's Console and the member's web session. */
+function saveMemberName(member: StoredMember, displayName: string): void {
+    member.displayName = displayName;
+    member.profileNameSet = true;
+    member.profilePromptDismissed = true;
+    delete member.suggestedDisplayName;
+}
 
 /**
  * What the gateway resolved for one request: the member, session and permissions handlers decide by.
@@ -387,7 +425,11 @@ export class AccessStore {
     /** The explicit local reset ends all access, including invitations and waiting ceremonies. */
     public async resetOwner(): Promise<void> {
         await this.mutate(state => {
-            for (const member of state.members) member.status = 'disabled';
+            for (const member of state.members) {
+                member.status = 'disabled';
+                delete member.suggestedDisplayName;
+            }
+            delete state.pendingOwnerDisplayName;
             for (const entry of state.joining) this.closeRequest(state, entry);
             state.passkeys = []; state.sessions = []; state.invites = [];
             delete state.setup;
@@ -400,16 +442,67 @@ export class AccessStore {
     }
 
     /** Creates a member in a transaction. */
-    private addMemberTo(state: AccessState, input: { readonly displayName: string; readonly role: Role; readonly permissions?: readonly Permission[]; readonly dashboardUserId?: string; readonly joinedAt?: string; readonly ticketId?: string }): StoredMember {
+    private addMemberTo(state: AccessState, input: { readonly displayName: string; readonly role: Role; readonly permissions?: readonly Permission[]; readonly dashboardUserId?: string; readonly joinedAt?: string; readonly ticketId?: string; readonly profileNameSet?: boolean }): StoredMember {
         const member: StoredMember = { ...input, id: newOpaqueId(), status: 'active', createdAt: new Date().toISOString(), lastSeenAt: null };
         state.members.push(member); return member;
+    }
+
+    /** Keeps a dashboard hint only until the first owner claims this engine. */
+    public async stageOwnerDisplayNameSuggestion(suggestion: string): Promise<void> {
+        const name = MemberDisplayName.safeParse(suggestion);
+        if (!name.success) return;
+        await this.mutate(state => {
+            if (state.members.some(member => member.role === 'owner')) return;
+            state.pendingOwnerDisplayName = name.data;
+        });
+    }
+
+    /** Resolves the still-active member of a verified, current browser session. */
+    private profileMember(state: AccessState, actor: Actor): StoredMember {
+        const session = state.sessions.find(item => item.id === actor.sessionId && item.memberId === actor.memberId);
+        const member = state.members.find(item => item.id === actor.memberId && item.status === 'active');
+        if (!session || !member || !this.sessionAlive(session, state)) throw new AccessDenied('unauthenticated');
+        return member;
+    }
+
+    /** Reads only the member identified by the engine's session. */
+    public memberProfile(actor: Actor): MemberProfile {
+        return viewProfile(this.profileMember(this.state, actor));
+    }
+
+    /** Re-checks session ownership at the serialized write, not just at the HTTP gateway. */
+    public async changeMemberProfile(actor: Actor, change: MemberProfileChange): Promise<MemberProfile> {
+        return await this.mutate(state => {
+            const member = this.profileMember(state, actor);
+            if ('dismiss' in change) {
+                member.profilePromptDismissed = true;
+                delete member.suggestedDisplayName;
+            } else {
+                saveMemberName(member, change.displayName);
+            }
+            return viewProfile(member);
+        });
+    }
+
+    /** The authenticated local service channel may rename a specific active member. Never a remote API operation. */
+    public async renameMemberFromConsole(id: string, value: string): Promise<StoredMember | undefined> {
+        const name = MemberDisplayName.safeParse(value);
+        if (!name.success) throw new PtbkError('Provide a display name of 1–256 characters on one line.', { kind: 'usage' });
+        return await this.mutate(state => {
+            const member = state.members.find(item => item.id === id && item.status === 'active');
+            if (!member) return undefined;
+            saveMemberName(member, name.data);
+            return structuredClone(member);
+        });
     }
 
     /** Consumes setup and stores its owner/credential atomically. */
     public async completeSetup(secret: string, credential: NewPasskey): Promise<{ readonly member: StoredMember; readonly passkey: StoredPasskey }> {
         return await this.mutate(state => {
             if (!this.setupValid(state, secret) || state.members.some(member => member.status === 'active' && member.role === 'owner')) throw new PtbkError('The setup link is no longer valid.', { kind: 'usage' });
-            const member = this.addMemberTo(state, { displayName: 'Owner', role: 'owner' });
+            const member = this.addMemberTo(state, { displayName: 'Owner', role: 'owner', profileNameSet: false });
+            if (state.pendingOwnerDisplayName !== undefined) member.suggestedDisplayName = state.pendingOwnerDisplayName;
+            delete state.pendingOwnerDisplayName;
             const passkey = this.storePasskey(state, member.id, credential);
             delete state.setup; return { member, passkey };
         });
@@ -509,7 +602,7 @@ export class AccessStore {
                 this.auditIn(state, 'access-request.approve', actor, 'access-request', id, 'failed', 'access-code-mismatch');
                 return { kind: 'access-code-mismatch', attemptsRemaining: Math.max(0, api.MAX_ACCESS_CODE_ATTEMPTS - entry.attempts) };
             }
-            const member = this.addMemberTo(state, { displayName: entry.request.displayName, role, dashboardUserId: entry.dashboardUserId!, joinedAt: entry.request.createdAt, ticketId: entry.ticketId! });
+            const member = this.addMemberTo(state, { displayName: entry.request.displayName, role, dashboardUserId: entry.dashboardUserId!, joinedAt: entry.request.createdAt, ticketId: entry.ticketId!, profileNameSet: entry.request.displayName !== entry.request.email });
             const passkey = this.storePasskey(state, member.id, entry.credential);
             delete entry.credential; entry.state = 'approved'; entry.memberId = member.id; entry.passkeyId = passkey.id;
             this.ack(state, entry.ticketId!, 'approved'); this.auditIn(state, 'access-request.approve', actor, 'member', member.id);
@@ -595,7 +688,7 @@ export class AccessStore {
         return await this.mutate(state => {
             const invite = state.invites.find(item => digestsEqual(item.secretDigest, digest(secret)));
             if (!invite || !this.hasOwner || this.credentialExists(state, credential.credentialId)) return { kind: 'invalid' };
-            const member = this.addMemberTo(state, { displayName: 'Invited member', role: invite.role }); const key = this.storePasskey(state, member.id, credential); const request = newOpaqueId();
+            const member = this.addMemberTo(state, { displayName: 'Invited member', role: invite.role, profileNameSet: false }); const key = this.storePasskey(state, member.id, credential); const request = newOpaqueId();
             state.invites = state.invites.filter(item => item.id !== invite.id);
             state.joining.push({ request: { id: newOpaqueId(), displayName: member.displayName, email: 'invite@engine.invalid', proposedRole: 'member', createdAt: member.createdAt, expiresAt: new Date(Date.now() + api.ACCESS_REQUEST_TTL_MS).toISOString() }, ticketId: null, dashboardUserId: null, codeDigest: '', pollDigest: digest(request), attempts: 0, state: 'approved', memberId: member.id, passkeyId: key.id });
             this.auditIn(state, 'passkey.register', undefined, 'passkey', key.id); return { kind: 'approved', member, request };

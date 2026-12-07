@@ -18,10 +18,11 @@ import type { OnboardingSession } from '../../onboarding/session.js';
 import { MAX_ONBOARDING_UPLOAD_BYTES, type OnboardingFile } from '../../onboarding/uploads.js';
 import type { Agenda } from '../../engine/agenda.js';
 import type { AgentView, ServiceSnapshot } from '../../engine/snapshot.js';
-import { api, createEngineApiHttpHandler, protocol, type ContractProblem, type ContractResponse, type ContractRoute, type ContractTransportRequest } from '../../vendor/app-platform.js';
+import { api, createEngineApiHttpHandler, protocol, serveEngineApiRoute, type ContractTransport, type ContractProblem, type ContractResponse, type ContractRoute, type ContractTransportRequest } from '../../vendor/app-platform.js';
 import type { AppSecurityFacts } from '../connection.js';
 import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
-import type { AccessStore, Actor, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
+import { MEMBER_PROFILE_ROUTES } from '../../vendor/member-profile.js';
+import type { AccessStore, Actor, MemberProfileChange, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
 import { EngineApiState, textDigest, type AgentVisibility } from './state.js';
 import { memberHandlers, memberView, MEMBER_ACTIONS } from './members.js';
 import { walletDesktopRoutes, walletLiveRoutes, type WalletLive } from '../web/wallet-live.js';
@@ -37,7 +38,7 @@ import { HARNESS_VARIANTS, THINKING_LEVELS } from '../../tools/model.js';
  *
  * @private App engine API
  */
-export const ADVERTISED_CAPABILITIES: readonly { readonly id: string; readonly version: number }[] = [{ id: 'onboarding', version: 1 }, { id: 'access-requests', version: 1 }, { id: 'members', version: 1 }];
+export const ADVERTISED_CAPABILITIES: readonly { readonly id: string; readonly version: number }[] = [{ id: 'onboarding', version: 1 }, { id: 'access-requests', version: 1 }, { id: 'members', version: 1 }, { id: 'member-profile', version: 1 }];
 
 /**
  * The member ID shown as the creator of what the project itself defines (Books written in the repository).
@@ -330,8 +331,15 @@ export class EngineApi {
 
     /** Serves one `/api/v1/...` request of a signed-in member. */
     public async handle(request: Request, actor: Actor, access: AccessStore): Promise<Response> {
-        const handler = createEngineApiHttpHandler((route, parsed, signal) => this.dispatch(route, parsed, signal, actor, access));
+        const transport: ContractTransport = (route, parsed, signal) => this.dispatch(route, parsed, signal, actor, access);
+        const handler = createEngineApiHttpHandler(transport);
         const routePath = new URL(request.url).pathname;
+        const profileRoute = MEMBER_PROFILE_ROUTES.find(route =>
+            route.method === request.method && routePath === api.ENGINE_API_PREFIX + route.path);
+        if (profileRoute) {
+            const bounded = request.method === 'PATCH' ? await boundBody(request, 4_096) : request;
+            return bounded ? await serveEngineApiRoute(transport, profileRoute, {}, bounded) : problemResponse('payload-too-large');
+        }
         const uploads = request.method === 'POST' && routePath === api.ENGINE_API_PREFIX + '/files';
         const answer = request.method === 'POST' && routePath === api.ENGINE_API_PREFIX + '/onboarding/answer';
         if (request.method === 'POST' && routePath.startsWith(api.ENGINE_API_PREFIX + '/ai-tools/')) {
@@ -888,6 +896,8 @@ export class EngineApi {
             return result === 'deleted' ? ok(null) : result === 'in-use' ? fail('forbidden') : fail('not-found');
         },
         getMe: async ({ actor, access }) => ok({ memberId: actor.memberId, orgId: access.orgId, displayName: actor.displayName, role: actor.role, permissions: permissionsForUi(actor.permissions, this.deps.updates?.servedVersion) }),
+        getMyProfile: async ({ actor, access }) => ok(access.memberProfile(actor)),
+        updateMyProfile: async ({ actor, access, body }) => ok(await access.changeMemberProfile(actor, body as MemberProfileChange)),
         listMyPasskeys: async ({ actor, access, query }) => page(access.passkeys(actor.memberId).map((passkey) => this.passkey(passkey)), query),
         revokeMyPasskey: async ({ actor, access, params }) => {
             const own = access.passkeys(actor.memberId);
@@ -909,7 +919,7 @@ export class EngineApi {
                 hostname: actor === DESKTOP_OWNER ? 'desktop.localhost' : this.deps.hostname() ?? 'engine.invalid',
                 dashboardUrl: actor === DESKTOP_OWNER ? 'https://projects.localhost/' : this.deps.dashboardUrl() ?? null,
                 mode: actor === DESKTOP_OWNER ? 'local' : 'tunnel',
-                capabilities: this.capabilities,
+                capabilities: actor === DESKTOP_OWNER ? this.capabilities.filter(({ id }) => id !== 'member-profile') : this.capabilities,
                 bookLanguage: BOOK_LANGUAGE_INFO,
             }),
         listAgents: async ({ query, state }) => {

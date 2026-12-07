@@ -441,6 +441,30 @@ Browsers open the engine at its own address (https://<engine ID>.<engine domain>
         run: lazy(() => import('./commands/connect.js')),
     },
     {
+        name: 'members',
+        category: 'Maintain',
+        summary: 'List the App members of this project.',
+        description: 'Shows active App members with their IDs and roles, from the running project engine.',
+        optionGroups: [{ title: 'Output', options: [JSON_OPTION] }, PROJECT_OPTIONS, PRESENTATION_OPTIONS],
+        examples: [{ command: 'ptbk members', description: 'List names, member IDs and roles.' }],
+        run: lazy(() => import('./commands/members.js')),
+        subcommands: [
+            {
+                name: 'rename',
+                category: 'Maintain',
+                summary: 'Change an active App member’s display name.',
+                description: 'Use the ID from ptbk members. Only the name changes; role, passkeys and sessions stay.',
+                arguments: [
+                    { name: 'member-id', description: 'The exact member ID from ptbk members.', required: true },
+                    { name: 'display-name', description: 'Name to display. Quote it if it contains spaces.', required: true },
+                ],
+                optionGroups: [{ title: 'Output', options: [JSON_OPTION] }, PROJECT_OPTIONS, PRESENTATION_OPTIONS],
+                examples: [{ command: 'ptbk members rename <member-id> "Pavol Hejný"', description: 'Rename a project member.' }],
+                run: lazy(() => import('./commands/members.js').then((module) => ({ default: module.rename }))),
+            },
+        ],
+    },
+    {
         name: 'conformance-session',
         category: 'Maintain',
         hidden: true,

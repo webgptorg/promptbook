@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStyle, stringWidth, stripAnsi } from '../dist/ui/ansi.js';
 import { pointerLegend, PointerTargets } from '../dist/ui/pointer-targets.js';
@@ -60,7 +63,10 @@ test('only visible legend segments are clickable and they emit the ordinary shor
 test('the project Console handles actual PTY clicks, keyboard navigation, and confirmation', { timeout: 45_000 }, async (t) => {
     // ConPTY can get stuck in native code while opening or closing the pseudoconsole. A JS timeout in that same
     // process cannot interrupt it. Use a separate driver so this test always reports a bounded success or failure.
-    const child = spawn(process.execPath, [fileURLToPath(new URL('./fixtures/dashboard-pointer-driver.mjs', import.meta.url))], {
+    const temporary = await mkdtemp(join(tmpdir(), 'ptbk-pointer-'));
+    const receipt = join(temporary, 'operations.json');
+    await writeFile(receipt, '[]');
+    const child = spawn(process.execPath, [fileURLToPath(new URL('./fixtures/dashboard-pointer-driver.mjs', import.meta.url)), receipt], {
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
     });
@@ -69,7 +75,7 @@ test('the project Console handles actual PTY clicks, keyboard navigation, and co
         stream.setEncoding('utf8');
         stream.on('data', (text) => { log = (log + text).slice(-8000); });
     }
-    t.after(() => {
+    t.after(async () => {
         if (child.pid && child.exitCode === null && child.signalCode === null) {
             if (log) t.diagnostic(log);
             // The PID is this test's driver. Include the Console child it created on Windows.
@@ -80,6 +86,7 @@ test('the project Console handles actual PTY clicks, keyboard navigation, and co
         }
         child.stdout.destroy();
         child.stderr.destroy();
+        await rm(temporary, { recursive: true, force: true });
     });
     const [code, signal] = await once(child, 'close', { signal: t.signal });
     assert.equal(code, 0, log || `PTY driver exited with ${signal}.`);

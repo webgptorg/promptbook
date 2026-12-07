@@ -7,6 +7,7 @@ import { ConnectFailure, httpsRequest, type TestTlsOptions } from './net.js';
 import { appSettings, MAX_RELAYS, type AppSettings } from './settings.js';
 import { SIGNING_CONTEXT, signingInput } from './signing.js';
 import { protocol, type LinkUrlProblem } from '../vendor/app-platform.js';
+import { MemberDisplayName } from '../vendor/member-profile.js';
 
 /**
  * The registration endpoint on the dashboard API.
@@ -102,6 +103,8 @@ export type StoredRegistration = {
     readonly relays: readonly string[];
     /** The dashboard member key (base64url), pinned for later member access; `null` from a dashboard without teams. */
     readonly memberKey: string | null;
+    /** Pending display-only suggestion, transferred to the private access store before owner setup. */
+    readonly ownerDisplayNameSuggestion?: string;
     readonly dashboardUrl: string;
     readonly engineDomain: string;
     readonly registeredAt: string;
@@ -169,7 +172,7 @@ function problemCode(body: Buffer): string | undefined {
  * Reads the known fields of a `RegisterEngineResponse` tolerantly (unknown fields are dropped), or `undefined` when a
  * known field is invalid.
  */
-function readRegisterResponse(body: Buffer): { engineId: string; hostname: string; relays: string[]; memberKey: string | null } | undefined {
+function readRegisterResponse(body: Buffer): { engineId: string; hostname: string; relays: string[]; memberKey: string | null; ownerDisplayNameSuggestion?: string } | undefined {
     let parsed: Record<string, unknown>;
     try {
         parsed = JSON.parse(body.toString('utf8')) as Record<string, unknown>;
@@ -183,7 +186,11 @@ function readRegisterResponse(body: Buffer): { engineId: string; hostname: strin
     if (relays.length < 1 || relays.length > MAX_RELAYS || relays.some((relay) => !relay) || new Set(relays).size !== relays.length) return undefined;
     const memberKey = parsed.memberKey === undefined || parsed.memberKey === null ? null : parsed.memberKey;
     if (memberKey !== null && !isBase64UrlOfLength(memberKey, 32)) return undefined;
-    return { engineId: parsed.engineId, hostname, relays: relays as string[], memberKey };
+    const suggestion = MemberDisplayName.safeParse(parsed.ownerDisplayNameSuggestion);
+    return {
+        engineId: parsed.engineId, hostname, relays: relays as string[], memberKey,
+        ...(suggestion.success ? { ownerDisplayNameSuggestion: suggestion.data } : {}),
+    };
 }
 
 /**
@@ -274,7 +281,7 @@ async function interpretRegistration(status: number, body: Buffer, identity: Eng
         if (check.kind !== 'ok') {
             return { kind: 'refused', code: check.kind, status, final: true, message: `The Promptbook App answered with ${check.kind === 'engine-id-mismatch' ? 'an engine ID this engine’s key does not derive' : 'a hostname outside the engine domain'}; the registration was refused and nothing was stored.` };
         }
-        return { kind: 'registered', registration: { v: 1, engineId: answer.engineId, hostname: answer.hostname, relays: answer.relays, memberKey: answer.memberKey, dashboardUrl: settings.dashboardUrl, engineDomain: check.engineDomain, registeredAt: new Date().toISOString() } };
+        return { kind: 'registered', registration: { v: 1, engineId: answer.engineId, hostname: answer.hostname, relays: answer.relays, memberKey: answer.memberKey, ...(answer.ownerDisplayNameSuggestion === undefined ? {} : { ownerDisplayNameSuggestion: answer.ownerDisplayNameSuggestion }), dashboardUrl: settings.dashboardUrl, engineDomain: check.engineDomain, registeredAt: new Date().toISOString() } };
     }
     const code = problemCode(body);
     const known = code ? REGISTRATION_MESSAGES[code] : undefined;

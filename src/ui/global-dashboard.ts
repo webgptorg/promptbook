@@ -229,12 +229,12 @@ function rowState(row: GlobalRow): string {
  *
  * @private global dashboard
  */
-export function plainHostDifference(previous: HostObservation | undefined, next: HostObservation): string[] {
+export function plainHostDifference(previous: HostObservation | undefined, next: HostObservation, env: NodeJS.ProcessEnv = process.env): string[] {
     const lines: string[] = [];
     if (!previous) {
         const initializing = next.rows.filter((row) => row.status === 'initializing').length;
         const active = activeCount(next);
-        lines.push(`Watching the Promptbook projects of this OS user: ${next.rows.length} known, ${active} active ${initializing ? 'agenda ' : ''}engine${active === 1 ? '' : 's'}${initializing ? `, ${initializing} initializing` : ''} (registries ${knownProjectsDirectory()} and ${discoveryDirectory()}).`);
+        lines.push(`Watching the Promptbook projects of this OS user: ${next.rows.length} known, ${active} active ${initializing ? 'agenda ' : ''}engine${active === 1 ? '' : 's'}${initializing ? `, ${initializing} initializing` : ''} (registries ${knownProjectsDirectory(env)} and ${discoveryDirectory(env)}).`);
         if (next.problem) lines.push(`DISCOVERY PROBLEM: ${next.problem}`);
         for (const row of next.rows) lines.push(`  ${plainRow(row)}`);
         if (!next.rows.length) lines.push('  No known projects yet; still watching (`ptbk init` or `ptbk start` registers one).');
@@ -818,7 +818,7 @@ async function runPlainGlobalDashboard(terminal: TerminalProfile, env: NodeJS.Pr
     try {
         while (!stop) {
             const next = await observeHost(env);
-            for (const line of plainHostDifference(previous, next)) terminal.write(`${clockTime()} ${line}\n`);
+            for (const line of plainHostDifference(previous, next, env)) terminal.write(`${clockTime()} ${line}\n`);
             previous = next;
             for (let waited = 0; waited < REFRESH_MS && !stop; waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
         }

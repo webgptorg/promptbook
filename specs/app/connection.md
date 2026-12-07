@@ -165,3 +165,12 @@ After building the normal and conformance runtimes, the platform's `member-acces
 The same target supports the `ui-loader` suite with the real loader and strict signed release verification. For its production refusal check, set `--engine-production-cmd 'NODE_ENV=production node scripts/conformance/access-engine.mjs --production'`. For the pending setup checks, append `--onboarding` to `--engine-cmd`, select `--suite engine-api --filter onboarding`, and keep the session command unchanged. This exercises the real pending session through TLS and the gateway; it does not prove OS service startup, project handoff or reboot acceptance.
 
 Verification against the pinned platform: all 15 `member-access` checks passed without skips, including one-use tickets across restart, pending/attempt caps, signed revocations, stale membership protection and the last owner. Focused HTTP/Book tests also cover actual passkey ceremonies, usable invitations, concurrent authority changes, all new chat response fields, task/link ordering, retry and delayed event delivery. The full scheduler-dependent suite and a live demo/UI smoke test still require an environment with the engine's OS IPC and the running demo project.
+
+### Project member display names
+
+A registration from a new dashboard link may include a non-authoritative name suggestion. Only an authenticated first
+owner can read it. The address and dashboard identity are not included. The engine moves the hint to the private member
+store and discards it when the member saves a name or dismisses the prompt. No registration or profile data is added to
+`ptbk.json`. Web profile writes affect only the caller's member record. A local operator can use `ptbk members` and
+`ptbk members rename <member-id> "New name"` through the running service's existing authenticated control channel.
+Neither operation changes the member ID, role, passkeys or sessions.

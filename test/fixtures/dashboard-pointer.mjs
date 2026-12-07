@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { runDashboard } from '../../dist/ui/dashboard.js';
 import { createTerminalProfile } from '../../dist/ui/terminal.js';
@@ -21,18 +22,20 @@ export const snapshot = {
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    const receipt = process.argv[2];
     const operations = [];
-    await runDashboard(createTerminalProfile(), {
+    const outcome = await runDashboard(createTerminalProfile(), {
         snapshot: async () => snapshot,
         watch: async (_, signal) => new Promise((resolve) => signal.addEventListener('abort', () => resolve(snapshot), { once: true })),
         action: async (name) => { throw new Error(`Unexpected fixture action ${name}`); },
         chats: {},
         tool: async ({ operation }) => {
             operations.push(operation);
+            await writeFile(receipt, JSON.stringify(operations), 'utf8');
             return { status: 'applied', summary: 'Fixture operation applied' };
         },
         inventory: async () => [],
         owning: false,
     });
-    process.stdout.write(`Fixture operations: ${JSON.stringify(operations)}\n`);
+    process.exit(outcome === 'left' ? 0 : 1);
 }
