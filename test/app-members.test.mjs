@@ -131,3 +131,54 @@ test('dashboard revocations: stale joins, disabled policy, pending requests, dup
     await reopened.acknowledge(sent.slice(0,1));
     assert.equal((await AccessStore.open(directory)).acks().length,sent.length-1);
 });
+
+test('member profile: first-owner hint is private, rename is shared with the Console and survives a restart', async t => {
+    const directory = await temporaryDirectory(t, 'ptbk display name');
+    let access = await AccessStore.open(directory);
+    await access.stageOwnerDisplayNameSuggestion('Pavol');
+    access = await AccessStore.open(directory);
+    const setup = await access.createSetupSecret();
+    const { member: owner, passkey } = await access.completeSetup(setup.secret, credential('profile-owner'));
+    const viewer = await access.addMember({ displayName: 'Invited member', role: 'viewer' });
+    const client = { ip: '127.0.0.1', userAgent: 'test' };
+    const ownerSession = await access.signIn(owner.id, passkey.id, client);
+    const viewerSession = await access.signIn(viewer.id, null, client);
+    const ownerActor = access.authenticate(ownerSession.token, client);
+    const viewerActor = access.authenticate(viewerSession.token, client);
+    assert.deepEqual(access.memberProfile(ownerActor), { displayName: null, suggestedDisplayName: 'Pavol', promptDismissed: false });
+    assert.equal(access.memberProfile(viewerActor).suggestedDisplayName, null);
+    assert.equal(access.member(owner.id).displayName, 'Owner');
+
+    assert.equal((await access.changeMemberProfile(viewerActor, { dismiss: true })).promptDismissed, true);
+    assert.equal((await access.changeMemberProfile(ownerActor, { displayName: 'Pavol Hejný' })).displayName, 'Pavol Hejný');
+    assert.equal(access.member(viewer.id).displayName, 'Invited member');
+    assert.equal((await access.renameMemberFromConsole(viewer.id, '  Pavel  ')).displayName, 'Pavel');
+    await assert.rejects(access.renameMemberFromConsole(viewer.id, '   '), /display name/i);
+    assert.equal(await access.renameMemberFromConsole('unknown-member', 'Pavel'), undefined);
+
+    access = await AccessStore.open(directory);
+    assert.equal(access.memberProfile(access.authenticate(ownerSession.token, client)).displayName, 'Pavol Hejný');
+    assert.equal(access.memberProfile(access.authenticate(viewerSession.token, client)).displayName, 'Pavel');
+    assert.equal(access.member(owner.id).role, 'owner');
+    assert.equal(access.passkeys(owner.id)[0].id, passkey.id);
+    await access.revokeSessions(session => session.id === viewerActor.sessionId);
+    await assert.rejects(access.changeMemberProfile(viewerActor, { displayName: 'Other' }), { code: 'unauthenticated' });
+});
+
+test('member profile: skipping the hint is durable and never assigns the suggested name', async t => {
+    const directory = await temporaryDirectory(t, 'ptbk dismiss display name');
+    let access = await AccessStore.open(directory);
+    await access.stageOwnerDisplayNameSuggestion('Pavol');
+    const setup = await access.createSetupSecret();
+    const { member, passkey } = await access.completeSetup(setup.secret, credential('profile-skip'));
+    const client = { ip: '127.0.0.1', userAgent: 'test' };
+    const { token } = await access.signIn(member.id, passkey.id, client);
+    await access.changeMemberProfile(access.authenticate(token, client), { dismiss: true });
+    access = await AccessStore.open(directory);
+    assert.deepEqual(access.memberProfile(access.authenticate(token, client)), {
+        displayName: null,
+        suggestedDisplayName: null,
+        promptDismissed: true,
+    });
+    assert.equal(access.member(member.id).displayName, 'Owner');
+});
