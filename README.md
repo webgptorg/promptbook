@@ -10,6 +10,7 @@
 <p align="center">
   <a href="#quickstart"><strong>Quickstart</strong></a> ·
   <a href="#install"><strong>Install</strong></a> ·
+  <a href="#a-look-inside"><strong>Screenshots</strong></a> ·
   <a href="#deploy-to-your-own-server"><strong>Deploy</strong></a> ·
   <a href="#how-it-works"><strong>How it works</strong></a> ·
   <a href="#documentation"><strong>Docs</strong></a> ·
@@ -25,7 +26,11 @@
 
 Give Promptbook an ongoing responsibility, a goal and your rules. Its agents find useful work, carry it through and ask when a decision needs you. **Your engine runs on your computer or server, with your files and your choice of models.**
 
-![The dashboard controls an independent engine. The engine coordinates agents and tasks, records file changes in Git, and uses your selected models and tools.](https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/design/readme-engine.svg)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/design/screenshots/app-home.png" alt="Promptbook App home of a project: Chatter asks the owner when the bakery closes for Christmas, the Site Maintainer agent is adding a gluten-free loaf to the menu, and recent chats list the agents' conversations." width="900" />
+  <br />
+  <sub>The Promptbook App for a demo project: agents work on their own and ask you only when a decision needs you.</sub>
+</p>
 
 | Readable files | Traceable work | Your choice of AI |
 | --- | --- | --- |
@@ -99,7 +104,28 @@ Each provider button prepares a paid server in your own account; after preparati
 
 On every path the engine runs as a dedicated user, keeps its dashboard private and can resume at boot after initialization. [All installation options](https://www.ptbk.io/en/open-source).
 
+## A look inside
+
+These are unedited screenshots of the Promptbook App, bundled in the desktop client, during the first 35 minutes of a demo project for a fictional neighbourhood bakery. The agents ran on OpenAI Codex; the owner wrote a one-paragraph description and four chat messages.
+
+<table>
+  <tr>
+    <td width="50%"><img src="https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/design/screenshots/app-chat.png" alt="A chat with Chatter: the owner asks for a Christmas closure notice, Chatter queues a task and asks for the dates, the owner answers and Chatter queues the website update." /></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/design/screenshots/app-tasks.png" alt="Tasks of the project: one waits for the owner's answer, one is ready, a weekly website review is scheduled and five tasks are finished, each with its responsible agent." /></td>
+  </tr>
+  <tr>
+    <td><b>Chat.</b> Ask in plain language. Chatter turns agreed work into tasks and asks when it needs a decision.</td>
+    <td><b>Tasks.</b> What is running, waiting for you, scheduled and finished, and which agent is responsible.</td>
+  </tr>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/design/screenshots/app-agents.png" alt="Agents of the project: Baker and Site Maintainer created for this project, and the built-in Chatter, Expert, Fixer, Teacher, Tasker, Router and Adam." /></td>
+    <td valign="top"><b>Agents.</b> The first task created <i>Baker</i> and <i>Site Maintainer</i> from the project's description. The built-in agents route work, write tasks, repair problems and keep you informed. Each one is a readable <a href="#how-it-works">Book file</a>.<br /><br />The same project is also available in the terminal: <code>ptbk dashboard</code> and <code>ptbk chat</code>.</td>
+  </tr>
+</table>
+
 ## How it works
+
+![The dashboard controls an independent engine. The engine coordinates agents and tasks, records file changes in Git, and uses your selected models and tools.](https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/design/readme-engine.svg)
 
 **Agent → Project → Task.** Agents keep the goals and rules; the project holds context; tasks record concrete work. This is the [APT Framework](specs/whitepaper.md).
 
