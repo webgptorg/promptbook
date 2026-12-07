@@ -12,6 +12,8 @@
 
 # Unreleased
 
+- Share one local project list per OS user across the native desktop Console and the CLI, including PowerShell and Git Bash on Windows. The OS account's home determines discovery, so shell-specific home and app-data paths no longer split stopped projects, active engines or pending setup. Older alternate registries are left untouched.
+
 - Suggest a display name for a new App project owner and let members edit their own name in Settings. On the engine host, use `ptbk members` and `ptbk members rename` to manage the same names without changing access.
 
 - Show readable tool activity in Console chats, with the original tool name next to it and no tool arguments in the progress line.

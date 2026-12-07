@@ -7,6 +7,7 @@ import { loadEngineIdentity } from '../dist/app/identity.js';
 import { forgetRegistration, storeRegistration } from '../dist/app/registration.js';
 import { executionContextView } from '../dist/engine/agenda.js';
 import { projectAt } from '../dist/project/workspace.js';
+import { fixtureAccountEnvironment } from './fixtures/account-home.mjs';
 import { BIN, findGenerated, git, initializedProject, ptbk, stopFixtureWatcher, subjects, temporaryDirectory, waitFor } from './helpers.mjs';
 
 /**
@@ -184,7 +185,7 @@ test('global dashboard: works outside any project, keeps stopped known projects,
     assert.equal(conflict.code, 2, conflict.output);
     const watch = (watchEnv) => {
         // PTBK_HOME isolates the registries, but onboarding drafts live under the OS user's projects folder.
-        const dashboardEnv = { ...watchEnv, HOME: elsewhere, USERPROFILE: elsewhere };
+        const dashboardEnv = fixtureAccountEnvironment(elsewhere, watchEnv);
         const child = spawn(process.execPath, [BIN, 'dashboard', '--global', '--raw'], { cwd: elsewhere, env: dashboardEnv, stdio: ['ignore', 'pipe', 'pipe'] });
         t.after(() => stopFixtureWatcher(child));
         const view = { child, output: '' };
