@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { createStyle, stringWidth, stripAnsi } from '../dist/ui/ansi.js';
-import { renderHome } from '../dist/ui/dashboard-home.js';
 import { pointerLegend, PointerTargets } from '../dist/ui/pointer-targets.js';
-import { createTerminalProfile } from '../dist/ui/terminal.js';
-import { snapshot } from './fixtures/dashboard-pointer.mjs';
-import { waitFor } from './helpers.mjs';
 
 const mouse = (action, row, column, modified) => ({ type: 'pointer', action, row, column, modified });
 
@@ -60,60 +58,31 @@ test('only visible legend segments are clickable and they emit the ordinary shor
 });
 
 test('the project Console handles actual PTY clicks, keyboard navigation, and confirmation', { timeout: 45_000 }, async (t) => {
-    const pty = await import('@lydell/node-pty').catch(() => undefined);
-    if (!pty) return t.skip('optional native PTY is unavailable');
-    const columns = 140;
-    const rows = 32;
-    const env = { ...process.env, TERM: 'xterm-256color', TERM_PROGRAM: 'vscode', NO_COLOR: '1', PTBK_REDUCED_MOTION: '1' };
-    delete env.PTBK_TERMINAL_POINTER;
-    const child = pty.spawn(process.execPath, [fileURLToPath(new URL('./fixtures/dashboard-pointer.mjs', import.meta.url))], {
-        name: 'xterm-256color', cols: columns, rows, env,
-        ...(process.platform === 'win32' ? { useConptyDll: true } : {}),
+    // ConPTY can get stuck in native code while opening or closing the pseudoconsole. A JS timeout in that same
+    // process cannot interrupt it. Use a separate driver so this test always reports a bounded success or failure.
+    const child = spawn(process.execPath, [fileURLToPath(new URL('./fixtures/dashboard-pointer-driver.mjs', import.meta.url))], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
     });
-    let exit;
-    child.onExit((event) => { exit = event; });
-    t.after(() => { if (!exit) child.kill(); });
-    let output = '';
-    child.onData((data) => { output += data; });
-    const rendered = async (pattern) => {
-        await waitFor(() => pattern.test(stripAnsi(output)), { timeoutMs: 8000, intervalMs: 25, message: `terminal text ${pattern}` });
-        const text = stripAnsi(output);
-        output = '';
-        return text;
-    };
-    const report = (row, column, suffix) => `\x1b[<0;${column + 1};${row + 1}${suffix}`;
-    const click = (row, column) => child.write(report(row, column, 'M') + report(row, column, 'm'));
-    const home = new Map();
-    const terminal = { ...createTerminalProfile({ env }), columns: () => columns, rows: () => rows - 1, unicode: true };
-    renderHome(snapshot, terminal, { focus: 'harnesses', attention: new Map(), frame: 0, legend: '' }, {
-        tile: (tile, area) => home.set(tile, area),
-        legend: (text) => text,
+    let log = '';
+    for (const stream of [child.stdout, child.stderr]) {
+        stream.setEncoding('utf8');
+        stream.on('data', (text) => { log = (log + text).slice(-8000); });
+    }
+    t.after(() => {
+        if (child.pid && child.exitCode === null && child.signalCode === null) {
+            if (log) t.diagnostic(log);
+            // The PID is this test's driver. Include the Console child it created on Windows.
+            if (process.platform === 'win32') {
+                spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 5000 });
+            }
+            child.kill('SIGKILL');
+        }
+        child.stdout.destroy();
+        child.stderr.destroy();
     });
-    const tools = home.get('tools');
-
-    await rendered(/Sounds & notifications/);
-    click(tools.row + 1, tools.column + 2);
-    await rendered(/second-fixture-tool/);
-    // Tools has two list items immediately below the common two-line header, context, and upper rule.
-    click(5, 6);
-    await rendered(/Tools › second-fixture-tool/);
-
-    // The full page legend is on the last row before the shared project footer. Back is placed first.
-    click(rows - 2, 2);
-    await rendered(/Enter details/);
-    child.write('\x1b[<64;7;6M\r');
-    await rendered(/Tools › first-fixture-tool/);
-    child.write('d');
-    await rendered(/Y confirm/);
-    click(rows - 2, 2);
-    await rendered(/Nothing changed/);
-    child.write('d');
-    await rendered(/Y confirm/);
-    click(rows - 2, 15);
-    await rendered(/Fixture operation applied/);
-    child.write('\x03');
-    const result = await rendered(/Fixture operations:/);
-    assert.match(result, /Fixture operations: \[\{"kind":"remove","name":"first-fixture-tool"\}\]/);
-    await waitFor(() => exit !== undefined, { timeoutMs: 4000, intervalMs: 25, message: 'dashboard exit' });
-    assert.equal(exit.exitCode, 0);
+    const [code, signal] = await once(child, 'close', { signal: t.signal });
+    assert.equal(code, 0, log || `PTY driver exited with ${signal}.`);
+    if (log.includes('Optional native PTY unavailable')) return t.skip('optional native PTY is unavailable');
+    assert.match(log, /PTY click flow passed/);
 });
