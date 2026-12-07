@@ -80,7 +80,7 @@ export declare const api: {
     readonly ENGINE_RESERVED_PATHS: readonly string[];
     readonly ENGINE_API_ROUTE_LIST: readonly ContractRoute[];
     readonly ENGINE_API_ROUTES: Readonly<Record<string, ContractRoute>>;
-    readonly parseLiveClientMessage:(text:string) => {kind:'ok';message:LiveClientMessage}|{kind:'invalid'};
+    readonly parseLiveClientMessage:(text:string, version?: 1) => {kind:'ok';message:LiveClientMessage}|{kind:'invalid'};
     readonly encodeLiveMedia:(media:{kind:'tab-frame-jpeg'; seq:number; timestamp:number; payload:Uint8Array})=>{kind:'ok';bytes:Uint8Array}|{kind:'too-large'};
     readonly LIVE_SESSION_ATTACH_MS:number;
     readonly MAX_BROWSER_TAB_SESSION_MS:number;

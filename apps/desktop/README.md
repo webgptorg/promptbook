@@ -27,7 +27,9 @@ npm --prefix apps/desktop run test:e2e
 
 ## Local connection
 
-Electron discovers running engines through the installed CLI’s per-user registry and authenticated control channel. Only an explicit desktop attachment opens the engine’s HTTP contract on a private Unix socket or Windows named pipe. The Electron main process holds its random credential. A sandboxed project view loads the packaged UI under a virtual HTTPS origin, with a separate Electron session per project, the upstream content security policy and no Node preload. API requests, uploads and event streams go to the selected pipe. The local owner does not create a web member, web session or passkey.
+Electron discovers running engines through the installed CLI’s per-user registry and authenticated control channel. Only an explicit desktop attachment opens the engine’s HTTP contract on a private Unix socket or Windows named pipe. The Electron main process holds its random credential. A sandboxed project view loads the packaged UI under a virtual HTTPS origin, with a separate Electron session per project and the upstream content security policy. API requests, uploads and event streams go to the selected pipe. The local owner does not create a web member, web session or passkey.
+
+Wallet sign-in opens a dedicated native window for the browser operated by the local engine. The viewer's narrow sandboxed preload passes only the live browser channel through the existing private pipe, with credentials and pipe selection retained in the main process. The virtual address bar does not navigate the Electron window itself. Closing the window cancels that browser session without stopping the project or confirming sign-in. Reloading the window reconnects to the same session.
 
 Development uses this checkout’s built CLI and system Node. Set `PTBK_DESKTOP_NODE` if Node is outside PATH. Packaged Windows installations use the installer’s per-user runtime descriptor. `PTBK_DESKTOP_RUNTIME` can select a disposable runtime descriptor for testing.
 

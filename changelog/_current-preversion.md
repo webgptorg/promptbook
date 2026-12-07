@@ -20,6 +20,7 @@
 
 - Check npm for engine updates even with queued work or paused projects. Show the running and offered versions in the App and Console, and request a one-time update with `ptbk update` or **Install once** without changing `updates.isAutoUpdateEnabled` in `ptbk.json`. Stable engines do not offer prereleases.
 
+- Give the App's Wallet browser popup a viewport that follows its content area, more responsive hover and pointer input matched to the displayed frame, and Back, Forward, Reload and address navigation within the sign-in scope. The installed app uses the same controls over the private local engine pipe. Older Apps retain the existing protocol.
 - Show readable tool activity in Console chats, with the original tool name next to it and no tool arguments in the progress line.
 - Start releases sooner on GitHub's 20-job free plan. The release check runs Windows on Node.js 24 only (Node.js 22 is still checked on Linux), which removes five of its ~26 jobs, and the version commit no longer repeats the Android branch check. 0.119.0-161 waited more than 30 minutes for runners held by pull-request checks.
 - Shorten the release check's slowest jobs. Linux on Node.js 24 runs in two shards (12.5 minutes unsplit, the slowest job of 0.119.0-162), and the shard balance uses current test durations: the slowest of the five Windows shards had 25% more tests than the average. The first macOS shard gets fewer tests for its other checks; it finished 3 minutes after the second.

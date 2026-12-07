@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { WalletLive } from '../dist/app/web/wallet-live.js';
+import { parseWalletLiveBrowserMessage } from '../dist/app/web/wallet-live-browser.js';
 import { EngineApi } from '../dist/app/api/engine-api.js';
 import { EngineOrigin } from '../dist/app/web/origin.js';
 import { createAcmeChallengeCertificate, createLocalCa, issueLocalLeaf } from '../dist/app/web/x509.js';
@@ -70,6 +71,155 @@ const available =
     process.env.PTBK_TEST_BROWSER !== '0' &&
     (!process.env.CI || process.env.PTBK_TEST_BROWSER === '1') &&
     (await findBrowserExecutable({ variant: 'CHROME' }));
+
+test('Wallet popup wire preserves strict legacy input and accepts only bounded negotiated v2 browser actions', () => {
+    const parse = (message, version) => parseWalletLiveBrowserMessage(JSON.stringify(message), version);
+    const event = { kind: 'pointer', action: 'move', button: 'none', clicks: 0, x: 10, y: 10 };
+    const input = { type: 'input', event };
+    const modern = { type: 'input', event: { ...event, buttons: 1 }, frame: 2 };
+    const go = { type: 'navigate', action: 'go', url: 'https://service.test/login' };
+    assert.deepEqual(parse({ type: 'hello', versions: [2, 1] }, 1), { type: 'hello', versions: [2, 1] });
+    assert.deepEqual(parse(input, 1), input);
+    assert.deepEqual(parse(modern, 2), modern);
+    assert.deepEqual(parse(go, 2), go);
+    assert.equal(parse(input, 2), undefined);
+    assert.equal(parse(modern, 1), undefined);
+    assert.equal(parse(go, 1), undefined);
+    assert.equal(parse({ ...modern, event: { ...modern.event, buttons: 8 } }, 2), undefined);
+    assert.equal(parse({ ...modern, event: { ...modern.event, data: 'unexpected' } }, 2), undefined);
+    assert.equal(parse({ ...modern, frame: 0 }, 2), undefined);
+    assert.equal(parse({ ...go, action: 'reload' }, 2), undefined);
+    assert.equal(parse({ ...go, url: 'a'.repeat(2049) }, 2), undefined);
+    assert.equal(parse({ ...go, url: '🧪'.repeat(1024) }, 2), undefined, 'the existing UTF-8 message limit still applies');
+    assert.equal(parse({ type: 'clipboard', action: 'copy' }, 2), undefined);
+});
+
+test('Wallet popup v2 maps displayed input and browser history without widening the sign-in scope', { skip: !available, timeout: 60_000 }, async (t) => {
+    const clean = [],
+        root = await temporaryDirectory(t, 'wallet-popup-v2', clean);
+    const base = join(root, 'project');
+    await mkdir(join(base, '.ptbk', 'tmp'), { recursive: true });
+    const project = await projectAt(base);
+    const tools = [{ type: 'BROWSER', name: 'project-browser', variant: 'CHROME', profile: { source: 'PROJECT' }, isEnabled: true, isHeadless: true }];
+    const fleet = new BrowserFleet(project, () => ({ tools, overriddenTools: new Set() }), { ...process.env, PTBK_HOME: join(root, 'home'), CHROME_PATH: available }, () => {}, 'wallet-popup-test');
+    clean.push(() => fleet.close());
+    await fleet.startEnabled();
+    const browser = fleet.instance('project-browser');
+    const link = await browser.link();
+    await link.send('Security.setIgnoreCertificateErrors', { ignore: true });
+    const certificate = await createAcmeChallengeCertificate('localhost', 'fixture');
+    const requests = [];
+    const site = httpsServer({ key: certificate.keyPem, cert: certificate.certificatePem }, (request, response) => {
+        requests.push(request.url);
+        response.setHeader('content-type', 'text/html');
+        response.end(`<!doctype html><title>Wallet popup fixture</title><style>body{margin:0}input{width:320px;height:110px}</style>
+            <input id="field"><script>
+            window.events = [];
+            for (const type of ['mousemove', 'contextmenu', 'dblclick']) {
+                document.querySelector('input').addEventListener(type, event => {
+                    if (type === 'contextmenu') event.preventDefault();
+                    window.events.push([type,event.clientX,event.clientY,event.buttons]);
+                });
+            }
+            </script>`);
+    });
+    const listen = async (server) => {
+        server.listen(0, '127.0.0.1');
+        await once(server, 'listening');
+        clean.push(async () => { server.closeAllConnections(); server.close(); });
+        return server.address().port;
+    };
+    const origin = 'https://127.0.0.1:' + await listen(site);
+    const controls = new TabControls({ onChange: () => {}, log: () => {} });
+    let settled = 0;
+    const tab = await controls.open({
+        browser, url: origin, purpose: 'wallet',
+        wallet: {
+            request: target.id, origin,
+            offer: async () => ({ kind: 'none' }),
+            save: async () => '',
+            satisfy: async () => { settled++; return { resolved: true, reason: 'signed in' }; },
+        },
+    });
+    tab.claim();
+    const live = new WalletLive(async () => ({ kind: 'open', binding: { origin, tab, target } }), () => false);
+    clean.push(() => live.close());
+    const opened = await live.route('openBrowserSignIn', actor, {}, { origin, browser: null, wallet: target });
+    const id = opened.data.id;
+    const transport = createServer();
+    transport.on('upgrade', (request, socket) => live.upgrade(id, request, socket, () => actor));
+    const ws = new WebSocket('ws://127.0.0.1:' + await listen(transport), 'ptbk-live');
+    ws.binaryType = 'arraybuffer';
+    const send = (message) => ws.send(JSON.stringify(message));
+    const controlsSeen = [];
+    let frame;
+    let viewport;
+    ws.addEventListener('message', ({ data }) => {
+        if (typeof data === 'string') {
+            const message = JSON.parse(data);
+            controlsSeen.push(message);
+            if (message.type === 'state') viewport = message.viewport;
+        } else {
+            const decoded = api.decodeLiveMedia(new Uint8Array(data));
+            assert.equal(decoded.kind, 'ok');
+            frame = { seq: decoded.media.seq, viewport };
+            send({ type: 'frame-ack', seq: frame.seq });
+        }
+    });
+    clean.push(async () => ws.close());
+    await once(ws, 'open');
+    const view = (width, height) => send({ type: 'view', visible: true, width, height });
+    const input = (event, seq = frame.seq) => send({ type: 'input', frame: seq, event });
+    const mouse = (action, button, clicks, buttons, x = 70, y = 52) => ({ kind: 'pointer', action, x, y, button, clicks, buttons });
+    const key = (action, value) => ({ kind: 'key', action, key: value, shift: false });
+    const navigate = (action, url) => send({ type: 'navigate', action, ...(url ? { url } : {}) });
+    const waited = (condition, message) => waitFor(condition, { timeoutMs: 8_000, message });
+    send({ type: 'hello', versions: [2, 1] });
+    view(691, 443);
+    await waited(() => frame?.viewport.width === 691 && frame?.viewport.height === 443, 'first v2 frame');
+    assert.deepEqual(controlsSeen[0], { type: 'hello', version: 2 });
+    const original = frame.seq;
+    view(403, 317);
+    input(mouse('down', 'left', 1, 1), original);
+    await waited(() => controlsSeen.some(({ type, reason }) => type === 'input-refused' && reason === 'blocked'), 'resize invalidates stale input immediately');
+    await waited(() => frame?.viewport.width === 403 && frame?.viewport.height === 317, 'new CSS geometry after resize');
+    input(mouse('move', 'none', 0, 0, 403, 100));
+    await waited(() => controlsSeen.some(({ type, reason }) => type === 'input-refused' && reason === 'outside-viewport'), 'CSS bound enforced');
+    input(mouse('move', 'none', 0, 0));
+    for (const action of ['down', 'up']) input(mouse(action, 'right', 1, action === 'down' ? 2 : 0));
+    for (const count of [1, 2]) {
+        for (const action of ['down', 'up']) input(mouse(action, 'left', count, action === 'down' ? 1 : 0));
+    }
+    for (const action of ['down', 'up']) input(key(action, 'č'));
+    const inspector = (await link.send('Target.attachToTarget', { targetId: tab.targetId, flatten: true })).sessionId;
+    const inspect = async (expression) => (await link.send('Runtime.evaluate', { expression, returnByValue: true }, inspector)).result.value;
+    await waited(async () => await inspect('document.querySelector("input").value') === 'č', 'typing reaches focused remote field');
+    const events = await inspect('window.events');
+    assert.ok(events.some(([type, x, y]) => type === 'mousemove' && x === 70 && y === 52), JSON.stringify(events));
+    assert.ok(events.some(([type]) => type === 'contextmenu'), JSON.stringify(events));
+    assert.ok(events.some(([type]) => type === 'dblclick'), JSON.stringify(events));
+    navigate('go', 'https://outside.test/login');
+    await waited(() => controlsSeen.some(({ type, reason }) => type === 'navigation-refused' && reason === 'origin-not-allowed'), 'outside origin refused');
+    navigate('go', 'http://127.0.0.1/private');
+    await waited(() => controlsSeen.some(({ type, reason }) => type === 'navigation-refused' && reason === 'invalid-address'), 'non-HTTPS refused');
+    navigate('go', origin + '/step-two?private=fixture-only');
+    await waited(() => controlsSeen.some(({ type, canGoBack }) => type === 'navigation' && canGoBack), 'allowed path creates history');
+    assert.equal(await inspect('location.pathname'), '/step-two');
+    assert.ok(!JSON.stringify(controlsSeen).includes('fixture-only'), 'origin-only reporting does not expose path or query');
+    navigate('back');
+    await waited(() => controlsSeen.some(({ type, canGoForward }) => type === 'navigation' && canGoForward), 'back lets the viewer go forward');
+    assert.equal(await inspect('location.pathname'), '/');
+    navigate('forward');
+    await waited(async () => await inspect('location.pathname') === '/step-two', 'forward reaches permitted page');
+    const reloads = () => requests.filter((path) => path.startsWith('/step-two')).length;
+    const beforeReload = reloads();
+    navigate('reload');
+    await waited(() => reloads() > beforeReload, 'reload uses the current permitted document');
+    send({ type: 'end' });
+    ws.close();
+    await waited(() => tab.over, 'closing the viewer ends the reserved tab');
+    assert.equal(settled, 0, 'ending the session never satisfies the Wallet request');
+});
 
 test(
     'A remote Wallet viewer completes an independent provider popup on the original project tab',
