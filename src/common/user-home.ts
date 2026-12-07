@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, statSync } from 'node:fs';
 import { lchown, lstat, readdir } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { PtbkError } from './errors.js';
 
 /**
  * The OS account Promptbook acts for and its actual home directory.
@@ -66,7 +67,7 @@ function lookupAccount(name: string): AccountRecord | undefined {
 
 /**
  * Resolves the intended OS account and its actual home, shared by init defaults, the known-project registry and
- * engine discovery. An ordinary launch uses the current user's home (custom/redirected homes included). A launch
+ * engine discovery. An ordinary launch uses the home registered for the OS account, not the shell's environment. A launch
  * through `sudo` on behalf of a non-root user keeps that **original user's** home and scope even when the effective
  * account or `HOME` is root's, but only after validating `SUDO_USER`/`SUDO_UID` against the account database; a
  * direct root launch uses root's own home. No path is hardcoded and no tilde is expanded.
@@ -75,13 +76,15 @@ function lookupAccount(name: string): AccountRecord | undefined {
  */
 export function intendedUser(env: NodeJS.ProcessEnv = process.env): IntendedUser {
     const own = (): { name?: string; home: string; uid?: number; gid?: number } => {
+        // Android's bundled Node runs inside the app sandbox. Its launcher supplies the app's private HOME.
+        if (process.platform === 'android') return { home: homedir() };
         try {
             const info = userInfo();
-            // root's actual home, never one inherited through the environment of another user.
-            const home = info.uid === 0 ? info.homedir : homedir();
-            return { name: info.username, home, ...(info.uid >= 0 ? { uid: info.uid, gid: info.gid } : {}) };
-        } catch {
-            return { home: homedir() };
+            // os.homedir() consults HOME or USERPROFILE first. Setup and the host registry must use the OS account.
+            if (!isAbsolute(info.homedir)) throw new Error('The system account has no absolute home directory.');
+            return { name: info.username, home: info.homedir, ...(info.uid >= 0 ? { uid: info.uid, gid: info.gid } : {}) };
+        } catch (cause) {
+            throw new PtbkError('The Promptbook user scope could not be resolved from the OS account.', { kind: 'configuration', cause });
         }
     };
     const elevated = process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() === 0;
@@ -89,7 +92,7 @@ export function intendedUser(env: NodeJS.ProcessEnv = process.env): IntendedUser
     if (!elevated || !sudoUser || sudoUser === 'root') return { ...own(), scope: 'direct' };
     const account = lookupAccount(sudoUser);
     const claimedUid = env.SUDO_UID === undefined ? undefined : Number(env.SUDO_UID);
-    if (!account || claimedUid === undefined || account.uid !== claimedUid || !account.home) {
+    if (!account || claimedUid === undefined || account.uid !== claimedUid || account.uid <= 0 || !Number.isSafeInteger(account.gid) || account.gid < 0 || !isAbsolute(account.home)) {
         return { ...own(), scope: 'direct', problem: `The original user of this sudo launch ("${sudoUser}") could not be validated in the account database.` };
     }
     return { name: account.name, home: account.home, uid: account.uid, gid: account.gid, scope: 'sudo' };

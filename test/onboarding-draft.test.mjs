@@ -10,22 +10,13 @@ import { OnboardingSession } from '../dist/onboarding/session.js';
 import { OnboardingUploads } from '../dist/onboarding/uploads.js';
 import { forgetKnownProject, readKnownProjects, registerKnownProject } from '../dist/service/known-projects.js';
 import { actionApplies, observeHost, plainHostDifference } from '../dist/ui/global-dashboard.js';
+import { stubAccountHome } from './fixtures/account-home.mjs';
 import { temporaryDirectory } from './helpers.mjs';
 
-/**
- * Private OS-home sandbox; node:test runs this file in its own process. `os.homedir()` reads `HOME` on POSIX and
- * `USERPROFILE` on Windows, so both are replaced: otherwise the drafts and project folders land in the real home.
- */
+/** Private OS-home sandbox; node:test runs this file in its own process. */
 async function sandbox(t) {
     const home = await temporaryDirectory(t, 'paired installer draft');
-    for (const name of ['HOME', 'USERPROFILE']) {
-        const previous = process.env[name];
-        process.env[name] = home;
-        t.after(() => {
-            if (previous === undefined) delete process.env[name];
-            else process.env[name] = previous;
-        });
-    }
+    t.after(stubAccountHome(home));
     return home;
 }
 

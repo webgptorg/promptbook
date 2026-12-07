@@ -233,14 +233,15 @@ test('chat layering: a new chat is implicitly open; status transitions are appen
 });
 
 test('user home: an ordinary launch uses its own home and the shared default-location policy', async () => {
-    const { homedir } = await import('node:os');
+    const { userInfo } = await import('node:os');
     const { intendedUser, sharedProjectsRoot, projectsRootForHome, missingDirectories } = await import('../dist/common/user-home.js');
     const user = intendedUser({ ...process.env, SUDO_USER: 'someone-else', SUDO_UID: '12345' });
     if (typeof process.getuid === 'function' && process.getuid() === 0) return;
     assert.equal(user.scope, 'direct', 'sudo variables without elevation never switch the account');
-    assert.equal(user.home, homedir());
-    assert.equal(sharedProjectsRoot(process.env), projectsRootForHome(homedir()));
-    const root = join(homedir(), `.ptbk-missing-${process.pid}`);
+    const home = userInfo().homedir;
+    assert.equal(user.home, home);
+    assert.equal(sharedProjectsRoot(process.env), projectsRootForHome(home));
+    const root = join(home, `.ptbk-missing-${process.pid}`);
     assert.deepEqual(await missingDirectories(join(root, 'ptbk', 'project', 'demo')), [root, join(root, 'ptbk'), join(root, 'ptbk', 'project'), join(root, 'ptbk', 'project', 'demo')]);
-    assert.deepEqual(await missingDirectories(homedir()), [], 'nothing is created for an existing folder');
+    assert.deepEqual(await missingDirectories(home), [], 'nothing is created for an existing folder');
 });
