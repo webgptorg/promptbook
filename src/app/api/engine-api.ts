@@ -24,6 +24,7 @@ import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
 import { MEMBER_PROFILE_ROUTES } from '../../vendor/member-profile.js';
 import type { AccessStore, Actor, MemberProfileChange, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
 import { EngineApiState, textDigest, type AgentVisibility } from './state.js';
+import { engineUpdateStatus } from './engine-updates.js';
 import { memberHandlers, memberView, MEMBER_ACTIONS } from './members.js';
 import { walletDesktopRoutes, walletLiveRoutes, type WalletLive } from '../web/wallet-live.js';
 import { walletHandlers } from './wallet.js';
@@ -693,11 +694,11 @@ export class EngineApi {
     /** Live changes as `agent.status`, `agent.changed` and `chat.changed` events until the client leaves. */
     private async *eventStream(signal: AbortSignal, actor?: Actor, access?: AccessStore): AsyncGenerator<StreamItem> {
         const agenda = this.deps.agenda;
-        const canReadTools = (): boolean => {
-            if (!actor?.permissions.includes('ai-tools.read')) return false;
-            if (!access) return true;
+        const canRead = (permission: 'ai-tools.read' | 'security.read'): boolean => {
+            if (!actor?.permissions.includes(permission)) return false;
+            if (!access || actor === DESKTOP_OWNER) return true;
             const member = access.member(actor.memberId);
-            return Boolean(member?.status === 'active' && access.permissionsOf(member).includes('ai-tools.read') && access.sessions(actor.memberId).some(session => session.id === actor.sessionId));
+            return Boolean(member?.status === 'active' && access.permissionsOf(member).includes(permission) && access.sessions(actor.memberId).some(session => session.id === actor.sessionId));
         };
         let updateRevision = this.deps.updates?.revision;
         let toolRevision = this.deps.aiTools?.revision ?? 0;
@@ -713,6 +714,11 @@ export class EngineApi {
             return;
         }
         let since = agenda.currentRevision;
+        const engineUpdates = (): string => {
+            const update = agenda.engineUpdate;
+            return update && canRead('security.read') ? JSON.stringify(engineUpdateStatus(update)) : '';
+        };
+        let previousUpdate = engineUpdates();
         let previous = await this.eventDigest();
         const lastStepEmit = new Map<string, number>();
         let stepWake = Infinity;
@@ -720,14 +726,16 @@ export class EngineApi {
             const waitMs = Math.min(EVENTS_WAIT_MS, Math.max(0, stepWake - Date.now()));
             const wake = new AbortController();
             const stop = (): void => wake.abort(); signal.addEventListener('abort', stop, { once: true });
-            try { await Promise.race([agenda.waitForChange(since, waitMs), pause(waitMs, wake.signal), ...(this.deps.updates ? [this.deps.updates.waitForChange(updateRevision ?? 0, wake.signal)] : []), ...(this.deps.aiTools && canReadTools() ? [this.deps.aiTools.waitForChange(toolRevision, wake.signal)] : [])]); }
+            try { await Promise.race([agenda.waitForChange(since, waitMs), pause(waitMs, wake.signal), ...(this.deps.updates ? [this.deps.updates.waitForChange(updateRevision ?? 0, wake.signal)] : []), ...(this.deps.aiTools && canRead('ai-tools.read') ? [this.deps.aiTools.waitForChange(toolRevision, wake.signal)] : [])]); }
             finally { wake.abort(); signal.removeEventListener('abort', stop); }
             if (signal.aborted) return;
-            if (this.deps.updates && this.deps.updates.revision !== updateRevision) {
-                updateRevision = this.deps.updates.revision;
-                yield { id: null, event: { type: 'updates.changed', uiVersion: this.deps.updates.servedVersion } };
+            const nextUpdate = engineUpdates();
+            if (this.deps.updates?.revision !== updateRevision || (nextUpdate !== '' && nextUpdate !== previousUpdate)) {
+                yield { id: null, event: { type: 'updates.changed', uiVersion: this.deps.updates?.servedVersion ?? null } };
             }
-            if (this.deps.aiTools && canReadTools()) {
+            updateRevision = this.deps.updates?.revision;
+            previousUpdate = nextUpdate;
+            if (this.deps.aiTools && canRead('ai-tools.read')) {
                 for (const aiToolId of this.deps.aiTools.changedSince(toolRevision)) yield { id: null, event: { type: 'ai-tool.changed', aiToolId } };
                 toolRevision = this.deps.aiTools.revision;
             }
@@ -775,11 +783,11 @@ export class EngineApi {
 
     /** The engine settings the API exposes. */
     private settings(state: EngineApiState, access: AccessStore): Record<string, unknown> {
-        const update = this.deps.agenda?.engineUpdate as { readonly isAutoUpdateEnabled?: boolean } | undefined;
+        const { policy, pinnedVersion } = engineUpdateStatus(this.deps.agenda?.engineUpdate);
         return {
             name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? projectSetupCopy.name)).slice(0, 128) || 'Promptbook project',
             defaultAgentVisibility: state.settings.defaultAgentVisibility ?? 'private',
-            updatePolicy: { policy: update?.isAutoUpdateEnabled === false ? 'manual' : 'auto', pinnedVersion: null },
+            updatePolicy: { policy, pinnedVersion },
             dashboardRemovals: access.dashboardRemovals,
         };
     }
@@ -787,9 +795,7 @@ export class EngineApi {
     /** The security overview: versions, update state, certificate, relays, hostnames, the last heartbeat. */
     private security(): Record<string, unknown> {
         const facts = this.deps.security();
-        const update = this.deps.agenda?.snapshot().update;
-        const updateStatus = !update ? 'none' : update.phase === 'installing' || update.phase === 'restarting' ? 'installing' : update.target ? 'pending' : update.latest && update.latest !== update.current ? 'available' : 'none';
-        const autoUpdate = (this.deps.agenda?.engineUpdate as { readonly isAutoUpdateEnabled?: boolean } | undefined)?.isAutoUpdateEnabled !== false;
+        const update = engineUpdateStatus(this.deps.agenda?.engineUpdate);
         const relayStatus = (state: string): 'connected' | 'connecting' | 'disconnected' => (state === 'connected' ? 'connected' : state === 'connecting' ? 'connecting' : 'disconnected');
         const certificateStatus = (): 'valid' | 'pending' | 'expiring' | 'expired' | 'error' | null => {
             if (!facts?.certificateState) return null;
@@ -805,7 +811,7 @@ export class EngineApi {
         const heartbeat = facts?.heartbeat;
         return {
             engine: { version: ENGINE_VERSION, releaseLogIndex: null, releaseLogEntryUuid: null },
-            update: { status: updateStatus, policy: autoUpdate ? 'auto' : 'manual', pinnedVersion: null, availableVersion: updateStatus === 'available' && update?.latest ? update.latest : null, eligibleAt: null, checkedAt: update?.checkedAt ?? null, command: null },
+            update,
             ui: this.deps.ui(),
             tls: { certificateSha256: facts?.certificate?.sha256 ?? '0'.repeat(64), notAfter: facts?.certificate?.notAfter ?? new Date(0).toISOString(), lastCtCheck: facts?.lastCtCheck ?? null },
             relays: (facts?.relays ?? []).map((relay) => ({ hostname: relay.relay, status: relayStatus(relay.state), since: iso(relay.since, this.startedAt), lastPingRttMs: null })),

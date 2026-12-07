@@ -1489,6 +1489,12 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                             notify(view.available ? `ptbk ${view.available} is available. ${view.reason}` : view.reason);
                         })
                         .catch((error: unknown) => notify(`Failed: ${errorMessage(error)}`));
+                } else if (key === 'i' && update.isSupported && update.available) {
+                    notify('Requesting a one-time engine update…');
+                    void source
+                        .action('update-install')
+                        .then(({ outcome }) => notify(outcome))
+                        .catch((error: unknown) => notify(`Failed: ${errorMessage(error)}`));
                 }
                 return;
             }

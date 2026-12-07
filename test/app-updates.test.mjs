@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { UiLoader } from '../dist/app/web/ui-loader.js';
 import { EngineApi } from '../dist/app/api/engine-api.js';
-import { AccessStore, ALL_PERMISSIONS } from '../dist/app/web/access.js';
+import { AccessStore, ALL_PERMISSIONS, DESKTOP_OWNER } from '../dist/app/web/access.js';
 import { temporaryDirectory } from './helpers.mjs';
 
 const HOUR = 3_600_000;
@@ -106,4 +106,57 @@ test('UP-09: a disabled loader records the same unavailable check it answers, wi
     const loader=await UiLoader.create({directory,env:{}});await loader.start();t.after(()=>loader.stop());
     const result=await loader.checkNow();assert.equal(result.kind,'ok');assert.equal(result.data.outcome,'unavailable');
     assert.deepEqual(loader.status('').lastUpdateCheck,result.data);assert.equal(loader.status('').nextCheckAt,null);assert.equal(loader.revision,1);
+});
+
+test('the browser sees the running engine update, including the npm target while queued, without an install route', { timeout: 5000 }, async (t) => {
+    const { directory, loader } = await fixture(t);
+    const access = await AccessStore.open(directory);
+    const automatic = { isAutoUpdateEnabled: true, source: 'default' };
+    const at = new Date(NOW).toISOString();
+    let update = { current: '0.119.0-150', installation: { scope: 'local', root: '/host/private' }, phase: 'idle', reason: '', policy: automatic, isSupported: true };
+    let wake;
+    let ready;
+    const waiting = new Promise((resolve) => { ready = resolve; });
+    const agenda = {
+        get engineUpdate() { return update; },
+        currentRevision: 0,
+        snapshot: () => ({ agents: [], project: { name: 'Test' } }),
+        chatList: async () => [],
+        taskReadSnapshot: async () => ({ inventory: [], tasks: [], active: [] }),
+        waitForChange: () => new Promise((resolve) => { wake = resolve; ready(); }),
+    };
+    const engine = new EngineApi({ agenda, projectRoot: directory, stateDirectory: directory, engineId: () => undefined, hostname: () => undefined, dashboardUrl: () => undefined, security: () => undefined, ui: () => loader.status('0'.repeat(64)) });
+    const call = (path, method, who = DESKTOP_OWNER) => engine.handle(new Request(`https://engine.example/api/v1${path}`, { method }), who, access);
+    const read = async (path) => {
+        const response = await call(path, 'GET');
+        assert.equal(response.status, 200);
+        return await response.json();
+    };
+    assert.equal((await read('/security')).update.checkedAt, null);
+    update = { ...update, checkedAt: at, lookupProblem: 'npm is offline' };
+    assert.equal((await read('/security')).update.checkedAt, null, 'a failed attempt is not a successful check');
+
+    const abort = new AbortController();
+    t.after(() => abort.abort());
+    const stream = engine.eventStream(abort.signal, DESKTOP_OWNER, access);
+    const next = stream.next();
+    await waiting;
+    update = { ...update, lookupProblem: undefined, phase: 'waiting', target: '0.119.0-166', available: '0.119.0-166' };
+    wake();
+    assert.deepEqual((await next).value.event, { type: 'updates.changed', uiVersion: null });
+    abort.abort();
+    await stream.return();
+    assert.deepEqual((await read('/security')).update, { status: 'pending', policy: 'auto', pinnedVersion: null, availableVersion: '0.119.0-166', eligibleAt: null, checkedAt: at, command: 'npx --no-install ptbk update' });
+
+    update = { ...update, phase: 'idle', target: undefined, policy: { isAutoUpdateEnabled: false, source: 'ptbk.json' } };
+    assert.equal((await read('/security')).update.status, 'available');
+    assert.equal((await read('/security')).update.policy, 'manual');
+    assert.equal((await read('/settings')).updatePolicy.policy, 'manual');
+    assert.equal((await call('/security', 'GET', { ...DESKTOP_OWNER, permissions: [] })).status, 403);
+    assert.equal((await call('/updates/engine/install', 'POST')).status, 404);
+
+    update = { ...update, phase: 'unsupported', installation: { scope: 'bundled', root: '/host/bundle' }, isSupported: false };
+    const bundled = (await read('/security')).update;
+    assert.equal(bundled.availableVersion, '0.119.0-166');
+    assert.equal(bundled.command, null, 'never suggest replacing a bundled copy via npm');
 });

@@ -1,0 +1,16 @@
+import type { EngineUpdateView } from '../../engine/engine-update.js';
+
+/** Projects the local updater onto the existing `/security` contract without exposing paths or npm errors. @private App engine API */
+export function engineUpdateStatus(update: EngineUpdateView | undefined) {
+    const installing = update?.phase === 'installing' || update?.phase === 'restarting';
+    const availableVersion = update?.target ?? update?.available ?? null;
+    return {
+        status: installing ? 'installing' : update?.target ? 'pending' : availableVersion ? 'available' : 'none',
+        policy: update?.policy.isAutoUpdateEnabled === false ? 'manual' : 'auto',
+        pinnedVersion: null,
+        availableVersion,
+        eligibleAt: null,
+        checkedAt: update?.lookupProblem ? null : update?.checkedAt ?? null,
+        command: installing || !availableVersion || !update?.isSupported ? null : update.installation.scope === 'local' ? 'npx --no-install ptbk update' : 'ptbk update',
+    } as const;
+}
