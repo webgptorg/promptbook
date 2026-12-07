@@ -12,6 +12,8 @@ Project setup starts inside the desktop application, using the same experience a
 
 Every newly published Promptbook version includes a normal double-clickable Windows installer attached to its corresponding GitHub Release. An `.exe` bootstrapper or `.msi` is acceptable; the packaging framework and final format are implementation choices, not a requirement to maintain both. The entry point must work before Node.js, npm or Git is installed.
 
+The setup executable and CLI Start menu shortcuts use the shared, transparent blue Promptbook mark without an outline. The installed graphical client keeps its separate [Windows shell icon behavior](desktop.md).
+
 The artifact identifies its Promptbook version and supported Windows architecture/platform. Build it automatically from the same immutable release source as `ptbk`, as part of the ordinary release build/publication, not a separately maintained manual build. See [release checks and publication](releasing.md).
 
 Install the exact advertised npm version, equivalent to `npm install -g ptbk@<release-version>`, rather than resolving an unpinned `latest`. Verify the installed version and executable that will be handed to either client. A different existing version is not silently accepted as the advertised version or silently downgraded; explain and obtain authorization for any replacement of the selected global installation. Leave other project-local installations alone. Subsequent optional CLI updates retain the existing [self-update](updates.md) rules.
