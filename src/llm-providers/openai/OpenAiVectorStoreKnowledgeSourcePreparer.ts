@@ -1,27 +1,48 @@
-import { assertsError } from '../../errors/assertsError';
-import { serializeError } from '../../errors/utils/serializeError';
 import { isDataUrlKnowledgeSource, parseDataUrlKnowledgeSource } from '../../utils/knowledge/inlineKnowledgeSource';
 
 /**
- * Prepared knowledge-source files together with skipped-source bookkeeping.
+ * A source preparation failure safe to include in operator telemetry. It never contains the source URL or body.
+ *
+ * @private internal utility of `OpenAiVectorStoreKnowledgeSourcePreparer`
+ */
+export type KnowledgeSourcePreparationFailure =
+    | { readonly reason: 'http_error'; readonly status: number }
+    | {
+          readonly reason:
+              | 'network_error'
+              | 'timeout'
+              | 'invalid_data_url'
+              | 'unsupported_source_type'
+              | 'processing_error'
+              | 'provider_ingestion';
+      };
+
+/**
+ * Prepared knowledge-source files together with structured skipped-source bookkeeping.
  *
  * @private internal utility of `OpenAiVectorStoreKnowledgeSourcePreparer`
  */
 type PreparedKnowledgeSourceFiles = {
     readonly files: File[];
-    readonly skippedSources: Array<{ source: string; reason: string }>;
+    readonly failures: KnowledgeSourcePreparationFailure[];
     readonly totalBytes: number;
 };
 
 /**
- * One successfully prepared knowledge source file.
+ * Result of an individual source attempt, including the optional upstream retry delay.
  *
  * @private internal utility of `OpenAiVectorStoreKnowledgeSourcePreparer`
  */
-type PreparedKnowledgeSourceFile = {
-    readonly file: File;
-    readonly sizeBytes: number;
-};
+type KnowledgeSourceDownloadResult =
+    | { readonly file: File }
+    | { readonly failure: KnowledgeSourcePreparationFailure; readonly retryAfterMs?: number };
+
+/**
+ * Default delay when a retryable source does not send a Retry-After header.
+ *
+ * @private internal constant of `OpenAiVectorStoreKnowledgeSourcePreparer`
+ */
+const KNOWLEDGE_SOURCE_RETRY_DELAY_MS = 250;
 
 /**
  * Prepares vector-store knowledge sources for upload.
@@ -30,221 +51,130 @@ type PreparedKnowledgeSourceFile = {
  */
 export class OpenAiVectorStoreKnowledgeSourcePreparer {
     /**
-     * Creates one knowledge-source preparer instance.
-     */
-    public constructor(private readonly options: { readonly isVerbose: boolean }) {}
-
-    /**
      * Resolves supported knowledge sources into uploadable `File` objects.
      */
     public async prepareKnowledgeSourceFiles(options: {
         readonly knowledgeSources: ReadonlyArray<string>;
         readonly downloadTimeoutMs: number;
-        readonly logLabel: string;
     }): Promise<PreparedKnowledgeSourceFiles> {
-        const { knowledgeSources, downloadTimeoutMs, logLabel } = options;
+        const { knowledgeSources, downloadTimeoutMs } = options;
         const files: File[] = [];
-        const skippedSources: Array<{ source: string; reason: string }> = [];
+        const failures: KnowledgeSourcePreparationFailure[] = [];
         let totalBytes = 0;
-        const processingStartedAtMs = Date.now();
 
-        for (const [index, source] of knowledgeSources.entries()) {
-            const isDataUrl = isDataUrlKnowledgeSource(source);
-            const isHttp = source.startsWith('http://') || source.startsWith('https://');
-            const sourceType = isDataUrl ? 'data_url' : isHttp ? 'url' : 'file';
-
-            if (this.options.isVerbose) {
-                console.info('[🤰]', 'Processing knowledge source', {
-                    index: index + 1,
-                    total: knowledgeSources.length,
-                    source,
-                    sourceType,
-                    logLabel,
-                });
-            }
-
+        for (const source of knowledgeSources) {
             try {
-                const preparedFile = await this.prepareKnowledgeSourceFile({
-                    source,
-                    sourceType,
-                    downloadTimeoutMs,
-                    logLabel,
-                });
+                const preparedFile = await this.prepareKnowledgeSourceFile(source, downloadTimeoutMs);
 
                 if ('file' in preparedFile) {
                     files.push(preparedFile.file);
-                    totalBytes += preparedFile.sizeBytes;
+                    totalBytes += preparedFile.file.size;
                 } else {
-                    skippedSources.push({ source, reason: preparedFile.skippedReason });
+                    failures.push(preparedFile.failure);
                 }
-            } catch (error) {
-                assertsError(error);
-                skippedSources.push({ source, reason: 'processing_error' });
-                console.error('[🤰]', 'Error processing knowledge source', {
-                    source,
-                    logLabel,
-                    error: serializeError(error),
-                });
+            } catch {
+                failures.push({ reason: 'processing_error' });
             }
         }
 
-        if (this.options.isVerbose) {
-            console.info('[🤰]', 'Finished processing knowledge sources', {
-                total: knowledgeSources.length,
-                downloadedCount: files.length,
-                skippedCount: skippedSources.length,
-                totalBytes,
-                elapsedMs: Date.now() - processingStartedAtMs,
-                skippedSamples: skippedSources.slice(0, 3),
-                logLabel,
-            });
-        }
-
-        return {
-            files,
-            skippedSources,
-            totalBytes,
-        };
+        return { files, failures, totalBytes };
     }
 
     /**
-     * Converts one knowledge source into a `File` or a skip reason.
+     * Converts one source into a file or a structured failure without exposing the source.
      */
-    private async prepareKnowledgeSourceFile(options: {
-        readonly source: string;
-        readonly sourceType: 'data_url' | 'url' | 'file';
-        readonly downloadTimeoutMs: number;
-        readonly logLabel: string;
-    }): Promise<PreparedKnowledgeSourceFile | { readonly skippedReason: string }> {
-        const { source, sourceType, downloadTimeoutMs, logLabel } = options;
-
-        if (sourceType === 'data_url') {
+    private async prepareKnowledgeSourceFile(
+        source: string,
+        timeoutMs: number,
+    ): Promise<KnowledgeSourceDownloadResult> {
+        if (isDataUrlKnowledgeSource(source)) {
             const parsed = parseDataUrlKnowledgeSource(source);
-
             if (!parsed) {
-                if (this.options.isVerbose) {
-                    console.info('[🤰]', 'Skipping knowledge source (invalid data URL)', {
-                        source,
-                        sourceType,
-                        logLabel,
-                    });
-                }
-
-                return { skippedReason: 'invalid_data_url' };
+                return { failure: { reason: 'invalid_data_url' } };
             }
 
-            return {
-                file: new File([new Uint8Array(parsed.buffer)], parsed.filename, {
-                    type: parsed.mimeType,
-                }),
-                sizeBytes: parsed.buffer.length,
-            };
+            return { file: new File([new Uint8Array(parsed.buffer)], parsed.filename, { type: parsed.mimeType }) };
         }
 
-        if (sourceType === 'url') {
-            const downloadResult = await this.downloadKnowledgeSourceFile({
-                source,
-                timeoutMs: downloadTimeoutMs,
-                logLabel,
-            });
-
-            if (!downloadResult) {
-                return { skippedReason: 'download_failed' };
-            }
-
-            return {
-                file: downloadResult.file,
-                sizeBytes: downloadResult.sizeBytes,
-            };
+        if (!source.startsWith('http://') && !source.startsWith('https://')) {
+            return { failure: { reason: 'unsupported_source_type' } };
         }
 
-        if (this.options.isVerbose) {
-            console.info('[🤰]', 'Skipping knowledge source (unsupported type)', {
-                source,
-                sourceType,
-                logLabel,
-            });
+        const deadline = Date.now() + timeoutMs;
+        // Preserve the full deadline for a healthy but slow download. Only a failure that leaves budget can retry here.
+        const firstAttempt = await this.downloadKnowledgeSourceFile(source, timeoutMs);
+        if ('file' in firstAttempt || !isRetryableKnowledgeSourceFailure(firstAttempt.failure)) {
+            return firstAttempt;
         }
 
-        return { skippedReason: 'unsupported_source_type' };
+        const delayMs = firstAttempt.retryAfterMs ?? KNOWLEDGE_SOURCE_RETRY_DELAY_MS;
+        if (delayMs >= deadline - Date.now()) {
+            return firstAttempt;
+        }
+
+        await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+        const remainingMs = deadline - Date.now();
+        return remainingMs > 0 ? this.downloadKnowledgeSourceFile(source, remainingMs) : firstAttempt;
     }
 
     /**
-     * Downloads one knowledge source URL into a `File`.
+     * Downloads one knowledge source, keeping HTTP status separate from transport failures.
      */
-    private async downloadKnowledgeSourceFile(options: {
-        readonly source: string;
-        readonly timeoutMs: number;
-        readonly logLabel: string;
-    }): Promise<{ readonly file: File; readonly sizeBytes: number } | null> {
-        const { source, timeoutMs, logLabel } = options;
-        const startedAtMs = Date.now();
+    private async downloadKnowledgeSourceFile(
+        source: string,
+        timeoutMs: number,
+    ): Promise<KnowledgeSourceDownloadResult> {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-        if (this.options.isVerbose) {
-            console.info('[🤰]', 'Downloading knowledge source', {
-                source,
-                timeoutMs,
-                logLabel,
-            });
-        }
+        let response: Response;
+        let buffer: ArrayBuffer;
 
         try {
-            const response = await fetch(source, { signal: controller.signal });
-            const contentType = response.headers.get('content-type') ?? undefined;
-
+            response = await fetch(source, { signal: controller.signal });
             if (!response.ok) {
-                console.error('[🤰]', 'Failed to download knowledge source', {
-                    source,
-                    status: response.status,
-                    statusText: response.statusText,
-                    contentType,
-                    elapsedMs: Date.now() - startedAtMs,
-                    logLabel,
-                });
-                return null;
+                void response.body?.cancel().catch(() => undefined);
+                return {
+                    failure: { reason: 'http_error', status: response.status },
+                    retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')),
+                };
             }
-
-            const buffer = await response.arrayBuffer();
-            let filename = source.split('/').pop() || 'downloaded-file';
-
-            try {
-                const url = new URL(source);
-                filename = url.pathname.split('/').pop() || filename;
-            } catch {
-                // Keep the fallback filename derived above.
-            }
-
-            const file = new File([buffer], filename, contentType ? { type: contentType } : undefined);
-            const sizeBytes = buffer.byteLength;
-
-            if (this.options.isVerbose) {
-                console.info('[🤰]', 'Downloaded knowledge source', {
-                    source,
-                    filename,
-                    sizeBytes,
-                    contentType,
-                    elapsedMs: Date.now() - startedAtMs,
-                    logLabel,
-                });
-            }
-
-            return {
-                file,
-                sizeBytes,
-            };
-        } catch (error) {
-            assertsError(error);
-            console.error('[🤰]', 'Error downloading knowledge source', {
-                source,
-                elapsedMs: Date.now() - startedAtMs,
-                logLabel,
-                error: serializeError(error),
-            });
-            return null;
+            buffer = await response.arrayBuffer();
+        } catch {
+            return { failure: { reason: controller.signal.aborted ? 'timeout' : 'network_error' } };
         } finally {
             clearTimeout(timeoutId);
         }
+
+        const filename = new URL(source).pathname.split('/').pop() || 'downloaded-file';
+        const contentType = response.headers.get('content-type') ?? undefined;
+        return { file: new File([buffer], filename, contentType ? { type: contentType } : undefined) };
     }
+}
+
+/**
+ * Returns whether a source failure is safe to retry within the original time budget.
+ *
+ * @private internal utility of `OpenAiVectorStoreKnowledgeSourcePreparer`
+ */
+function isRetryableKnowledgeSourceFailure(failure: KnowledgeSourcePreparationFailure): boolean {
+    return (
+        failure.reason === 'network_error' ||
+        (failure.reason === 'http_error' && (failure.status === 408 || failure.status === 429 || failure.status >= 500))
+    );
+}
+
+/**
+ * Reads a standard Retry-After delay in seconds or as an HTTP date.
+ *
+ * @private internal utility of `OpenAiVectorStoreKnowledgeSourcePreparer`
+ */
+function parseRetryAfterMs(value: string | null): number | undefined {
+    if (!value) {
+        return undefined;
+    }
+    if (/^\d+$/.test(value)) {
+        return Number(value) * 1_000;
+    }
+    const timestamp = Date.parse(value);
+    return Number.isNaN(timestamp) ? undefined : Math.max(0, timestamp - Date.now());
 }

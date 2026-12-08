@@ -2,7 +2,11 @@ import { spaceTrim } from 'spacetrim';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { book } from '../../../../src/_packages/core.index';
-import { createCustomDomainMatchCandidates, createCustomDomainOrFilter, resolveCustomDomainAgent } from './customDomainRouting';
+import {
+    createCustomDomainMatchCandidates,
+    createCustomDomainOrFilter,
+    resolveCustomDomainAgent,
+} from './customDomainRouting';
 import { SERVER_ENVIRONMENT, type ServerRecord } from './serverRegistry';
 
 /**
@@ -45,6 +49,19 @@ describe('customDomainRouting', () => {
     });
 
     describe('resolveCustomDomainAgent', () => {
+        it('distinguishes an empty custom-domain scan from a failed database lookup', async () => {
+            const server = createServerRecord({});
+            const cleanMiss = createMockSupabase({ server_Test_Agent: { data: [] } });
+            const failedLookup = createMockSupabase({
+                server_Test_Agent: { error: { message: 'Temporary read failure' } },
+            });
+
+            await expect(resolveCustomDomainAgent('missing.example.test', cleanMiss, [server])).resolves.toBeNull();
+            await expect(resolveCustomDomainAgent('missing.example.test', failedLookup, [server])).rejects.toThrow(
+                'Failed to query custom domain candidates',
+            );
+        });
+
         it('returns the matching server and agent', async () => {
             const server = createServerRecord({
                 id: 1,
@@ -204,7 +221,10 @@ function createServerRecord(partialServer: Partial<ServerRecord>): ServerRecord 
  * @returns Mocked Supabase client.
  */
 function createMockSupabase(
-    results: Record<string, { data?: Array<ReturnType<typeof createAgentRow>> | null; shouldThrow?: boolean }>,
+    results: Record<
+        string,
+        { data?: Array<ReturnType<typeof createAgentRow>> | null; error?: { message: string }; shouldThrow?: boolean }
+    >,
 ): SupabaseClient {
     return {
         from(tableName: string) {
@@ -235,14 +255,17 @@ function createMockSupabase(
                     return { data: entry?.data?.[0] ?? null };
                 },
                 then(
-                    resolve: (value: { data: Array<ReturnType<typeof createAgentRow>> | null; error: null }) => unknown,
+                    resolve: (value: {
+                        data: Array<ReturnType<typeof createAgentRow>> | null;
+                        error: { message: string } | null;
+                    }) => unknown,
                     reject?: (reason: unknown) => unknown,
                 ) {
                     const entry = results[tableName];
                     return (
                         entry?.shouldThrow
                             ? Promise.reject(new Error('boom'))
-                            : Promise.resolve({ data: entry?.data ?? null, error: null })
+                            : Promise.resolve({ data: entry?.data ?? null, error: entry?.error ?? null })
                     ).then(resolve, reject);
                 },
             };
@@ -257,11 +280,7 @@ function createMockSupabase(
  * @param partialRow - Overridden row fields.
  * @returns Stored agent row compatible with both raw queries and resolver initialization.
  */
-function createAgentRow(partialRow: {
-    agentName: string;
-    permanentId: string;
-    agentSource: string;
-}): {
+function createAgentRow(partialRow: { agentName: string; permanentId: string; agentSource: string }): {
     agentName: string;
     permanentId: string;
     agentSource: string;

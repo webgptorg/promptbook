@@ -77,7 +77,11 @@ describe('$provideLocalSqliteSupabase', () => {
             attemptCount: 1,
         });
 
-        const { data: jobs, error: selectError, count } = await supabase
+        const {
+            data: jobs,
+            error: selectError,
+            count,
+        } = await supabase
             .from('standalone_UserChatJob')
             .select('*', { count: 'exact' })
             .eq('chatId', 'chat-1')
@@ -87,6 +91,47 @@ describe('$provideLocalSqliteSupabase', () => {
         expect(selectError).toBeNull();
         expect(count).toBe(1);
         expect(jobs).toHaveLength(1);
+    });
+
+    it('uses the row state at the time of a guarded job update', async () => {
+        const { $provideLocalSqliteSupabase } = await import('./$provideLocalSqliteSupabase');
+        const jobs = $provideLocalSqliteSupabase().from('standalone_UserChatJob');
+        const expiredLease = '2026-05-24T10:00:00.000Z';
+        const newLease = '2026-05-24T10:10:00.000Z';
+        const currentTime = '2026-05-24T10:05:00.000Z';
+        const { error: insertError } = await jobs.insert({
+            id: 'expired-job',
+            chatId: 'chat',
+            clientMessageId: 'initial-message',
+            status: 'RUNNING',
+            attemptCount: 2,
+            leaseExpiresAt: expiredLease,
+        });
+        expect(insertError).toBeNull();
+
+        const guardRecovery = () =>
+            jobs
+                .update({ status: 'FAILED', failureDetails: 'Lease expired' })
+                .eq('id', 'expired-job')
+                .eq('status', 'RUNNING')
+                .eq('attemptCount', 2)
+                .eq('leaseExpiresAt', expiredLease)
+                .lte('leaseExpiresAt', currentTime)
+                .select('*')
+                .maybeSingle();
+
+        const { data: recoveredJob, error: recoveryError } = await guardRecovery();
+        expect(recoveryError).toBeNull();
+        expect(recoveredJob).toMatchObject({ status: 'FAILED', failureDetails: 'Lease expired' });
+
+        const { error: resetError } = await jobs
+            .update({ status: 'RUNNING', leaseExpiresAt: newLease, failureDetails: null })
+            .eq('id', 'expired-job');
+        expect(resetError).toBeNull();
+
+        await expect(guardRecovery()).resolves.toMatchObject({ data: null, error: null });
+        const { data: activeJob } = await jobs.select('*').eq('id', 'expired-job').maybeSingle();
+        expect(activeJob).toMatchObject({ status: 'RUNNING', leaseExpiresAt: newLease });
     });
 
     it('returns PostgreSQL-compatible duplicate errors for known unique indexes', async () => {
@@ -261,9 +306,7 @@ describe('$provideLocalSqliteSupabase', () => {
             .all()
             .map((row) => String(row.name));
 
-        expect(userChatColumns).toEqual(
-            expect.arrayContaining(['userId', 'agentPermanentId', 'source', 'createdAt']),
-        );
+        expect(userChatColumns).toEqual(expect.arrayContaining(['userId', 'agentPermanentId', 'source', 'createdAt']));
         expect(userChatIndexes).toEqual(
             expect.arrayContaining([
                 'index_standalone_UserChat_user_agent_source_createdAt',

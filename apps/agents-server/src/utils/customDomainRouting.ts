@@ -44,7 +44,7 @@ const HTTP_PROTOCOL_PREFIX = 'http://';
 const HTTPS_PROTOCOL_PREFIX = 'https://';
 
 /**
- * Metadata values needed to resolve inherited custom-domain agent sources in Edge middleware.
+ * Metadata values needed to resolve inherited custom-domain agent sources in middleware.
  *
  * @private constant of custom-domain routing
  */
@@ -150,7 +150,7 @@ type CustomDomainAgentRow = {
 type ResolvedCustomDomainMetadata = Pick<AgentBasicInformation, 'links' | 'meta'>;
 
 /**
- * Metadata row shape needed while resolving a custom-domain agent in Edge middleware.
+ * Metadata row shape needed while resolving a custom-domain agent in middleware.
  *
  * @private type of custom-domain routing
  */
@@ -454,7 +454,7 @@ async function resolveCustomDomainMetadataForAgent(
  * @param host - The incoming request host header.
  * @param supabase - Supabase client instance.
  * @param servers - Registered servers from `_Server`.
- * @returns Resolution data or `null` when no matching agent was found.
+ * @returns Resolution data or `null` after a confirmed miss. If no server matches and a scan failed, rejects.
  */
 export async function resolveCustomDomainAgent(
     host: string,
@@ -470,6 +470,7 @@ export async function resolveCustomDomainAgent(
         return null;
     }
 
+    let firstLookupError: Error | undefined;
     for (const server of servers) {
         try {
             const tableName = `${server.tablePrefix}Agent`;
@@ -479,7 +480,11 @@ export async function resolveCustomDomainAgent(
                 .or(customDomainOrFilter)
                 .is('deletedAt', null);
 
-            if (matchingCandidatesError || !Array.isArray(matchingCandidates) || matchingCandidates.length === 0) {
+            if (matchingCandidatesError || !Array.isArray(matchingCandidates)) {
+                throw new Error('Failed to query custom domain candidates', { cause: matchingCandidatesError });
+            }
+
+            if (matchingCandidates.length === 0) {
                 continue;
             }
 
@@ -489,12 +494,14 @@ export async function resolveCustomDomainAgent(
                 .is('deletedAt', null);
 
             if (resolverReferenceError || !Array.isArray(resolverReferenceAgents)) {
-                continue;
+                throw new Error('Failed to query custom domain agent references', { cause: resolverReferenceError });
             }
 
             const localServerUrl = createServerPublicUrl(server.domain).href;
-            const { federatedServers, federatedAgentImportConfiguration } =
-                await loadCustomDomainFederatedDependencies(supabase, server);
+            const { federatedServers, federatedAgentImportConfiguration } = await loadCustomDomainFederatedDependencies(
+                supabase,
+                server,
+            );
             const adamAgentUrl = createWellKnownAgentUrl(localServerUrl, 'ADAM');
             const agentCollection = createResolverAgentCollection(
                 resolverReferenceAgents as Array<CustomDomainAgentRow>,
@@ -535,9 +542,15 @@ export async function resolveCustomDomainAgent(
                     agentName: matchedAgent.agentName,
                 };
             }
-        } catch {
-            // Ignore errors so we can try the next server host.
+        } catch (error) {
+            // A match from another server may still succeed, but a failed lookup is not a miss.
+            firstLookupError ??=
+                error instanceof Error ? error : new Error('Custom domain lookup failed', { cause: error });
         }
+    }
+
+    if (firstLookupError) {
+        throw firstLookupError;
     }
 
     return null;
@@ -546,11 +559,10 @@ export async function resolveCustomDomainAgent(
 /**
  * Loads federation settings for the server currently checked for a custom-domain agent.
  *
- * Middleware already owns an Edge-compatible Supabase client. Reading the needed rows through
- * that client keeps custom-domain routing usable in the Edge runtime and avoids request-scoped
- * Node database helpers, which can load the standalone SQLite backend.
+ * Reading through the provided client keeps these reads scoped to the candidate server rather
+ * than the request's tenant, which has not been resolved yet.
  *
- * @param supabase - Edge-compatible Supabase client supplied by middleware.
+ * @param supabase - Supabase client supplied by middleware.
  * @param server - Candidate server whose inherited agent source is being resolved.
  * @returns Federation dependencies, falling back to safe defaults when configuration is unavailable.
  *
@@ -587,9 +599,7 @@ async function loadCustomDomainFederatedDependencies(
             federatedServers: parseFederatedServers(federatedServersValue),
             federatedAgentImportConfiguration: {
                 maxAttempts: FEDERATED_AGENT_IMPORT_MAX_ATTEMPTS,
-                retryDelayMs: normalizeFederatedAgentImportRetryDelayMs(
-                    serverLimitRow?.value ?? legacyRetryDelayValue,
-                ),
+                retryDelayMs: normalizeFederatedAgentImportRetryDelayMs(serverLimitRow?.value ?? legacyRetryDelayValue),
             },
         };
     } catch {
@@ -609,10 +619,7 @@ async function loadCustomDomainFederatedDependencies(
  *
  * @private function of custom-domain routing
  */
-function readCustomDomainMetadataValue(
-    rows: ReadonlyArray<CustomDomainMetadataRow>,
-    key: string,
-): string | undefined {
+function readCustomDomainMetadataValue(rows: ReadonlyArray<CustomDomainMetadataRow>, key: string): string | undefined {
     const row = rows.find((candidate) => candidate.key === key);
     return typeof row?.value === 'string' ? row.value : undefined;
 }

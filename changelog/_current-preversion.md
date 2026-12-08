@@ -1,3 +1,7 @@
+-   Fixed Agents Server reliability around durable chat job recovery, unknown host routing, and unavailable
+    AgentKit knowledge sources. Keep real registry and indexing failures visible while avoiding repeated
+    error reports for expected rejections and never marking an incomplete knowledge index as ready.
+
 -   Fixed manGo new-agent onboarding reusing a previous agent's brief, Book, knowledge, tests and saved identity.
     Each explicit opening or start-over now owns an independent session; navigation/remounts retain its work,
     and cancelled or superseded generation, upload, test/review and save results cannot affect a later draft.

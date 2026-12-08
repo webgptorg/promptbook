@@ -22,7 +22,7 @@ import type { OpenAiAgentKitExecutionToolsOptions } from './OpenAiAgentKitExecut
 import { OpenAiAgentKitExecutionToolsOutputTypeMapper } from './OpenAiAgentKitExecutionToolsOutputTypeMapper';
 import { OpenAiAgentKitExecutionToolsToolBuilder } from './OpenAiAgentKitExecutionToolsToolBuilder';
 import type { OpenAiCompatibleExecutionToolsNonProxiedOptions } from './OpenAiCompatibleExecutionToolsOptions';
-import { OpenAiVectorStoreHandler } from './OpenAiVectorStoreHandler';
+import { OpenAiVectorStoreHandler, type KnowledgePreparationFailure } from './OpenAiVectorStoreHandler';
 import { loadOpenAiAgentsModule } from './utils/loadOpenAiAgentsModule';
 
 /**
@@ -41,6 +41,7 @@ type OpenAiAgentKitAgent = AgentFromKit;
 type OpenAiAgentKitPreparedAgent = {
     readonly agent: OpenAiAgentKitAgent;
     readonly vectorStoreId?: string;
+    readonly knowledgePreparationFailure?: KnowledgePreparationFailure;
 };
 
 /**
@@ -174,6 +175,7 @@ export class OpenAiAgentKitExecutionTools extends OpenAiVectorStoreHandler imple
         readonly tools?: ModelRequirements['tools'];
         readonly vectorStoreId?: string;
         readonly storeAsPrepared?: boolean;
+        readonly shouldReportKnowledgeFailures?: boolean;
     }): Promise<OpenAiAgentKitPreparedAgent> {
         const {
             name,
@@ -196,6 +198,7 @@ export class OpenAiAgentKitExecutionTools extends OpenAiVectorStoreHandler imple
         }
 
         let vectorStoreId = cachedVectorStoreId;
+        let knowledgePreparationFailure: KnowledgePreparationFailure | undefined;
 
         if (!vectorStoreId && knowledgeSources && knowledgeSources.length > 0) {
             const vectorStoreResult = await this.createVectorStoreWithKnowledgeSources({
@@ -203,8 +206,11 @@ export class OpenAiAgentKitExecutionTools extends OpenAiVectorStoreHandler imple
                 name,
                 knowledgeSources,
                 logLabel: 'agentkit preparation',
+                requireCompleteKnowledge: true,
+                shouldReportKnowledgeFailures: options.shouldReportKnowledgeFailures,
             });
             vectorStoreId = vectorStoreResult.vectorStoreId;
+            knowledgePreparationFailure = vectorStoreResult.knowledgePreparationFailure;
         } else if (vectorStoreId && this.options.isVerbose) {
             console.info('[🤰]', 'Using cached vector store for AgentKit agent', {
                 name,
@@ -224,6 +230,7 @@ export class OpenAiAgentKitExecutionTools extends OpenAiVectorStoreHandler imple
         const preparedAgent: OpenAiAgentKitPreparedAgent = {
             agent: openAiAgentKitAgent,
             vectorStoreId,
+            knowledgePreparationFailure,
         };
 
         if (storeAsPrepared) {

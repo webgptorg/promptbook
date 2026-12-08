@@ -145,7 +145,7 @@ const nextConfig: NextConfig = {
                 http: false,
                 // jsdom and related dependencies that require Node.js APIs
                 canvas: false,
-                // Standalone VPS SQLite backend is Node-only; edge middleware never runs it
+                // Standalone VPS tenant routing uses Node middleware to read the SQLite registry.
                 'better-sqlite3': false,
             };
         }

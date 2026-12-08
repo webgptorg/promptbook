@@ -8,10 +8,8 @@ import {
 /**
  * Loads registered servers for a Node.js request or background task.
  *
- * The standalone SQLite registry is deliberately imported only by this Node.js-only
- * module. Edge middleware must use environment-derived server rows instead, because
- * importing SQLite code makes Next.js compile native database dependencies into its
- * Edge bundle.
+ * Use this Node.js-only module when routing against the persistent standalone SQLite registry.
+ * Keep it out of Edge bundles because SQLite has native Node.js dependencies.
  *
  * @param options - Cache controls for the Supabase registry lookup.
  * @returns Registered servers ordered by name.

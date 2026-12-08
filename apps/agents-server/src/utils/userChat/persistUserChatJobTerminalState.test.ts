@@ -7,6 +7,10 @@ import { UserChatScopeError } from './UserChatScopeError';
  */
 const finalizeUserChatJobMock = jest.fn<(options: unknown) => Promise<unknown>>();
 /**
+ * Reloads the scoped job after a failed recovery write.
+ */
+const getUserChatJobMock = jest.fn<(options: unknown) => Promise<unknown>>();
+/**
  * Constant for send user chat push notification mock.
  */
 const sendUserChatPushNotificationMock = jest.fn<(options: unknown) => Promise<void>>();
@@ -21,6 +25,10 @@ const sendEmailChatReplyMock = jest.fn<(options: unknown) => Promise<void>>();
 
 jest.mock('./finalizeUserChatJob', () => ({
     finalizeUserChatJob: (options: unknown) => finalizeUserChatJobMock(options),
+}));
+
+jest.mock('./getUserChatJob', () => ({
+    getUserChatJob: (options: unknown) => getUserChatJobMock(options),
 }));
 
 jest.mock('../sendUserChatPushNotification', () => ({
@@ -40,6 +48,7 @@ import { persistUserChatJobTerminalState } from './persistUserChatJobTerminalSta
 describe('persistUserChatJobTerminalState', () => {
     beforeEach(() => {
         finalizeUserChatJobMock.mockReset();
+        getUserChatJobMock.mockReset();
         sendUserChatPushNotificationMock.mockReset();
         updateUserChatAssistantMessageMock.mockReset();
         sendEmailChatReplyMock.mockReset();
@@ -94,6 +103,108 @@ describe('persistUserChatJobTerminalState', () => {
         });
         expect(sendUserChatPushNotificationMock).not.toHaveBeenCalled();
     });
+
+    it('does not change the message when recovery lost the guarded write', async () => {
+        const leaseExpiresAt = '2026-04-15T07:35:11.872Z';
+
+        await expect(
+            persistUserChatJobTerminalState({
+                job: {
+                    id: 'job-123',
+                    userId: 3,
+                    agentPermanentId: 'agent-123',
+                    chatId: 'chat-123',
+                    assistantMessageId: 'assistant-123',
+                },
+                status: 'FAILED',
+                expiredLease: { attemptCount: 2, leaseExpiresAt },
+            }),
+        ).resolves.toBe(false);
+
+        expect(finalizeUserChatJobMock).toHaveBeenCalledWith(
+            expect.objectContaining({
+                expectedState: { status: 'RUNNING', attemptCount: 2, expiredLeaseAt: leaseExpiresAt },
+            }),
+        );
+        expect(updateUserChatAssistantMessageMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['running', 'completed'] as const)(
+        'retries a transient recovery message failure for a %s assistant message',
+        async (messageState) => {
+            const job = {
+                id: 'job-123',
+                userId: 3,
+                agentPermanentId: 'agent-123',
+                chatId: 'chat-123',
+                assistantMessageId: 'assistant-123',
+            };
+            const hasCompleted = messageState === 'completed';
+            const message = {
+                id: job.assistantMessageId,
+                isComplete: hasCompleted,
+                lifecycleState: messageState,
+                content: hasCompleted ? 'Done' : 'Partial answer',
+            };
+            const recoveredJob = {
+                ...job,
+                status: 'FAILED',
+                attemptCount: 2,
+                updatedAt: '2026-04-15T07:36:00.000Z',
+            };
+
+            finalizeUserChatJobMock.mockResolvedValueOnce(recoveredJob);
+            getUserChatJobMock.mockResolvedValueOnce(recoveredJob);
+            updateUserChatAssistantMessageMock
+                .mockRejectedValueOnce(new Error('Transient write failure.'))
+                .mockImplementationOnce(async (input) => {
+                    const { mutateMessage } = input as {
+                        mutateMessage: (value: typeof message) => typeof message;
+                    };
+                    const updatedMessage = mutateMessage(message);
+                    if (hasCompleted) {
+                        expect(updatedMessage).toBe(message);
+                    } else {
+                        expect(updatedMessage).toMatchObject({
+                            isComplete: true,
+                            lifecycleState: 'failed',
+                            lifecycleError: 'The worker lease expired.',
+                            content: 'Partial answer',
+                        });
+                    }
+                    return { messages: [updatedMessage] };
+                });
+
+            await expect(
+                persistUserChatJobTerminalState({
+                    job,
+                    status: 'FAILED',
+                    failureReason: 'The worker lease expired.',
+                    expiredLease: { attemptCount: 2, leaseExpiresAt: '2026-04-15T07:35:11.872Z' },
+                }),
+            ).resolves.toBe(!hasCompleted);
+
+            expect(getUserChatJobMock).toHaveBeenCalledWith({
+                jobId: job.id,
+                userId: job.userId,
+                agentPermanentId: job.agentPermanentId,
+                chatId: job.chatId,
+            });
+            expect(updateUserChatAssistantMessageMock).toHaveBeenCalledTimes(2);
+            if (hasCompleted) {
+                expect(finalizeUserChatJobMock).toHaveBeenNthCalledWith(
+                    2,
+                    expect.objectContaining({
+                        status: 'COMPLETED',
+                        expectedState: { status: 'FAILED', attemptCount: 2 },
+                    }),
+                );
+            } else {
+                expect(finalizeUserChatJobMock).toHaveBeenCalledTimes(1);
+            }
+            expect(sendUserChatPushNotificationMock).not.toHaveBeenCalled();
+        },
+    );
 
     it('persists the prompt snapshot into the assistant message payload', async () => {
         const prompt: NonNullable<Parameters<typeof persistUserChatJobTerminalState>[0]['prompt']> = {
