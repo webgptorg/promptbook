@@ -38,7 +38,7 @@ New registrations appear, state changes propagate and ended engines become stopp
 
 With no known projects, show an empty state and keep monitoring. With known projects but zero active engines, keep stopped rows and truthful counts. Distinguish both from failed or permission-limited discovery.
 
-Opening a live row attaches to its [project dashboard](terminal.md) without `cd`, lifecycle changes or lock acquisition; returning leaves it untouched. A stopped row offers explicit Start through the shared launcher, not implicit startup from inspection/selection. Diagnose missing paths/installations and incompatible/unreachable owners rather than substituting another target. Q/Ctrl+C closes only the viewer.
+Clicking a live row or pressing Enter attaches to its [project dashboard](terminal.md) without `cd`, lifecycle changes or lock acquisition; returning leaves it untouched. Clicking a stopped row selects it and offers explicit Start through the shared launcher, not implicit startup from inspection/selection. The wheel moves selection and visible shortcut labels support the same actions and confirmations as the keyboard. Diagnose missing paths/installations and incompatible/unreachable owners rather than substituting another target. Q/Ctrl+C closes only the viewer.
 
 ## New project through the shared initializer
 

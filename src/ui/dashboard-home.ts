@@ -8,6 +8,7 @@ import { fit, stringWidth, truncate, wrap } from './ansi.js';
 import { activityLabel, inlineBadge } from './badges.js';
 import { briefRecoveryParts, hasManualPause, healthPauseReasons, lifecycleActions } from './details.js';
 import { renderPanel, sideBySide, type PanelTone } from './panels.js';
+import type { HitBox, PointerLegendPainter } from './pointer-targets.js';
 import { symbols, type TerminalProfile } from './terminal.js';
 import { appTileLines } from './app-connection.js';
 
@@ -423,7 +424,12 @@ export function fitLegend(items: readonly string[], width: number, separator = '
  *
  * @private terminal dashboard home
  */
-export function renderHome(snapshot: ServiceSnapshot, terminal: TerminalProfile, view: HomeView): string[] {
+export function renderHome(
+    snapshot: ServiceSnapshot,
+    terminal: TerminalProfile,
+    view: HomeView,
+    controls?: { readonly tile: (tile: HomeTile, bounds: HitBox) => void; readonly legend: PointerLegendPainter },
+): string[] {
     const { style } = terminal;
     const marks = symbols(terminal.unicode);
     const width = Math.max(20, terminal.columns());
@@ -447,6 +453,7 @@ export function renderHome(snapshot: ServiceSnapshot, terminal: TerminalProfile,
     };
     if (layout.kind === 'grid') {
         for (const row of layout.rows) {
+            let column = 0;
             const blocks = row.map((tile, index) =>
                 renderPanel({
                     title: titleOf(tile),
@@ -459,6 +466,11 @@ export function renderHome(snapshot: ServiceSnapshot, terminal: TerminalProfile,
                     focused: view.focus === tile,
                 }),
             );
+            for (const [index, tile] of row.entries()) {
+                const cell = layout.widths[index]!;
+                controls?.tile(tile, { row: lines.length, column, width: cell, height: blocks[index]!.length });
+                column += cell + 1; // sideBySide's single-cell gutter.
+            }
             lines.push(...sideBySide(blocks, layout.widths.slice(0, blocks.length)));
         }
     } else if (layout.kind === 'list') {
@@ -466,11 +478,12 @@ export function renderHome(snapshot: ServiceSnapshot, terminal: TerminalProfile,
         const cell = Math.floor((width - columns + 1) / columns);
         const labelWidth = Math.min(Math.max(...tiles.map((tile) => stringWidth(TILE_TITLES[tile]))) + 4, Math.max(8, cell - 6));
         for (const row of layout.rows) {
-            const cells = row.map((tile) => {
+            const cells = row.map((tile, index) => {
                 const attention = view.attention.get(tile);
                 const label = fit(`${view.focus === tile ? marks.pointer : ' '} ${attention ? marks.warn : ' '} ${TILE_TITLES[tile]}`, labelWidth);
                 const styled = view.focus === tile ? style.bold(style.accent(label)) : attention ? style.warning(label) : label;
                 const entry = truncate(`${attention === 'new' && blinkOn ? style.inverse(styled) : styled} ${tileLines(snapshot, tile, terminal, view.frame)[0] ?? ''}`, cell);
+                controls?.tile(tile, { row: lines.length, column: index * (cell + 1), width: columns > 1 ? cell : stringWidth(entry), height: 1 });
                 return columns > 1 ? fit(entry, cell) : entry;
             });
             lines.push(truncate(cells.join(' '), width));
@@ -479,7 +492,9 @@ export function renderHome(snapshot: ServiceSnapshot, terminal: TerminalProfile,
         lines.push(...wrap('The terminal is too small for the dashboard. Enlarge it, or press O for plain output.', width - 1).map((line) => style.warning(` ${line}`)));
     }
     const updateNotice = snapshot.update?.available ? `ptbk ${snapshot.update.available} available · System → Engine updates` : '';
-    const footer = `${updateNotice ? `${updateNotice}  ` : ''}${view.controlNote ? `${view.controlNote}  ` : ''}${view.feedback ? `${view.legend}   ${style.accent(marks.arrow)} ${view.feedback}` : view.legend}`;
+    const prefix = `${updateNotice ? `${updateNotice}  ` : ''}${view.controlNote ? `${view.controlNote}  ` : ''}`;
+    const legend = controls?.legend(view.legend, { row: height - 1, column: stringWidth(prefix), width }) ?? view.legend;
+    const footer = `${prefix}${legend}${view.feedback ? `   ${style.accent(marks.arrow)} ${view.feedback}` : ''}`;
     while (lines.length < height - 1) lines.push('');
     lines.length = Math.min(lines.length, height - 1);
     lines.push(truncate(style.muted(footer), width));
@@ -530,6 +545,7 @@ export function renderPage(
     snapshot: ServiceSnapshot,
     terminal: TerminalProfile,
     page: { readonly title: string; readonly context?: string; readonly body: readonly string[]; readonly anchor?: number; readonly scroll: number; readonly legend: string; readonly feedback?: string; readonly connectionLost?: string; readonly attention: number },
+    paintLegend?: PointerLegendPainter,
 ): { readonly lines: string[]; readonly scroll: number; readonly bodyRow: number; readonly bodyRows: number } {
     const { style } = terminal;
     const marks = symbols(terminal.unicode);
@@ -549,7 +565,8 @@ export function renderPage(
     while (body.length < room) body.push('');
     const above = scroll;
     const below = Math.max(0, page.body.length - scroll - room);
-    const footer = page.feedback ? `${page.legend}   ${style.accent(marks.arrow)} ${page.feedback}` : page.legend;
+    const legend = paintLegend?.(page.legend, { row: height - 1, column: 0, width }) ?? page.legend;
+    const footer = page.feedback ? `${legend}   ${style.accent(marks.arrow)} ${page.feedback}` : legend;
     return {
         scroll,
         // The header, the context line and the upper rule stand above the body.

@@ -5,7 +5,7 @@ import { awaitsReply, collapseThinking, type ChatMessage } from '../chats/chat-b
 import { messageVoiceLabel } from '../chats/message-audio.js';
 import type { ChatAgentChoice, ChatDetail } from '../chats/service.js';
 import type { ChatSummary } from '../chats/store.js';
-import { fit, stringWidth, truncate, wrap } from './ansi.js';
+import { stringWidth, truncate, wrap } from './ansi.js';
 import type { ComposedSegment } from './composer.js';
 import { POINTER_PICK_HINT, windowAround } from './prompts.js';
 import { RichInput, type PointerField } from './rich-input.js';
@@ -13,6 +13,8 @@ import { KeyboardSession, type KeyEvent, type PointerInput } from './keys.js';
 import { renderPanel } from './panels.js';
 import { replyProgressBody, replyProgressLine } from './reply-progress.js';
 import { FullScreen } from './screen.js';
+import { fitLegend } from './dashboard-home.js';
+import { pointerLegend, PointerTargets, type PointerTarget } from './pointer-targets.js';
 import type { EffectsReply, EffectsRequest } from '../engine/effects.js';
 import { ProjectClient } from './project-client.js';
 import { terminalHasFocus } from './keys.js';
@@ -206,6 +208,7 @@ export type ChatTarget = { readonly kind: 'existing'; readonly name: string } | 
  */
 export async function runChatClient(terminal: TerminalProfile, source: ChatSource, target: ChatTarget, options: { readonly embedded?: boolean; readonly screen?: FullScreen; readonly projectClient?: ProjectClient } = {}): Promise<string | undefined> {
     const screen = options.screen ?? new FullScreen();
+    const pointer = new PointerTargets();
     const ownsScreen = !options.screen;
     const marks = symbols(terminal.unicode);
     const { style } = terminal;
@@ -315,8 +318,9 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
             unicode: terminal.unicode,
             style,
         });
-        const keys = input.keys().map((key) => key.replace(/^Enter submit$/, 'Enter send').replace(/^Esc cancel$/, options.embedded ? 'Esc back' : 'Ctrl+C close (the service keeps running)'));
-        const legend = style.muted(fit(`  ${[...keys, ...voiceKeys(), 'PgUp/PgDn scroll', ...(choiceFocus !== undefined ? ['Esc back to your message'] : choices.length && editor.empty ? ['↑↓ choose an answer', ...(terminal.pointer ? [POINTER_PICK_HINT] : [])] : []), ...(detail?.messages.some((message) => message.phase === 'progress') ? [`Ctrl+R ${showThinking ? 'hide' : 'show'} thinking`] : [])].join(' · ')}`, width));
+        const keys = input.keys().map((key) => key.replace(/^Enter submit$/, choiceFocus === undefined ? 'Enter send' : 'Enter send selected answer').replace(/^Esc cancel$/, choiceFocus !== undefined ? 'Esc back to your message' : options.embedded ? 'Esc back' : 'Ctrl+C close'));
+        const main = keys.filter((key) => /^(?:Enter|Esc|Ctrl\+C) /.test(key));
+        const legend = fitLegend([...main, ...voiceKeys(), ...keys.filter((key) => !main.includes(key)), 'PgUp/PgDn scroll', ...(choiceFocus === undefined && choices.length && editor.empty ? ['↑↓ choose an answer', ...(terminal.pointer ? [POINTER_PICK_HINT] : [])] : []), ...(detail?.messages.some((message) => message.phase === 'progress') ? [`Ctrl+R ${showThinking ? 'hide' : 'show'} thinking`] : [])], width);
         // On its own line: behind the long legend a failed send would be cut off.
         const noticeLines = notice ? wrap(`${marks.arrow} ${notice}`, width - 4).map((line) => `  ${line}`) : [];
         const available = Math.max(3, height - top.length - composer.length - noticeLines.length - 1);
@@ -391,7 +395,14 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
         choiceRows = { row: top.length + visible.length + 2 + (shownChoices.start > 0 ? 1 : 0), first: shownChoices.start, count: shownChoices.end - shownChoices.start };
         // A focused answer is the focus: the composer's cursor returns with it.
         const cursor = choiceFocus !== undefined ? undefined : pathLayout ? { row: textRow, column: attachColumn + pathLayout.cursor.column } : { row: textRow + (editor.empty ? 0 : layout.cursor.row), column: 2 + (editor.empty ? 0 : layout.cursor.column) };
-        screen.draw([...top, ...visible.map((line) => truncate(line, width)), ...composer, ...noticeLines, legend], cursor, undefined, () => markDisplayed(displayed));
+        const lines = [...top, ...visible.map((line) => truncate(line, width)), ...composer, ...noticeLines];
+        const targets: PointerTarget[] = [];
+        const view = `chat:${name ?? ''}:${String(Boolean(attaching))}:${choiceQuestion ?? ''}:${choiceFocus ?? ''}`;
+        const footer = terminal.pointer && lines.length < height ? pointerLegend(legend, { row: lines.length, column: 0, width }, style, targets, onKey) : legend;
+        screen.draw([...lines, style.muted(footer)], cursor, undefined, () => {
+            if (!closed && terminal.pointer) pointer.show(view, targets);
+            markDisplayed(displayed);
+        });
     };
 
     /**
@@ -547,6 +558,7 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
     const close = (): void => {
         if (closed) return;
         closed = true;
+        pointer.clear();
         // Leaving the chat ends its voice call (the chat, its history and its work continue) and its media surface.
         if (source.voice && name && voiceLive(detail?.voice)) void source.voice.control(name, 'end').catch(() => undefined);
         void voiceRelay?.relay.close('The terminal chat was closed, so the voice call ended.');
@@ -561,7 +573,9 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
 
     /** A press places the cursor, or focuses an offered answer and sends the focused one (with an empty composer); the wheel scrolls the conversation. */
     const onPointer = (event: PointerInput): void => {
+        if (pointer.click(event) || event.action === 'release' || event.modified) return;
         if (event.action !== 'press') {
+            pointer.cancel();
             scroll = Math.max(0, scroll + (event.action === 'wheel-up' ? WHEEL_LINES : -WHEEL_LINES));
             return draw();
         }
@@ -585,6 +599,7 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
     const onKey = (event: KeyEvent): void => {
         lastInput = Date.now();
         if (event.type === 'pointer') return onPointer(event);
+        pointer.cancel();
         if (event.type === 'key' && event.name === 'c' && event.ctrl) return close();
         if (event.type === 'key' && event.name === 'r' && event.ctrl) {
             showThinking = !showThinking;
@@ -630,12 +645,13 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
 
     const keyboard = new KeyboardSession(onKey);
     const onResize = (): void => {
+        pointer.clear();
         screen.invalidate();
         draw();
     };
     if (ownsScreen) screen.enter();
     else screen.invalidate();
-    if (terminal.pointer) keyboard.trackPointer(true);
+    if (terminal.pointer) keyboard.trackPointer(true, { releases: true });
     keyboard.start();
     if (!options.projectClient) projectClient.start();
     process.stdout.on('resize', onResize);

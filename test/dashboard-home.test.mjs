@@ -114,6 +114,32 @@ test('attention is independent from focus and distinguishable from it; reduced m
     assert.ok(tileAttention(snapshot({ blockers: [{ kind: 'harness', title: 'OpenAI Codex needs setup', reason: 'Signed out' }] }), 'harnesses'), 'a sign-in only the operator can do');
 });
 
+test('home click targets follow the exact grid and compact rows, not their gutters or the brief', () => {
+    const state = snapshot({ sync: { phase: 'idle', state: 'synchronized' } });
+    for (const [columns, rows] of [[180, 45], [80, 24], [55, 14]]) {
+        const areas = new Map();
+        const lines = renderHome(state, terminal(columns, rows), view(), {
+            tile: (tile, bounds) => areas.set(tile, bounds),
+            legend: (text) => text,
+        });
+        assert.deepEqual([...areas.keys()], homeTiles(state));
+        for (const [tile, area] of areas) {
+            const text = stripAnsi(lines[area.row]).slice(area.column, area.column + area.width);
+            assert.match(text.trim(), /\S/, `${tile} has a visible label`);
+            assert.ok(area.row >= headerRows(rows) && area.row + area.height <= rows - 1);
+            assert.ok(area.column >= 0 && area.column + area.width <= columns);
+            for (const other of areas.values()) {
+                if (other !== area && other.row === area.row && other.column > area.column) {
+                    assert.ok(area.column + area.width < other.column, 'the gap is outside either target');
+                }
+            }
+        }
+    }
+    const seen = [];
+    renderHome(state, terminal(25, 6), view(), { tile: (tile) => seen.push(tile), legend: (text) => text });
+    assert.deepEqual(seen, [], 'collapsed tiles cannot be clicked');
+});
+
 test('content work comes first: the Tasks tile and status show supporting system work after it, muted', () => {
     const queue = [
         { ref: 'assign', title: 'Assign the welcome page', readiness: 'ready', reason: 'x', priority: 0, source: 'tasks/assign.book', purpose: 'system' },
