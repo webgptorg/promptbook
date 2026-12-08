@@ -19,8 +19,10 @@ import { saveOnboarding } from '../dist/onboarding/draft.js';
 import { projectAt } from '../dist/project/workspace.js';
 import { launchDaemon, stopService } from '../dist/service/launcher.js';
 import { appDetailLines, appPlainLines, appSummaryLine, appTileLines } from '../dist/ui/app-connection.js';
-import { createStyle, stripAnsi } from '../dist/ui/ansi.js';
+import { createStyle, stringWidth, stripAnsi } from '../dist/ui/ansi.js';
+import { renderEngineFingerprint } from '../dist/ui/engine-fingerprint.js';
 import { protocol } from '../dist/vendor/app-platform.js';
+import { fixtureAccountEnvironment } from './fixtures/account-home.mjs';
 import { BIN, fakeHarness, initializedProject, ptbk, stopFixtureWatcher, temporaryDirectory, waitFor } from './helpers.mjs';
 
 /** Golden vectors of the App contract (copied from webgptorg/app, see the fixture README). */
@@ -214,6 +216,57 @@ test('App presentation: state, identity, relays and heartbeat; the body on the A
     const unlinked = { state: 'unlinked', dashboardUrl: 'https://dashboard.localhost:8443', relays: [], browserAccess: 'unavailable' };
     assert.match(appPlainLines(unlinked).join('\n'), /Get a pairing URL at dashboard\.localhost:8443, then run `ptbk connect --link <url>`/);
     for (const line of appDetailLines(linked, style, 40)) assert.ok(stripAnsi(line).length <= 40, `fits 40 columns: ${line}`);
+});
+
+test('visual fingerprint: the App vectors pin every cell and the palette mirrors by position', () => {
+    const palette = [80, 79, 153, 221, 217, 252];
+    for (const vector of fingerprints.vectors) {
+        const fingerprint = deriveEngineFingerprint(vector.engineId);
+        const color = renderEngineFingerprint(fingerprint, { style: createStyle(true), unicode: true }, 50);
+        const plain = color.map(stripAnsi);
+        assert.equal(color.length, 5);
+        assert.equal(plain[2].slice(11), vector.formatted, 'code stays next to the mark');
+        for (let row = 0; row < 5; row++) {
+            const cells = Array.from({ length: 5 }, (_, column) => {
+                const mirrored = Math.min(column, 4 - column);
+                return vector.patternBits[row * 3 + mirrored] === '1' ? palette[(row + mirrored) % palette.length] : undefined;
+            });
+            assert.equal(plain[row].slice(0, 9), cells.map((cell) => cell === undefined ? ' ' : '■').join(' '));
+            const colors = [...color[row].matchAll(/\x1b\[38;5;(\d+)m■\x1b\[39m/g)].map((match) => Number(match[1]));
+            assert.deepEqual(colors, cells.filter((cell) => cell !== undefined));
+        }
+
+        const narrow = renderEngineFingerprint(fingerprint, { style: createStyle(false), unicode: false }, 22);
+        assert.equal(narrow.slice(0, -5).join(''), vector.formatted, 'narrow terminals show the whole code');
+        assert.equal(narrow[0], vector.formatted.slice(0, 20), 'breaks are between groups');
+        assert.deepEqual(narrow.slice(-5), plain.map((line) => line.slice(0, 9).replaceAll('■', '#')));
+        assert.ok(narrow.every((line) => stringWidth(line) <= 22 && !line.includes('\x1b')));
+    }
+});
+
+test('App presentation adds the grid only when the identity matches and the output has room for it', () => {
+    const { engineId, formatted: fingerprint } = fingerprints.vectors.find((vector) => /^[a-z2-7]{26}$/.test(vector.engineId));
+    const app = { state: 'linked', dashboardUrl: 'https://app.ptbk.io', engineId, fingerprint, relays: [], browserAccess: 'unavailable' };
+    const style = createStyle(false);
+    const pattern = renderEngineFingerprint(deriveEngineFingerprint(engineId), { style, unicode: true }, 40);
+    const pretty = appDetailLines(app, style, 40, { unicode: true });
+    const heading = pretty.findIndex((line) => line.startsWith('Fingerprint ('));
+    assert.ok(heading >= 0);
+    assert.deepEqual(pretty.slice(heading + 1, heading + 6), pattern);
+    assert.ok(pretty.every((line) => stringWidth(line) <= 40));
+
+    const raw = appPlainLines(app).filter((line) => line.includes('Fingerprint'));
+    assert.equal(raw.length, 1);
+    assert.ok(raw[0].includes(fingerprint));
+    assert.ok(appPlainLines(app).every((line) => !line.includes('■')));
+    for (const reply of [{ ...app, engineId: undefined }, { ...app, fingerprint: 'ABCD-EFGH-JKMN-PQRS-TVWX' }]) {
+        const old = appDetailLines(reply, style, 40, { unicode: true }).join('\n');
+        assert.ok(old.includes(reply.fingerprint), 'an older or mismatched reply keeps its text');
+        assert.doesNotMatch(old, /■/u, 'never attach an unverified pattern to the reported code');
+    }
+
+    assert.deepEqual(appTileLines(app, style, { width: 40, height: 7, unicode: true }).slice(1, -1), pattern);
+    assert.equal(appTileLines(app, style, { width: 40, height: 6, unicode: true }).at(-1), 'Enter: see fingerprint');
 });
 
 test('App settings refuse insecure transport and parse relay overrides', () => {
@@ -596,7 +649,7 @@ test('the App install command appears once in an already-open global console whi
     // The test home stops its background engine before the fake App tears down its relay.
     const app = await fakeApp(t);
     const { env: harnessEnv } = await fakeHarness(t, home);
-    const env = { ...harnessEnv, ...app.env, HOME: home, USERPROFILE: home, NODE_EXTRA_CA_CERTS: fileURLToPath(CA_PATH) };
+    const env = fixtureAccountEnvironment(home, { ...harnessEnv, ...app.env, NODE_EXTRA_CA_CERTS: fileURLToPath(CA_PATH) });
     const watcher = spawn(process.execPath, [BIN, 'dashboard', '--global', '--raw'], { cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     // Windows locks a running process's working directory. Stop the console inside the home cleanup, before rm.
     // If rm throws in an earlier after hook, node:test skips a later shutdown hook and the console never exits.

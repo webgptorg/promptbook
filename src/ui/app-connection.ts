@@ -1,6 +1,7 @@
 import { formatShortTime } from '../common/time.js';
 import type { AppConnectionView } from '../engine/snapshot.js';
 import { createStyle, wrap, type Style } from './ansi.js';
+import { matchingEngineFingerprint, renderEngineFingerprint } from './engine-fingerprint.js';
 
 /**
  * Tells the operator where to get a pairing URL and how to link the project.
@@ -68,17 +69,27 @@ function toned(style: Style, tone: 'success' | 'muted' | 'warning' | 'error', te
  *
  * @private App connection presentation
  */
-export function appTileLines(app: AppConnectionView | undefined, style: Style): string[] {
+export function appTileLines(app: AppConnectionView | undefined, style: Style, space?: { readonly width: number; readonly height: number; readonly unicode: boolean }): string[] {
     const state = appState(app);
     if (!app || app.state === 'disabled') return [style.muted(state.label), style.muted('Enter: App details')];
     if (app.state === 'unlinked') return [style.muted('Not linked to the Promptbook App'), style.muted('Enter: App details')];
     if (app.state === 'problem') return [style.error('Problem'), style.muted('Enter: App details')];
     if (app.state === 'offline') return [style.muted(state.label), style.muted('Enter: App details')];
+    const summary = `${toned(style, state.tone, state.label)} ${style.muted(`· ${relaySummary(app)}`)}`;
     const replaced = app.relays.some((relay) => relay.refusal === 'replaced');
+    const warning = replaced ? style.error('another copy holds the key') : app.heartbeat?.skewMs !== undefined ? style.warning('clock skew') : undefined;
+    if (space && !warning) {
+        const fingerprint = matchingEngineFingerprint(app);
+        if (fingerprint) {
+            const lines = renderEngineFingerprint(fingerprint, { style, unicode: space.unicode }, space.width);
+            if (lines.length + 2 <= space.height) return [summary, ...lines, style.muted('Enter: App details')];
+        }
+    }
+    // On compact tiles, reveal the whole fingerprint on Enter rather than clipping the grid or code.
     return [
-        `${toned(style, state.tone, state.label)} ${style.muted(`· ${relaySummary(app)}`)}`,
-        ...(replaced ? [style.error('another copy holds the key')] : app.heartbeat?.skewMs !== undefined ? [style.warning('clock skew')] : app.fingerprint ? [style.muted(app.fingerprint)] : []),
-        style.muted('Enter: App details'),
+        summary,
+        ...(warning ? [warning] : []),
+        style.muted(app.fingerprint ? 'Enter: see fingerprint' : 'Enter: App details'),
     ];
 }
 
@@ -141,7 +152,7 @@ class DetailLines {
  *
  * @private App connection presentation
  */
-export function appDetailLines(app: AppConnectionView | undefined, style: Style, width = 100, options: { readonly heartbeatBody?: boolean; readonly interactivePairing?: boolean } = {}): string[] {
+export function appDetailLines(app: AppConnectionView | undefined, style: Style, width = 100, options: { readonly heartbeatBody?: boolean; readonly interactivePairing?: boolean; readonly unicode?: boolean } = {}): string[] {
     const state = appState(app);
     const out = new DetailLines(width);
     out.flow('', [['App ', style.bold], [state.label, (text) => toned(style, state.tone, text)]]);
@@ -152,7 +163,14 @@ export function appDetailLines(app: AppConnectionView | undefined, style: Style,
     }
     if (app.problem) out.text(app.problem, (text) => style.error(text), '  ');
     if (app.engineId) out.row('Engine ID', [[app.engineId]], style);
-    if (app.fingerprint) out.row('Fingerprint', [[app.fingerprint], [' (compare with the App dashboard)', muted]], style);
+    // A supplied Unicode capability opts the UI in to the grid, including false for ASCII terminals.
+    const fingerprint = options.unicode === undefined ? undefined : matchingEngineFingerprint(app);
+    if (fingerprint && options.unicode !== undefined) {
+        out.text('Fingerprint (compare with the App)', muted);
+        out.lines.push(...renderEngineFingerprint(fingerprint, { style, unicode: options.unicode }, width));
+    } else if (app.fingerprint) {
+        out.row('Fingerprint', [[app.fingerprint], [' (compare with the App dashboard)', muted]], style);
+    }
     if (app.state === 'unlinked') {
         out.text(options.interactivePairing ? `Get a pairing URL at ${app.dashboardUrl}, then press L to paste it here.` : appLinkHint(app.dashboardUrl), muted);
         return out.lines;

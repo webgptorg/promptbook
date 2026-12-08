@@ -9,6 +9,7 @@ import { parseTools, type ConfigCorrection, type ConfigProblem } from '../tools/
 import { applyConfigurationMigration, planConfigurationMigration, retireRemoteDashboardSettings, type MigrationPlan } from './migrations.js';
 import { parseVersionRange, type UpdatePolicy } from './update-policy.js';
 import type { Project } from './workspace.js';
+import { normalizeProjectLanguage, projectLanguageOf, type ProjectLanguage } from './language.js';
 
 export { THINKING_LEVELS, type ThinkingLevel };
 
@@ -29,7 +30,7 @@ export type SettingApplication = 'live' | 'next-task' | 'restart';
 /**
  * Value type of a setting.
  */
-type SettingType = 'boolean' | 'string' | 'nullable-string' | 'integer' | 'positive-integer' | 'duration' | 'enum' | 'port' | 'version-range';
+type SettingType = 'boolean' | 'string' | 'nullable-string' | 'language-tag' | 'integer' | 'positive-integer' | 'duration' | 'enum' | 'port' | 'version-range';
 
 /**
  * Specification of one scalar setting.
@@ -144,6 +145,7 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
         description: 'Preferred minimum available memory (available RAM plus available swap) in MiB; below it Health pauses new background work (soft, overridable per incident; 0 disables only this preventive threshold).',
         application: 'live',
     },
+    { key: 'language', type: 'language-tag', default: undefined, description: 'Default language of new project content, such as cs or fr (null means no preference).', application: 'live' },
     { key: 'timezone', type: 'string', default: undefined, description: 'Project time zone (system zone when omitted).', application: 'live' },
 ];
 
@@ -207,6 +209,8 @@ export type BrowserOverrides = {
 export type EffectiveSettings = {
     /** Value per scalar key (durations in milliseconds; enums in their internal spelling). */
     readonly values: Readonly<Record<string, unknown>>;
+    /** Content language, independent of the UI or operating system locale. */
+    readonly projectLanguage?: ProjectLanguage;
     /** Source per scalar key. */
     readonly sources: Readonly<Record<string, SettingSource>>;
     /** Effective named tools in array order (saved records with this invocation's temporary overrides applied). */
@@ -267,6 +271,11 @@ export function parseSettingValue(spec: SettingSpec, raw: unknown): { ok: true; 
             if (raw === null || raw === '') return { ok: true, value: null };
             if (typeof raw === 'string') return { ok: true, value: raw };
             return { ok: false, message: 'expected a string or null' };
+        case 'language-tag': {
+            if (raw === null) return { ok: true, value: null };
+            const language = normalizeProjectLanguage(raw);
+            return language ? { ok: true, value: language } : { ok: false, message: 'expected a language tag such as cs, fr or pt-BR, or null' };
+        }
         case 'integer': {
             const number = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw;
             if (typeof number === 'number' && Number.isInteger(number) && number >= 0) return { ok: true, value: number };
@@ -357,7 +366,7 @@ export const SUPERSEDED_ROUTING_KEYS = ['harness', 'model', 'thinkingLevel', 'pr
 /**
  * Known top-level keys of `ptbk.json` (canonical spellings).
  */
-const KNOWN_TOP_LEVEL_KEYS = ['$schema', 'promptbookVersion', 'isAutoSync', 'tools', 'paths', 'routing', 'execution', 'traces', 'computer', 'server', 'service', 'updates', 'discovery', 'learning', 'team', 'limit', 'timezone', 'initialized'];
+const KNOWN_TOP_LEVEL_KEYS = ['$schema', 'promptbookVersion', 'isAutoSync', 'tools', 'paths', 'routing', 'execution', 'traces', 'computer', 'server', 'service', 'updates', 'discovery', 'learning', 'team', 'limit', 'language', 'timezone', 'initialized'];
 
 /**
  * Known property names per configuration object path (for tolerant key canonicalization).
@@ -617,7 +626,8 @@ export function resolveSettings(layers: SettingsLayers): EffectiveSettings {
     let tools = [...parsedTools.tools];
     if (layers.cliHarnesses?.length) tools = restrictHarnesses(tools, layers.cliHarnesses, diagnostics, overridden);
     if (layers.cliBrowser) tools = overrideBrowser(tools, layers.cliBrowser, diagnostics, overridden);
-    return { values, sources, tools, overriddenTools: overridden, diagnostics };
+    const projectLanguage = projectLanguageOf({ ...layers.file, language: values.language });
+    return { values, sources, tools, overriddenTools: overridden, diagnostics, ...(projectLanguage ? { projectLanguage } : {}) };
 }
 
 /**

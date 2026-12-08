@@ -8,19 +8,45 @@ import { harnessLoginMethods, installHarness } from '../harness/maintenance.js';
 import { proposeProjectName, type PreparatoryCall } from '../harness/preparation.js';
 import { presentHarnessChallenge } from './harness-challenge.js';
 import { harnessPlugin } from '../harness/registry.js';
-import { discoverLocalSetup, localPreparatoryCall, planLocalSetup, prepareLocalSetup, type LocalSetupResult } from '../inference/setup.js';
-import { discoverHarnessChoices, harnessChoices, LOCAL_MODELS, selectionLabel, type HarnessDiscovery } from './harness-choices.js';
+import { formatBytes } from '../inference/hardware.js';
+import { readOllamaLibrary } from '../inference/ollama-library.js';
+import { customOllamaModels, estimatedSelectedDownload, localModelChoiceId, MAX_LOCAL_MODEL_SELECTIONS, type LocalModelSelection } from '../inference/picker.js';
+import { combineLocalSetupResults, discoverLocalSetup, localPreparatoryCall, planLocalSetup, prepareLocalSetup, type LocalSetupProgress, type LocalSetupResult } from '../inference/setup.js';
+import { CUSTOM_LOCAL_MODELS, discoverHarnessChoices, harnessChoices, localModelChoices, localModelOptions, LOCAL_MODELS, selectionLabel, type HarnessDiscovery } from './harness-choices.js';
 import type { HarnessContext, HarnessLoginMethod, HarnessPlugin } from '../harness/types.js';
 import type { Project } from '../project/workspace.js';
-import { harnessPluginId, type HarnessToolRecord } from '../tools/model.js';
+import { harnessPluginId, runtimeVariantLabel, type HarnessToolRecord } from '../tools/model.js';
 import { completedOnboarding, onboardingReply, type OnboardingPrompt, type OnboardingState, type OnboardingActivity } from './contract.js';
 import { discardPreparedApiKey, prepareApiHarness, readPreparedApiHarness, savePreparedApiKey, type PreparedApiHarness } from './credentials.js';
 import { onboardingTarget, onboardingTargetExists, saveOnboarding, validOnboardingFolder, type OnboardingDraft } from './draft.js';
+import { projectSetupCopy } from './project-setup-copy.js';
 import { HARNESS_TERMINAL_PATH, HarnessLoginTerminal, type TerminalFrame } from './terminal.js';
 import { MAX_ONBOARDING_FILES, type OnboardingFile, type OnboardingUploads } from './uploads.js';
 
 /** The lifetime of one preparation or publication job. */
 type Job = { readonly abort: AbortController };
+
+/** An attended sign-in can be abandoned without cancelling preparation for the other tools. */
+type Recovery = { readonly plugin: HarnessPlugin; readonly abort: AbortController; readonly canSkip: boolean };
+
+/** Automatic checks never open a sign-in or ask the owner for input. */
+type HarnessCheck =
+    | { readonly call: PreparatoryCall }
+    | { readonly diagnostic: string; readonly canSignIn: boolean; readonly usedApiKey?: boolean };
+
+/** The wire action used on device-code and API-key prompts, which have no decline button. */
+const SKIP_HARNESS = 'skip-harness';
+
+/** The current tool can be removed from setup without going back to the picker. */
+function skipLabel(plugin: HarnessPlugin): string {
+    return 'Skip ' + plugin.displayName;
+}
+
+/** Replaces one entry without dropping the other concurrent checks. */
+function withActivity(current: readonly OnboardingActivity[] = [], entry: OnboardingActivity): readonly OnboardingActivity[] {
+    const activity = current.some(item => item.id === entry.id) ? current.map(item => item.id === entry.id ? entry : item) : [...current, entry];
+    return activity.slice(-16);
+}
 
 /** What the operator sees over the local control socket, including a completed project's location. @private onboarding */
 export type OnboardingView = {
@@ -38,6 +64,7 @@ export type HarnessSignInOptions = {
     readonly harness: string;
     readonly instructions: string;
     readonly apiKey?: { readonly label: string; readonly url: string };
+    readonly skipLabel?: string;
 };
 
 /** Live sign-in state. The draft holds only the surrounding setup step. */
@@ -75,6 +102,7 @@ export class OnboardingSession {
     private readonly running = new Set<Promise<void>>();
     private login?: OnboardingPrompt;
     private nativeLogin?: NativeLogin;
+    private recovery?: Recovery;
     private deviceLogin?: AbortController;
     private loginFallback?: 'native-terminal' | 'api-key';
     private secretJob?: Promise<void>;
@@ -83,6 +111,7 @@ export class OnboardingSession {
     private stopped = false;
     private discovery: HarnessDiscovery = { installed: [] };
     private preparedLocal?: LocalSetupResult;
+    private localProgress = new Map<string, string>();
 
     public constructor(
         private readonly staging: Project,
@@ -92,13 +121,17 @@ export class OnboardingSession {
         private readonly finish: (draft: OnboardingDraft, save: (patch: Partial<OnboardingDraft>) => Promise<void>, local?: LocalSetupResult) => Promise<void>,
     ) {
         this.draft = draft;
+        // Start warming the cache while the owner is still writing the brief, without delaying the brief itself.
+        if (draft.step === 'intent') void readOllamaLibrary(env, { maxWaitMs: 0 }).catch(() => undefined);
     }
 
     /** Reads an authenticated client's current prompt without changing the draft. */
     public state(): OnboardingState {
         if (this.draft.step === 'done') return completedOnboarding;
         const prompt = this.nativeLogin?.checking ? undefined : this.login ?? this.prompt();
-        return { status: prompt ? 'pending' : 'working', deferred: false, canDefer: false, activity: this.draft.activity ?? [], progress: null,
+        const activity = (this.draft.activity ?? []).map((item) => item.status === 'running' && this.localProgress.has(item.id)
+            ? { ...item, detail: this.localProgress.get(item.id)! } : item);
+        return { status: prompt ? 'pending' : 'working', deferred: false, canDefer: false, activity, progress: null,
             prompt: prompt ? { ...prompt, details: prompt.details ?? [], alternatives: prompt.alternatives ?? [] } : null };
     }
 
@@ -115,7 +148,9 @@ export class OnboardingSession {
 
     /** Switches a running device-code sign-in to the same adapter's native terminal. */
     public useTerminal(promptId: unknown): void {
-        if (!this.deviceLogin || this.login?.id !== promptId) throw new PtbkError('The sign-in step has changed.', { kind: 'conflict' });
+        if (!this.deviceLogin || this.deviceLogin.signal.aborted || !this.login || this.login.id !== promptId) {
+            throw new PtbkError('The sign-in step has changed.', { kind: 'conflict' });
+        }
         this.loginFallback = 'native-terminal';
         this.deviceLogin.abort();
     }
@@ -191,7 +226,9 @@ export class OnboardingSession {
 
     /** A restarted worker reissues its picker because the installed tools and the model estimate may have changed. */
     public async refreshHarnessPrompt(): Promise<void> {
-        if (this.draft.step === 'harnesses') await this.next('harnesses', { error: this.draft.error, deferred: this.draft.deferred });
+        if (['harnesses', 'local-models', 'local-model-ids'].includes(this.draft.step)) {
+            await this.next(this.draft.step, { error: this.draft.error, deferred: this.draft.deferred });
+        }
     }
 
     /** Recovers a persisted preparation or publication operation. */
@@ -224,6 +261,20 @@ export class OnboardingSession {
             if (!prompt || reply.promptId !== prompt.id) throw new PtbkError('The onboarding prompt has changed.', { kind: 'conflict' });
             if (reply.action === 'alternative') {
                 const alternative = prompt.alternatives?.find(item => item.id === reply.alternativeId && item.href === null);
+                if (alternative?.id === SKIP_HARNESS) {
+                    await this.skipCurrentHarness();
+                    return this.state();
+                }
+                if (alternative?.id === 'skip-local-models' && this.draft.step === 'local-models') {
+                    await this.beginPreparation((this.draft.harnesses ?? []).filter((id) => id !== LOCAL_MODELS));
+                    this.drive();
+                    return this.state();
+                }
+                if (alternative?.id === 'refresh-local-models' && this.draft.step === 'local-models') {
+                    this.discovery = await discoverHarnessChoices(this.env);
+                    await this.next('local-models');
+                    return this.state();
+                }
                 if (alternative?.id === 'api-key' && this.deviceLogin) {
                     this.loginFallback = 'api-key';
                     this.deviceLogin.abort();
@@ -244,7 +295,8 @@ export class OnboardingSession {
                     return this.state();
                 }
                 if (!prompt.canGoBack) throw new PtbkError('There is no earlier prompt.', { kind: 'usage' });
-                const back = { harnesses: 'intent', prepare: 'harnesses', title: 'harnesses', folder: 'title', review: 'folder' } as const;
+                const back = { harnesses: 'intent', 'local-models': 'harnesses', 'local-model-ids': 'local-models', prepare: 'harnesses',
+                    title: this.draft.harnesses?.includes(LOCAL_MODELS) ? 'local-models' : 'harnesses', folder: 'title', review: 'folder' } as const;
                 const previous = back[this.draft.step as keyof typeof back];
                 if (!previous) throw new PtbkError('There is no earlier prompt.', { kind: 'usage' });
                 this.cancelPreparation();
@@ -270,7 +322,20 @@ export class OnboardingSession {
                         if (ids.length > MAX_ONBOARDING_FILES || (await Promise.all(ids.map((id) => this.uploads.get(id)))).some((file) => !file)) {
                             await this.next('intent', { error: 'Use up to 20 uploaded files from this initialization.' });
                         } else {
-                            await this.next('harnesses', { intent: reply.answer.text, fileIds: ids, title: undefined, folder: undefined });
+                            await this.next('harnesses', { intent: reply.answer.text, fileIds: ids, title: undefined, projectLanguage: undefined, folder: undefined });
+                        }
+                    } else if (this.draft.step === 'local-model-ids') {
+                        const models = customOllamaModels(reply.answer.text);
+                        if (!models) await this.next('local-model-ids', { error: 'Enter local Ollama model names or tags, separated by commas. Cloud tags and URLs are not accepted.' });
+                        else {
+                            const options = localModelOptions(this.discovery, this.draft.localModels);
+                            const selections = new Map((this.draft.localModels ?? []).map((item) => [localModelChoiceId(item), item]));
+                            for (const model of models) {
+                                const selection: LocalModelSelection = options.find((item) => item.selection.runtime === 'OLLAMA' && item.selection.model.toLowerCase() === model.toLowerCase())?.selection
+                                    ?? { runtime: 'OLLAMA', model, download: true };
+                                selections.set(localModelChoiceId(selection), selection);
+                            }
+                            await this.acceptLocalModels([...selections.values()]);
                         }
                     } else if (this.draft.step === 'title') {
                         const title = label(reply.answer.text).slice(0, 80);
@@ -287,16 +352,19 @@ export class OnboardingSession {
                 }
                 case 'choice': {
                     const ids = [...new Set(reply.answer.choiceIds)];
+                    const step = this.draft.step === 'local-models' ? 'local-models' : 'harnesses';
                     if (prompt.kind !== 'choice' || !ids.length || ids.some((id) => !prompt.choices.some((choice) => choice.id === id && !choice.disabled))) {
-                        await this.next('harnesses', { harnesses: ids.filter(id => prompt.kind === 'choice' && prompt.choices.some(choice => choice.id === id && !choice.disabled)), activity: [], error: 'Choose at least one available harness.' });
+                        if (step === 'local-models') await this.next(step, { error: 'Choose at least one available local model.' });
+                        else await this.next(step, { harnesses: ids.filter(id => prompt.kind === 'choice' && prompt.choices.some(choice => choice.id === id && !choice.disabled)),
+                            activity: [], error: 'Choose at least one available harness.' });
+                    } else if (step === 'local-models') {
+                        const selections = localModelOptions(this.discovery, this.draft.localModels)
+                            .filter((item) => ids.includes(localModelChoiceId(item.selection))).map((item) => item.selection);
+                        if (ids.includes(CUSTOM_LOCAL_MODELS)) await this.next('local-model-ids', { localModels: selections });
+                        else await this.acceptLocalModels(selections);
                     } else {
-                        const plan = ids.includes(LOCAL_MODELS) ? this.discovery.localPlan : undefined;
-                        if (ids.includes(LOCAL_MODELS) && !plan?.model) {
-                            await this.next('harnesses', { harnesses: ids, error: plan?.recommendation.incompatibility ?? 'Local model discovery did not find a suitable model. Check the engine host or choose another tool.' });
-                            break;
-                        }
-                        this.preparedLocal = undefined;
-                        await this.next('prepare', { harnesses: ids, activity: [], localModel: plan?.model ? { runtime: plan.runtime, model: plan.model, download: plan.steps.download } : undefined });
+                        if (ids.includes(LOCAL_MODELS)) await this.next('local-models', { harnesses: ids, activity: [] });
+                        else await this.beginPreparation(ids);
                     }
                     break;
                 }
@@ -304,8 +372,11 @@ export class OnboardingSession {
                     if (this.nativeLogin) {
                         const login = this.nativeLogin;
                         if (!reply.answer.confirmed) {
-                            this.cancelPreparation();
-                            await this.next('harnesses', { activity: [] });
+                            if (this.recovery?.canSkip) await this.skipCurrentHarness();
+                            else {
+                                this.cancelPreparation();
+                                await this.next('harnesses', { activity: [] });
+                            }
                         } else if (!login.checking) {
                             login.checking = true;
                             try {
@@ -360,18 +431,39 @@ export class OnboardingSession {
         this.job = undefined;
         this.nativeLogin?.terminal.close();
         this.nativeLogin = undefined;
+        this.recovery = undefined;
         this.deviceLogin = undefined;
         this.login = undefined;
         this.secretReturn = undefined;
         this.returnCode = undefined;
         this.loginFallback = undefined;
+        this.localProgress.clear();
+    }
+
+    /** The skip is durable before closing the current sign-in or opening the next one. */
+    private async skipCurrentHarness(): Promise<void> {
+        const recovery = this.recovery;
+        if (!recovery?.canSkip || recovery.abort.signal.aborted) throw new PtbkError('Choose an offered action for this prompt.', { kind: 'usage' });
+        const { id, displayName } = recovery.plugin;
+        await this.save({
+            harnesses: this.draft.harnesses?.filter(selected => selected !== id),
+            activity: withActivity(this.draft.activity, { id: id + '-check', label: displayName, status: 'skipped', detail: null }),
+        });
+        recovery.abort.abort();
+        this.login = undefined;
+    }
+
+    /** Offered only while a different tool is verified or still has a sign-in step ahead. */
+    private skipAlternative(): NonNullable<OnboardingPrompt['alternatives']> {
+        return this.recovery?.canSkip ? [{ id: SKIP_HARNESS, label: skipLabel(this.recovery.plugin), description: null, href: null }] : [];
     }
 
     /** Collects the key through the owner-only secret input shared by all setup clients. */
     private showKeyPrompt(prompt: OnboardingPrompt, key: { label: string; url: string }): void {
         this.secretReturn = prompt;
         this.login = { id: randomUUID(), kind: 'secret', title: key.label, question: 'Enter your provider API key.', label: key.label,
-            helpUrl: key.url, placeholder: null, hint: 'The engine verifies the key without putting it in the setup draft or history.', error: null, canGoBack: true };
+            helpUrl: key.url, placeholder: null, hint: 'The engine verifies the key without putting it in the setup draft or history.', error: null, canGoBack: true,
+            alternatives: this.skipAlternative() };
     }
 
     /** Gives the owner the native terminal and any supported explicit key, then checks the chosen account. */
@@ -383,17 +475,18 @@ export class OnboardingSession {
         const completed = new Promise<PreparatoryCall | undefined>((resolve) => { finish = resolve; });
         const { label: keyLabel, url } = plugin.setupApiKey ?? {};
         const options = { promptId, harness: plugin.displayName, instructions: method.instructions,
-            ...(keyLabel && url ? { apiKey: { label: keyLabel, url } } : {}) };
+            ...(keyLabel && url ? { apiKey: { label: keyLabel, url } } : {}),
+            ...(this.recovery?.canSkip ? { skipLabel: skipLabel(plugin) } : {}) };
         const login = { terminal, finish, options, context, plugin, checking: false };
         this.nativeLogin = login;
         this.login = { id: promptId, title: plugin.displayName + ' sign-in', kind: 'confirm', canGoBack: true, error: diagnostic ?? null,
             question: options.apiKey ? 'Connect a provider API key or sign in in the native terminal.' : 'Sign in in the native terminal.',
-            confirmLabel: 'Check sign-in', declineLabel: 'Choose AI tools',
+            confirmLabel: 'Check sign-in', declineLabel: options.skipLabel ?? 'Choose AI tools',
             alternatives: [
                 ...(options.apiKey ? [{ id: 'api-key', label: 'Use an API key instead', description: null, href: null }] : []),
                 { id: 'native-terminal', label: 'Sign in in a terminal instead', description: null, href: HARNESS_TERMINAL_PATH },
             ],
-            hint: 'Open the sign-in page on this engine at ' + HARNESS_TERMINAL_PATH };
+            hint: null };
         if (this.loginFallback === 'api-key' && options.apiKey) this.showKeyPrompt(this.login, options.apiKey);
         this.loginFallback = undefined;
         const cancel = (): void => finish();
@@ -419,7 +512,7 @@ export class OnboardingSession {
         this.deviceLogin = abort;
         try {
             return await presentHarnessChallenge(plugin, context, method, AbortSignal.any([signal, abort.signal]), diagnostic, Boolean(plugin.setupApiKey), (prompt, submit) => {
-                this.login = prompt;
+                this.login = { ...prompt, alternatives: [...(prompt.alternatives ?? []), ...this.skipAlternative()] };
                 this.returnCode = submit && { promptId: prompt.id, submit };
             });
         } finally {
@@ -433,8 +526,30 @@ export class OnboardingSession {
 
     /** Keeps answers, defaults and busy phases in the same order for every client. */
     private async next(step: OnboardingDraft['step'], patch: Partial<OnboardingDraft> = {}): Promise<void> {
-        if (step === 'harnesses') this.discovery = await discoverHarnessChoices(this.env);
+        if (step === 'harnesses' || (['local-models', 'local-model-ids'].includes(step) && (!this.discovery.pickers || this.draft.step === 'prepare'
+            || (this.draft.step === 'harnesses' && !this.discovery.pickers.some((picker) => picker.libraryAvailable))))) {
+            this.discovery = await discoverHarnessChoices(this.env);
+        }
         await this.save({ step, promptId: randomUUID(), deferred: false, error: undefined, ...patch });
+    }
+
+    /** Freeze exact, explicitly selected artifacts before any installation, model download or execution. */
+    private async beginPreparation(harnesses: readonly string[], localModels?: readonly LocalModelSelection[]): Promise<void> {
+        this.preparedLocal = undefined;
+        await this.next('prepare', { harnesses, localModels, localModel: undefined, readyLocalModels: undefined, activity: [] });
+    }
+
+    /** Validate the total known storage for this selection before any model download starts. */
+    private async acceptLocalModels(selections: readonly LocalModelSelection[]): Promise<void> {
+        const disk = this.discovery.hardware?.freeDiskBytes;
+        const estimate = estimatedSelectedDownload(selections);
+        const error = !selections.length ? 'Choose at least one local model.'
+            : selections.length > MAX_LOCAL_MODEL_SELECTIONS ? 'Select up to ' + MAX_LOCAL_MODEL_SELECTIONS + ' local models now. More can be added later.'
+            : disk !== undefined && estimate.bytes * 1.1 > disk
+                ? 'The selected downloads need about ' + formatBytes(estimate.bytes) + ' before installation overhead. The engine host has ' + formatBytes(disk) + ' free. Select fewer models.'
+                : undefined;
+        if (error) await this.next('local-models', { localModels: selections.slice(0, 31), error });
+        else await this.beginPreparation(this.draft.harnesses ?? [LOCAL_MODELS], selections);
     }
 
     /** Saves before exposing the next state to any client. */
@@ -448,10 +563,7 @@ export class OnboardingSession {
     private async noteActivity(signal: AbortSignal, id: string, label: string, status: OnboardingActivity['status'], detail: string | null = null): Promise<void> {
         await this.exclusive(async () => {
             signal.throwIfAborted();
-            const previous = this.draft.activity ?? [];
-            const entry = { id, label, status, detail };
-            const activity = previous.some(item => item.id === id) ? previous.map(item => item.id === id ? entry : item) : [...previous, entry];
-            await this.save({ activity: activity.slice(-16) });
+            await this.save({ activity: withActivity(this.draft.activity, { id, label, status, detail }) });
         });
     }
 
@@ -469,22 +581,55 @@ export class OnboardingSession {
         const text = { ...base, kind: 'text' as const, required: true, multiline: false, attachments: false, placeholder: null };
         switch (step) {
             case 'intent':
-                return { ...text, title: 'Project brief', question: 'What are you working on?', initial: intent ?? '', required: false, multiline: true, attachments: true, hint: fileIds?.length ? String(fileIds.length) + ' attachments are saved. New uploads are added after them.' : 'You can attach files. A blank brief creates a skeleton with a readiness review.' };
+                return {
+                    ...text,
+                    title: projectSetupCopy.introduction.title,
+                    question: projectSetupCopy.introduction.question,
+                    placeholder: projectSetupCopy.introduction.placeholder,
+                    initial: intent ?? '',
+                    required: false,
+                    multiline: true,
+                    attachments: true,
+                    hint: fileIds?.length
+                        ? String(fileIds.length) + ' attachments are saved. New uploads are added after them.'
+                        : projectSetupCopy.introduction.emptyHint,
+                };
             case 'harnesses':
-                return { ...base, kind: 'choice', title: 'Harnesses', question: 'Which harnesses should run this project?', multiple: true,
-                    hint: 'Choosing a harness authorizes installation for the engine user if needed. The engine checks sign-in and tests the selected tools.',
+                return { ...base, kind: 'choice', title: 'Harnesses', question: 'Which tools should run this project?', multiple: true,
+                    hint: 'Choose hosted tools, local models, or both. Local models run on the engine host without a cloud login.',
                     ...harnessChoices(this.discovery, harnesses) };
+            case 'local-models':
+                return { ...base, kind: 'choice', title: 'Local models', question: 'Which local models should this project use?', multiple: true,
+                    hint: 'Choose up to ' + MAX_LOCAL_MODEL_SELECTIONS + ' models. Continuing authorizes the listed downloads and any missing local runtime or harness needed to test them.',
+                    details: this.discovery.hardware ? [{ label: 'Engine host', text: this.discovery.hardware.summary }] : [],
+                    alternatives: [
+                        ...(!this.discovery.pickers?.some((picker) => picker.libraryAvailable) ? [
+                            { id: 'refresh-local-models', label: 'Refresh Ollama suggestions', description: null, href: null },
+                        ] : []),
+                        ...(harnesses?.some((choice) => choice !== LOCAL_MODELS) ? [
+                            { id: 'skip-local-models', label: 'Continue without local models', description: null, href: null },
+                        ] : []),
+                    ],
+                    ...localModelChoices(this.discovery, this.draft.localModels) };
+            case 'local-model-ids':
+                return { ...text, title: 'Add Ollama models', question: 'Which Ollama model names or tags do you want to test?',
+                    hint: 'Separate multiple names with commas. Download sizes for unknown tags will not be available in advance.',
+                    initial: '', placeholder: 'qwen3:4b, ministral-3:3b' };
             case 'title':
                 return { ...text, title: 'Project name', question: 'What should this project be called?', initial: title ?? 'My project' };
             case 'folder':
                 return { ...text, title: 'Project folder', question: 'Choose a new folder name in your Promptbook projects home.', initial: folder ?? 'my-project' };
-            case 'review':
-                return { ...base, kind: 'confirm', title: 'Create and start', question: 'Create ' + title + ' in ' + folder + ' and start its agenda?',
-                    hint: 'The engine will save the brief and attachments in the project and create the first task for Expert.',
-                    confirmLabel: 'Create and start', declineLabel: 'Review folder',
+            case 'review': {
+                const skipped = this.draft.activity?.filter(item => item.status === 'skipped').map(item => item.label);
+                return { ...base, kind: 'confirm', title: projectSetupCopy.review.title, question: projectSetupCopy.review.body,
+                    confirmLabel: projectSetupCopy.review.confirm, declineLabel: projectSetupCopy.review.editFolder,
                     details: [{ label: 'Project', text: title ?? 'My project' }, { label: 'Folder', text: folder ?? 'my-project' },
-                        { label: 'AI tools', text: (harnesses ?? []).map(selectionLabel).join(', ') || 'None' },
+                        { label: 'AI tools', text: (harnesses ?? []).filter((choice) => choice !== LOCAL_MODELS).map(selectionLabel).concat(
+                            (this.draft.readyLocalModels ?? (this.draft.localModel ? [this.draft.localModel] : [])).map((item) => item.model + ' on ' + runtimeVariantLabel(item.runtime)),
+                        ).join(', ').slice(0, 2000) || 'None' },
+                        ...(skipped?.length ? [{ label: 'Skipped AI tools', text: skipped.join(', ') }] : []),
                         ...(this.draft.walletProblem ? [{ label: 'Wallet', text: this.draft.walletProblem }] : [])] };
+            }
             case 'publish':
             case 'published':
                 return error ? { ...base, canGoBack: false, kind: 'confirm', title: 'Finish setup', question: 'Retry finishing the project setup?', confirmLabel: 'Retry', declineLabel: 'Later' } : undefined;
@@ -501,7 +646,10 @@ export class OnboardingSession {
         const abort = new AbortController();
         const done = Promise.resolve().then(async () => {
             if (step === 'prepare') await this.prepare(start, abort.signal);
-            else await this.finish(this.draft, (patch) => this.exclusive(() => this.save(patch)), this.preparedLocal);
+            else {
+                const local = this.preparedLocal ?? (step === 'create' ? await this.restoreLocal(start, abort.signal) : undefined);
+                await this.finish(this.draft, (patch) => this.exclusive(() => this.save(patch)), local);
+            }
         }).catch(async (error: unknown) => {
             if (abort.signal.aborted) return;
             await this.exclusive(async () => {
@@ -525,10 +673,10 @@ export class OnboardingSession {
         this.job = { abort };
     }
 
-    /** Prepares the model shown in the picker and checks its credential-free route on this host. */
-    private async prepareLocal(start: OnboardingDraft, signal: AbortSignal): Promise<LocalSetupResult> {
-        const choices = start.localModel;
-        if (!choices) throw new Error('Choose the local model again to confirm its disk requirements.');
+    /** Prepares one accepted model and checks its credential-free route on this host. */
+    private async prepareLocal(selection: LocalModelSelection, signal: AbortSignal, onProgress?: (progress: LocalSetupProgress) => void): Promise<LocalSetupResult> {
+        // Different endpoints need distinct connections, but every model on one runtime shares the same one.
+        const choices = { ...selection, ...(selection.runtime === 'LM_STUDIO' ? { connectionName: 'codex-lm-studio-local' } : {}) };
         const discover = async () => planLocalSetup(await discoverLocalSetup(this.env, [], { signal }), [], choices);
         let plan = await discover();
         const plugin = harnessPlugin(harnessPluginId(plan.harness))!;
@@ -541,103 +689,200 @@ export class OnboardingSession {
         }
         signal.throwIfAborted();
         if (!choices.download && plan.steps.download) throw new Error('The previously downloaded model is missing. Review its updated disk requirement.');
-        return await prepareLocalSetup(this.env, plan, { accepted: true, signal });
+        return await prepareLocalSetup(this.env, plan, { accepted: true, signal, onProgress });
     }
 
-    /** Installs or checks the chosen native harnesses, then offers an editable project name. */
-    private async prepare(start: OnboardingDraft, signal: AbortSignal): Promise<void> {
-        const problems: string[] = [];
-        let name: Awaited<ReturnType<typeof proposeProjectName>> | undefined;
-        let ready = false;
-        for (const id of start.harnesses ?? []) {
+    /** An interrupted publication rechecks one previously ready artifact per runtime without pulling it again. */
+    private async restoreLocal(start: OnboardingDraft, signal: AbortSignal): Promise<LocalSetupResult | undefined> {
+        const saved = start.readyLocalModels ?? [];
+        if (!saved.length) return undefined;
+        const results: LocalSetupResult[] = [];
+        for (const selection of saved) {
+            if (results.some((item) => item.plan.runtime === selection.runtime)) continue;
+            const result = await this.prepareLocal({ ...selection, download: false }, signal);
+            if (result.status !== 'ready') throw new Error(selection.model + ' is no longer ready on this engine host. Return to local model selection and retry. ' + result.summary);
+            results.push(result);
+        }
+        return combineLocalSetupResults(results);
+    }
+
+    /** Checks one tool without starting a sign-in or writing the engine user's credentials. */
+    private async checkHarness(plugin: HarnessPlugin, signal: AbortSignal, install: typeof installHarness): Promise<HarnessCheck> {
+        const { id, displayName } = plugin;
+        const checking = 'Check ' + displayName;
+        const installing = 'Install ' + displayName;
+        await this.noteActivity(signal, id + '-check', checking, 'running');
+        try {
+            const native = harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal);
+            const api = await readPreparedApiHarness(this.staging.root, plugin);
+            const context = api ? harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal, api) : native;
+            let inspection = await plugin.inspect(context);
             signal.throwIfAborted();
-            if (id === LOCAL_MODELS) {
-                const activity = 'Prepare local models';
-                await this.noteActivity(signal, id, activity, 'running');
+            if (!inspection.installed && plugin.npmPackage) {
+                const result = await install(plugin, native);
+                inspection = await plugin.inspect(context);
+                const failed = result.outcome !== 'installed' || !inspection.installed || inspection.problem === 'unstartable';
+                await this.noteActivity(signal, id + '-install', installing, failed ? 'failed' : 'done', failed ? 'The CLI installation could not be verified.' : null);
+            }
+            if (!inspection.installed || inspection.problem === 'unstartable') {
+                return { canSignIn: false, diagnostic: label([inspection.summary, inspection.nextAction].filter(Boolean).join(' ')) };
+            }
+            const checked = await verifyHarness(plugin, context, inspection, 45_000);
+            if (!checked.call) return { canSignIn: true, diagnostic: checked.diagnostic, usedApiKey: Boolean(api) };
+            await this.noteActivity(signal, id + '-check', checking, 'done');
+            return { call: checked.call };
+        } catch {
+            signal.throwIfAborted();
+            const entry = this.draft.activity?.find(item => item.id === id + '-install');
+            if (entry?.status === 'running') await this.noteActivity(signal, entry.id, entry.label, 'failed', 'The installation did not complete. Retry or check the engine host.');
+            return { canSignIn: false, diagnostic: 'The tool could not be prepared and verified.' };
+        }
+    }
+
+    /** Handles one unresolved sign-in. Its signal can end just this tool, including a running native device flow. */
+    private async recoverHarness(plugin: HarnessPlugin, checked: Extract<HarnessCheck, { canSignIn: boolean }>, signal: AbortSignal): Promise<PreparatoryCall | undefined> {
+        const native = harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal);
+        const methods = await harnessLoginMethods(plugin, native, 'remote');
+        signal.throwIfAborted();
+        const challenge = methods.find((method) => method.deviceChallenge || method.returnChallenge);
+        let diagnostic = checked.diagnostic;
+        if (challenge && !checked.usedApiKey) {
+            const loginProblem = await this.presentSignIn(plugin, native, challenge, signal, diagnostic);
+            signal.throwIfAborted();
+            if (!this.loginFallback) {
+                const recheck = await verifyHarness(plugin, native, await plugin.inspect(native), 45_000);
+                if (recheck.call) return recheck.call;
+                diagnostic = loginProblem ?? recheck.diagnostic;
+            }
+        }
+        const terminal = methods.find((method) => method.remote && !method.deviceChallenge) ?? methods[0] ?? {
+            id: 'native', label: 'Native sign-in', args: [], remote: false, terminal: 'inherit' as const,
+            instructions: plugin.loginHint,
+        };
+        return await this.waitForNativeLogin(plugin, native, terminal, signal, diagnostic);
+    }
+
+    /** Runs independent probes concurrently, then presents at most one unresolved sign-in at a time. */
+    private async prepare(start: OnboardingDraft, signal: AbortSignal): Promise<void> {
+        const selected = start.harnesses ?? [];
+        const problems: string[] = [];
+        const ready = new Set<string>();
+        const calls = new Map<string, PreparatoryCall>();
+        // All these packages install into the same global npm prefix. Do not let two writers contend there.
+        let installs: Promise<unknown> = Promise.resolve();
+        const install: typeof installHarness = (plugin, context) => {
+            const next = installs.then(async () => {
+                signal.throwIfAborted();
+                await this.noteActivity(signal, plugin.id + '-install', 'Install ' + plugin.displayName, 'running');
+                return await installHarness(plugin, context);
+            });
+            installs = next.catch(() => undefined);
+            return next;
+        };
+        const checks = await Promise.allSettled(selected.filter(id => id !== LOCAL_MODELS).map(async id => {
+            const plugin = harnessPlugin(id)!;
+            return { plugin, result: await this.checkHarness(plugin, signal, install) };
+        }));
+        signal.throwIfAborted();
+        const unresolved: { plugin: HarnessPlugin; result: Extract<HarnessCheck, { canSignIn: boolean }> }[] = [];
+        for (const outcome of checks) {
+            if (outcome.status === 'rejected') throw outcome.reason;
+            const { plugin, result } = outcome.value;
+            if ('call' in result) {
+                ready.add(plugin.id);
+                calls.set(plugin.id, result.call);
+            } else if (result.canSignIn) unresolved.push({ plugin, result });
+            else {
+                await this.noteActivity(signal, plugin.id + '-check', 'Check ' + plugin.displayName, 'failed', result.diagnostic);
+                problems.push(plugin.displayName + ': ' + result.diagnostic);
+            }
+        }
+        // Local setup may install the same CLI and pull a model. Finish it before offering sign-in, so a ready local
+        // model can also let the owner skip the last hosted tool.
+        const readyLocalModels: LocalModelSelection[] = [];
+        if (selected.includes(LOCAL_MODELS)) {
+            const localResults: LocalSetupResult[] = [];
+            const selections = start.localModels ?? (start.localModel ? [start.localModel] : []);
+            for (const selection of selections) {
+                const activityId = localModelChoiceId(selection);
+                const activity = ('Prepare ' + selection.model + ' on ' + runtimeVariantLabel(selection.runtime)).slice(0, 256);
+                await this.noteActivity(signal, activityId, activity, 'running');
                 try {
-                    const result = await this.prepareLocal(start, signal);
+                    const result = await this.prepareLocal(selection, signal, (progress) => {
+                        if (signal.aborted) return;
+                        const bytes = progress.completedBytes === undefined ? '' : ' · ' + formatBytes(progress.completedBytes)
+                            + (progress.totalBytes === undefined ? '' : ' of ' + formatBytes(progress.totalBytes));
+                        this.localProgress.set(activityId, label(progress.message + bytes));
+                    });
                     signal.throwIfAborted();
                     if (result.status !== 'ready') throw new Error(result.summary);
-                    this.preparedLocal = result;
-                    ready = true;
-                    await this.noteActivity(signal, id, activity, 'done', result.summary);
-                    if (!name && !start.title && start.intent?.trim()) {
-                        const local = await localPreparatoryCall(this.env, result.plan, this.staging.root, { signal }).catch(() => undefined);
-                        if (local?.call) name = await proposeProjectName(local.call, start.intent).catch(() => undefined);
-                    }
+                    localResults.push(result);
+                    readyLocalModels.push({ ...selection, download: false });
+                    ready.add(LOCAL_MODELS);
+                    const limits = result.capabilities.filter((item) => item.outcome !== 'supported').map((item) => item.name + ': ' + item.summary);
+                    await this.noteActivity(signal, activityId, activity, 'done', label([result.summary, ...limits].join(' ')));
                 } catch (error) {
                     signal.throwIfAborted();
                     const reason = label(errorMessage(error));
-                    problems.push(selectionLabel(id) + ': ' + reason);
-                    await this.noteActivity(signal, id, activity, 'failed', reason);
+                    problems.push(selection.model + ': ' + reason);
+                    await this.noteActivity(signal, activityId, activity, 'failed', reason);
+                } finally {
+                    this.localProgress.delete(activityId);
                 }
-                continue;
             }
-            const plugin = harnessPlugin(id)!;
-            await this.noteActivity(signal, id + '-check', 'Check ' + plugin.displayName, 'running');
+            this.preparedLocal = combineLocalSetupResults(localResults);
+        }
+        for (const [index, { plugin, result }] of unresolved.entries()) {
+            signal.throwIfAborted();
+            const recovery = { plugin, abort: new AbortController(), canSkip: ready.size > 0 || index < unresolved.length - 1 };
+            this.recovery = recovery;
+            let problem = result.diagnostic;
             try {
-                const native = harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal);
-                const api = await readPreparedApiHarness(this.staging.root, plugin);
-                const context = api ? harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal, api) : native;
-                let inspection = await plugin.inspect(context);
-                signal.throwIfAborted();
-                if (!inspection.installed && plugin.npmPackage) {
-                    await this.noteActivity(signal, id + '-install', 'Install ' + plugin.displayName, 'running');
-                    await installHarness(plugin, native);
-                    await this.noteActivity(signal, id + '-install', 'Install ' + plugin.displayName, 'done');
-                    inspection = await plugin.inspect(context);
-                }
-                const checked = await verifyHarness(plugin, context, inspection);
-                let call = checked.call;
-                let diagnostic = checked.diagnostic;
-                if (!call && inspection.installed) {
-                    const methods = await harnessLoginMethods(plugin, native, 'remote');
-                    signal.throwIfAborted();
-                    const device = methods.find((method) => method.deviceChallenge || method.returnChallenge);
-                    if (device && !api) {
-                        const loginProblem = await this.presentSignIn(plugin, native, device, signal, diagnostic);
-                        signal.throwIfAborted();
-                        if (!this.loginFallback) {
-                            const recheck = await verifyHarness(plugin, native, await plugin.inspect(native));
-                            call = recheck.call;
-                            diagnostic = loginProblem ?? recheck.diagnostic;
-                        }
-                    }
-                    if (!call) {
-                        const terminal = methods.find((method) => method.remote && !method.deviceChallenge) ?? methods[0] ?? {
-                            id: 'native', label: 'Native sign-in', args: [], remote: false, terminal: 'inherit' as const,
-                            instructions: plugin.loginHint,
-                        };
-                        call = await this.waitForNativeLogin(plugin, native, terminal, signal, diagnostic);
-                    }
-                }
-                if (!call) {
-                    const detail = diagnostic ?? 'The engine could not verify a real provider response.';
-                    problems.push(plugin.displayName + ': ' + detail);
-                    await this.noteActivity(signal, id + '-check', 'Check ' + plugin.displayName, 'failed', detail);
+                const call = await this.recoverHarness(plugin, result, AbortSignal.any([signal, recovery.abort.signal]));
+                if (call) {
+                    await this.noteActivity(signal, plugin.id + '-check', 'Check ' + plugin.displayName, 'done');
+                    ready.add(plugin.id);
+                    calls.set(plugin.id, call);
                     continue;
-                }
-                await this.noteActivity(signal, id + '-check', 'Check ' + plugin.displayName, 'done');
-                ready = true;
-                if (!name && !start.title && start.intent?.trim()) {
-                    name = await proposeProjectName(call, start.intent).catch(() => undefined);
                 }
             } catch {
                 signal.throwIfAborted();
-                const installing = this.draft.activity?.find(item => item.id === id + '-install');
-                if (installing?.status === 'running') await this.noteActivity(signal, installing.id, installing.label, 'failed', 'The installation did not complete. Retry or check the engine host.');
-                await this.noteActivity(signal, id + '-check', 'Check ' + plugin.displayName, 'failed', 'The tool could not be prepared and verified.');
-                problems.push(plugin.displayName + ': preparation did not complete.');
+                if (recovery.abort.signal.aborted) continue;
+                problem = 'The sign-in could not be prepared and verified.';
+            } finally {
+                if (this.recovery === recovery) {
+                    this.recovery = undefined;
+                    this.loginFallback = undefined;
+                }
+            }
+            await this.noteActivity(signal, plugin.id + '-check', 'Check ' + plugin.displayName, 'failed', problem);
+            problems.push(plugin.displayName + ': ' + problem);
+        }
+        let name: Awaited<ReturnType<typeof proposeProjectName>> | undefined;
+        if (!start.title && start.intent?.trim()) {
+            for (const id of selected) {
+                signal.throwIfAborted();
+                const call = id === LOCAL_MODELS && this.preparedLocal?.status === 'ready'
+                    ? (await localPreparatoryCall(this.env, this.preparedLocal.plan, this.staging.root, { signal }).catch(() => undefined))?.call
+                    : calls.get(id);
+                if (call) name = await proposeProjectName(call, start.intent).catch(() => undefined);
+                if (name) break;
             }
         }
-        if (signal.aborted) return;
-        const walletProblem = ready && process.platform === 'linux'
+        const walletProblem = ready.size > 0 && process.platform === 'linux'
             ? await hostUnlock(this.env).problem().catch(() => 'Wallet credential protection could not be checked. Check the Wallet page after setup.')
             : undefined;
         await this.exclusive(async () => {
-            if (signal.aborted || this.draft.step !== 'prepare' || this.draft.promptId !== start.promptId || this.draft.harnesses !== start.harnesses) return;
-            if (!ready) await this.next('harnesses', { error: problems.join(' ').slice(0, 2000) || 'No selected harness passed its check.', deferred: this.draft.deferred });
-            else await this.next('title', { walletProblem: walletProblem && label(walletProblem).slice(0, 400), title: this.draft.title ?? name?.title ?? 'My project', folder: this.draft.folder ?? name?.folder ?? 'my-project', deferred: this.draft.deferred });
+            if (signal.aborted || this.draft.step !== 'prepare' || this.draft.promptId !== start.promptId) return;
+            if (!ready.size) {
+                const retry = selected.length === 1 && selected[0] === LOCAL_MODELS ? 'local-models' : 'harnesses';
+                await this.next(retry, { error: problems.join(' ').slice(0, 2000) || 'No selected tool passed its check.', deferred: this.draft.deferred });
+            } else await this.next('title', {
+                harnesses: selected.filter(id => ready.has(id)), localModel: readyLocalModels[0], readyLocalModels,
+                walletProblem: walletProblem && label(walletProblem).slice(0, 400), title: this.draft.title ?? name?.title ?? 'My project',
+                folder: this.draft.folder ?? name?.folder ?? 'my-project', deferred: this.draft.deferred,
+                projectLanguage: this.draft.projectLanguage !== undefined ? this.draft.projectLanguage : name?.projectLanguage,
+            });
         });
     }
 }

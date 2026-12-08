@@ -38,7 +38,7 @@ ptbk connect --onboarding <engine-id> --link '<pairing-url>'
 ptbk connect --onboarding <engine-id> --setup-link
 ~~~
 
-A single invocation can start the service, pair it and show the owner setup link. In an interactive terminal the paired initializer shows it automatically, with a QR, and opens it on the local desktop. `--setup-link` also requests explicit JSON output for automation; `--no-open` keeps it in the terminal.
+A single invocation can start the service, pair it and show the owner setup link. The paired initializer opens it in the default browser from an interactive local Windows, macOS or graphical Linux terminal. The terminal ends with a QR code and the full link, even when automatic opening is unavailable. `--setup-link` also requests explicit JSON output for automation; `--no-open` keeps it in the terminal.
 
 The human-readable result directs paired installations to that first-access link and browser setup. It explicitly confirms pairing before project setup and presents `ptbk onboarding --id` as the terminal alternative. Closing the invoking terminal does not stop the background engine or discard the draft. JSON output and the standalone `init`/`connect` commands are unchanged.
 
@@ -62,7 +62,9 @@ Selecting a harness allows the engine to install it and verify a real response u
 
 A saved Gemini API authentication mode cannot satisfy a native Google login check. A failed real check shows the redacted CLI diagnostic and offers sign-in again, including when the provider had reported an active account.
 
-The wizard offers the native sign-in terminal when the user requests it or when the preferred code flow cannot complete. Only the engine owner can open `/_ptbk/harness-terminal`; this route no longer accepts API-key actions or renders a key form. The host CLI and desktop use private IPC for the same step. Each terminal runs as the engine user. On return, the wizard checks the chosen account before proceeding. A verified harness can propose the project name. Install/check activity reports actual running, done and failed outcomes, retaining failed additional harnesses on the next prompt. Returning to the tool choice cancels the previous check and clears its activity. Only the current choice may publish a prompt or verification result. An empty selection stays empty and asks the owner to select a tool. The review prompt lists project, folder and selected AI tools in `details`.
+The wizard offers the native sign-in terminal when the user requests it or when the preferred code flow cannot complete. Only the engine owner can open `/_ptbk/harness-terminal`; this route no longer accepts API-key actions or renders a key form. The host CLI and desktop use private IPC for the same step. Each terminal runs as the engine user. On return, the wizard checks the chosen account before proceeding.
+
+Automatic hosted CLI checks run concurrently, but npm installs in a setup share one writer and attended sign-ins are handled one at a time in selection order. The owner can skip the current sign-in or key prompt once a tool has passed, including a local model, or another sign-in still remains. A skip saves the reduced selection, ends only that sign-in and keeps the checks that already passed. If nothing can answer, setup returns to tool selection. An executable that cannot start is reported as an installation problem. Returning to the picker cancels the previous checks and clears their activity. The review prompt lists project, folder and verified AI tools in `details`, and names any tools the owner skipped.
 
 The final confirmation builds the project in private staging with the ordinary initializer. The engine publishes the chosen child folder under the projects home, preserves its existing App identity and passkeys, and starts its agenda. The connection can briefly reconnect during handoff. Browser and trace settings start with the defaults. Wallet and optional Git synchronization can be set up after creation.
 

@@ -154,6 +154,7 @@ export class LocalChats {
                             agent: learner.definition.name,
                             agentPath: learner.definition.relativePath,
                             note: input.note,
+                            language: this.settings.projectLanguage,
                             timeZone: setting<string>(this.settings, 'timezone'),
                             taken: this.catalog.index.names(),
                         });

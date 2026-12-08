@@ -412,6 +412,12 @@ export class AppConnection {
         const web = this.options.web;
         if (!web) return;
         const access = await this.projectAccess();
+        if (registration.ownerDisplayNameSuggestion !== undefined) {
+            const { ownerDisplayNameSuggestion, ...linked } = registration;
+            await access.stageOwnerDisplayNameSuggestion(ownerDisplayNameSuggestion);
+            await storeRegistration(this.options.directory, linked);
+            this.registration = linked;
+        }
         this.access = access;
         web.onAccess?.(access);
         this.origin = new EngineOrigin({

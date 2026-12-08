@@ -19,13 +19,14 @@ import { instanceEnvironment, nativeSetupTool } from '../../engine/harnesses.js'
 import { pluginDefaultRow } from '../../engine/routing.js';
 import { formatModelRow } from '../../book/model.js';
 import { redactUrl } from '../../engine/sync.js';
-import { discoverHarnessChoices, harnessChoices, LOCAL_MODELS, selectionLabel } from '../../onboarding/harness-choices.js';
+import { CUSTOM_LOCAL_MODELS, discoverHarnessChoices, harnessChoices, localModelChoices, localModelOptions, LOCAL_MODELS, selectionLabel, type HarnessDiscovery } from '../../onboarding/harness-choices.js';
 import type { PreparedApiHarness } from '../../onboarding/credentials.js';
 import { editDotEnv } from '../../tools/environment.js';
 import { applyToolOperationsToConfig, type ToolDraft, type ToolOperation } from '../../tools/operations.js';
 import { inspectBrowserTool } from '../../tools/readiness.js';
 import { describeProfileSource, harnessPluginId, harnessVariantOf, INFERENCE_RUNTIME_VARIANTS, toolRuntime, type BrowserToolRecord, type HarnessToolRecord, type InferenceRuntimeVariant, type ToolRecord } from '../../tools/model.js';
 import { INITIAL_ASSETS, INITIAL_SPECIFICATION, bootstrapTask, sampleReadme } from '../../project/defaults.js';
+import { inferProjectLanguage, projectLanguageOf, type ProjectLanguage } from '../../project/language.js';
 import { clearSetupDraft, readSetupDraft, saveSetupDraft } from '../../project/draft.js';
 import { prefixedSubject, commitPaths, inspectGit } from '../../project/git.js';
 import { ensureManifest, inspectLocalInstallation, installLocally, verifyGlobalAvailability } from '../../project/install.js';
@@ -45,11 +46,14 @@ import {
     traceIgnoreLines,
     type NestedStrategy,
 } from '../../project/setup.js';
+import { projectSetupCopy } from '../../onboarding/project-setup-copy.js';
 import { prepareCoreAgents } from '../../project/core-templates.js';
 import { canonicalPath, projectAt, type Project } from '../../project/workspace.js';
 import { HARNESS_PLUGINS, harnessPlugin } from '../../harness/registry.js';
-import { functionalCheck, proposeProjectName, type FunctionalCheck, type PreparatoryCall } from '../../harness/preparation.js';
-import { describeLocalPlan, discoverLocalSetup, localPreparatoryCall, planLocalSetup, prepareLocalSetup, type LocalSetupPlan, type LocalSetupResult } from '../../inference/setup.js';
+import { functionalCheck, proposeProjectName, type FunctionalCheck, type PreparatoryCall, type ProposedName } from '../../harness/preparation.js';
+import { formatBytes } from '../../inference/hardware.js';
+import { customOllamaModels, estimatedSelectedDownload, localModelChoiceId, MAX_LOCAL_MODEL_SELECTIONS, type LocalModelSelection } from '../../inference/picker.js';
+import { combineLocalSetupResults, describeLocalPlan, discoverLocalSetup, localPreparatoryCall, planLocalSetup, prepareLocalSetup, type LocalSetupChoices, type LocalSetupPlan, type LocalSetupResult } from '../../inference/setup.js';
 import { handOverCreated, intendedUser, missingDirectories, sharedProjectsRoot } from '../../common/user-home.js';
 import { kebabIdentifier } from '../../common/naming.js';
 import { WalletSubEngine, type WalletImportPreview, type WalletVerification } from '../../wallet/wallet.js';
@@ -135,7 +139,7 @@ type StepId = 'intent' | 'update' | 'destination' | 'installation' | 'harnesses'
  * Titles of the user-facing steps.
  */
 const STEP_TITLES: Readonly<Record<StepId, string>> = {
-    intent: 'What are you working on?',
+    intent: projectSetupCopy.introduction.title,
     update: 'Promptbook version',
     destination: 'Destination',
     installation: 'Installation',
@@ -144,7 +148,7 @@ const STEP_TITLES: Readonly<Record<StepId, string>> = {
     traces: 'Traces',
     wallet: 'Wallet',
     sync: 'Automatic synchronization',
-    review: 'Review, create and start',
+    review: projectSetupCopy.review.title,
 };
 
 /**
@@ -290,7 +294,7 @@ const NEUTRAL_TITLE = 'My project';
  *
  * @private command
  */
-export async function initializeProject(context: CommandContext, options: { projectRoot?: string; fromStart?: boolean; homeOnly?: boolean; embeddedHarness?: ToolDraft & Pick<HarnessToolRecord, 'type' | 'variant'>; prepared?: { readonly projectId?: string; readonly segments: readonly ComposedSegment[]; readonly title: string; readonly apiHarnesses?: ReadonlyMap<string, PreparedApiHarness>; readonly local?: LocalSetupResult; readonly localDownload?: boolean } } = {}): Promise<InitResult> {
+export async function initializeProject(context: CommandContext, options: { projectRoot?: string; fromStart?: boolean; homeOnly?: boolean; embeddedHarness?: ToolDraft & Pick<HarnessToolRecord, 'type' | 'variant'>; prepared?: { readonly projectId?: string; readonly segments: readonly ComposedSegment[]; readonly title: string; readonly projectLanguage?: ProjectLanguage | null; readonly apiHarnesses?: ReadonlyMap<string, PreparedApiHarness>; readonly local?: LocalSetupResult; readonly localDownload?: boolean } } = {}): Promise<InitResult> {
     const { terminal } = context;
     const { embeddedHarness } = options;
     const apiHarnesses = options.prepared?.apiHarnesses;
@@ -363,13 +367,15 @@ export async function initializeProject(context: CommandContext, options: { proj
         /** The project title of a new project (generated, neutral or edited in the final review). */
         title?: string;
         /** The latest generated name and the brief/harness it was generated for (a changed brief names it again). */
-        proposal?: { readonly key: string; readonly title: string; readonly folder: string };
+        proposal?: ProposedName & { readonly key: string };
         /** Whether the user edited the folder name in the final review (no longer replaced by the proposal). */
         folderChosen?: boolean;
         /** Whether the destination folder is a new child named by the wizard (editable in the final review). */
         folderEditable: boolean;
         /** The Local models choice: its plan and the outcome of its preparation (a ready one is reused after Back). */
         local?: { plan: LocalSetupPlan; result?: LocalSetupResult };
+        /** The owner's model choices are reused when returning to the picker after a failed check. */
+        localSelections?: readonly LocalModelSelection[];
     } = { purposeRecorded: false, root: option<string>(context, 'subfolder') ? resolve(base, option<string>(context, 'subfolder')!) : base, inspections: new Map(), newProject: false, checks: new Map(), folderEditable: false };
     const preparedLocal = options.prepared?.local;
     if (preparedLocal?.status === 'ready' && preparedLocal.check?.ok) {
@@ -404,17 +410,17 @@ export async function initializeProject(context: CommandContext, options: { proj
             shown.add('intent');
             const value = answered(
                 await composeRich(terminal, {
-                    frame: frame('intent', draft && !state.intent ? 'your saved draft is restored — edit or submit it' : 'tell me about it; I will set things up and start the first task'),
-                    question: 'What are you working on?',
-                    hint: 'Anything goes: a phrase, a full brief, long pasted text, images or other files. It is saved verbatim in specs/_initial.md and Expert turns it into the project. Leave it empty for a small skeleton with a readiness review.',
-                    placeholder: 'e.g. A weekly newsletter about local birds, published on our website…',
+                    frame: frame('intent', draft && !state.intent ? 'your saved draft is restored — edit or submit it' : 'a few words are enough'),
+                    question: projectSetupCopy.introduction.question,
+                    hint: projectSetupCopy.introduction.emptyHint,
+                    placeholder: projectSetupCopy.introduction.placeholder,
                     initial: state.intent?.segments ?? draft?.segments,
                     attachments: true,
                 }),
             );
             state.intent = { segments: value.segments, source: draft && !state.intent ? 'draft' : 'composer' };
             const attachments = value.segments.filter((segment) => segment.type === 'attachment').length;
-            answers.set('intent', blankIntent(value.segments) ? 'Intent: blank (a skeleton with a readiness review)' : `Intent: ${value.text.length} characters${attachments ? `, ${attachments} attachment${attachments === 1 ? '' : 's'}` : ''} → ${INITIAL_SPECIFICATION}`);
+            answers.set('intent', blankIntent(value.segments) ? 'Project description: none (a starter project)' : `Project description: ${value.text.length} characters${attachments ? `, ${attachments} attachment${attachments === 1 ? '' : 's'}` : ''} → ${INITIAL_SPECIFICATION}`);
         },
         // 2. Optional engine self-update, never displacing or losing the intent.
         update: async () => {
@@ -669,7 +675,7 @@ export async function initializeProject(context: CommandContext, options: { proj
                     const hosted = selected.filter((id) => id !== LOCAL_MODELS);
                     await setUpHarnesses(hosted);
                     selected = selected.filter((id) => id === LOCAL_MODELS || hosted.includes(id));
-                    if (selected.includes(LOCAL_MODELS)) await setUpLocalModels(configBefore?.tools ?? []);
+                    if (selected.includes(LOCAL_MODELS)) await setUpLocalModels(tools, discovery);
                     else {
                         state.local = undefined;
                         state.checks.delete(LOCAL_MODELS);
@@ -940,16 +946,22 @@ export async function initializeProject(context: CommandContext, options: { proj
             const start = flag(context, 'start') !== false;
             for (;;) {
                 const summary = [
-                    ...(state.title !== undefined ? [`Title: ${state.title}`] : []),
+                    ...(state.title !== undefined ? [`Project: ${state.title}`] : []),
                     `Destination: ${state.root}${state.folderEditable ? ' (new folder)' : ''}${state.nested ? ` (${state.nested.strategy} child)` : ''}`,
                     ...stepOrder.filter((id) => id !== 'destination' && answers.has(id)).map((id) => answers.get(id)!),
                 ];
                 const choice = answered(
                     await selectOne(terminal, {
-                        frame: { ...frame('review', 'last step: nothing is created until you confirm', 'waiting-user'), summary },
-                        question: state.newProject ? `Create ${state.title ?? 'the project'}${start ? ' and start its agenda' : ''}?` : `Apply this setup${start ? ' and start the agenda' : ''}?`,
+                        frame: { ...frame('review', 'check the destination and settings before you confirm', 'waiting-user'), summary },
+                        question: state.newProject
+                            ? start
+                                ? projectSetupCopy.review.body
+                                : 'Promptbook will create the project and prepare its first task. The project will stay stopped.'
+                            : start
+                                ? 'Apply these settings and start the project?'
+                                : 'Apply these settings without starting the project?',
                         choices: [
-                            { value: 'create' as const, label: state.newProject ? (start ? 'Create and start project' : 'Create project (--no-start)') : start ? 'Apply setup and start' : 'Apply setup (--no-start)' },
+                            { value: 'create' as const, label: state.newProject ? (start ? projectSetupCopy.review.confirm : 'Create project (--no-start)') : start ? 'Apply setup and start' : 'Apply setup (--no-start)' },
                             ...(state.title !== undefined ? [{ value: 'title' as const, label: 'Edit the title', description: state.title }] : []),
                             ...(state.folderEditable ? [{ value: 'folder' as const, label: 'Edit the folder name', description: state.root }] : []),
                         ],
@@ -1137,7 +1149,7 @@ export async function initializeProject(context: CommandContext, options: { proj
         const namer = (state.selected ?? []).find((id) => state.checks.get(id)?.ok);
         const key = `${namer ?? ''}\u0000${brief}`;
         if (state.proposal?.key !== key) {
-            let proposal: { title: string; folder: string };
+            let proposal: ProposedName;
             // An existing or explicitly named folder keeps its own name as the neutral title.
             if (!brief.trim() || !namer) proposal = { title: state.folderEditable ? NEUTRAL_TITLE : basename(state.root), folder: brief.trim() ? projectFolderName(state.intent?.segments) : 'my-project' };
             else {
@@ -1198,9 +1210,7 @@ export async function initializeProject(context: CommandContext, options: { proj
      * Host prerequisites happen before the final confirmation and are not undone by cancelling init; project records
      * are written only by the final setup transaction. A ready preparation is reused after Back.
      */
-    const setUpLocalModels = async (tools: readonly ToolRecord[]): Promise<void> => {
-        if (state.local?.result?.status === 'ready') return;
-        const choices = localSetupChoices();
+    const prepareOneLocalModel = async (tools: readonly ToolRecord[], choices: LocalSetupChoices, previouslyDownloaded?: boolean): Promise<LocalSetupResult | undefined> => {
         say(style.muted(`Discovering local model support on this computer${marks.ellipsis}`));
         const discover = async (): Promise<LocalSetupPlan> => planLocalSetup(await discoverLocalSetup(context.env, tools, { ...(choices.endpoint ? { endpoint: choices.endpoint } : {}), ...(choices.runtime ? { runtime: choices.runtime } : {}) }), tools, choices);
         let plan = await discover();
@@ -1222,12 +1232,13 @@ export async function initializeProject(context: CommandContext, options: { proj
         }
         for (const line of describeLocalPlan(plan)) say(`  ${line}`);
         for (const note of plan.notes) say(style.muted(`  ${note}`));
-        const failed = (summary: string, result?: LocalSetupResult): void => {
+        const failed = (summary: string, result?: LocalSetupResult): undefined => {
             state.local = { plan, ...(result ? { result } : {}) };
             state.checks.set(LOCAL_MODELS, { ok: false, summary, durationMs: result?.check?.durationMs ?? 0 });
             say(`${style.error(marks.fail)} Local models: ${summary}`);
+            return undefined;
         };
-        if (options.prepared?.localDownload === false && plan.steps.download) return failed('The previously downloaded model is missing. Review its updated disk requirement.');
+        if (previouslyDownloaded === false && plan.steps.download) return failed('The previously downloaded model is missing. Review its updated disk requirement.');
         if (plan.problems.length) return failed(plan.problems.join(' '));
         // Noninteractively, selecting local models (--harness local-models) is the decision to prepare them.
         if (interactive && (plan.steps.install || plan.steps.start || plan.steps.download)) {
@@ -1254,6 +1265,66 @@ export async function initializeProject(context: CommandContext, options: { proj
         state.local = { plan, result };
         state.checks.set(LOCAL_MODELS, result.check!);
         say(`${style.success(marks.ok)} Local models: ${result.summary}`);
+        return result;
+    };
+
+    /** The Console and paired browser choose from the same host-discovered model options. */
+    const setUpLocalModels = async (tools: readonly ToolRecord[], discovered?: HarnessDiscovery): Promise<void> => {
+        if (state.local?.result?.status === 'ready') return;
+        const choices = localSetupChoices();
+        if (!interactive || choices.model) {
+            await prepareOneLocalModel(tools, choices, options.prepared?.localDownload);
+            return;
+        }
+        const discovery = discovered ?? await discoverHarnessChoices(context.env, tools, choices);
+        for (;;) {
+            const picker = localModelChoices(discovery, state.localSelections);
+            const selected = answered(await selectMany(terminal, {
+                frame: frame('harnesses', 'Choose local models on the engine host'),
+                question: 'Which local models should this project use?',
+                choices: picker.choices.filter((item) => choices.runtime !== 'LM_STUDIO' || item.id !== CUSTOM_LOCAL_MODELS)
+                    .map((item) => ({ value: item.id, label: item.label, description: item.description ?? undefined, featured: item.featured })),
+                initial: picker.initial,
+                minimum: 1,
+            }));
+            const entries = localModelOptions(discovery, state.localSelections);
+            const selections = new Map(entries.filter((item) => selected.includes(localModelChoiceId(item.selection)))
+                .map((item) => [localModelChoiceId(item.selection), item.selection]));
+            if (selected.includes(CUSTOM_LOCAL_MODELS)) {
+                const text = answered(await inputLine(terminal, {
+                    frame: frame('harnesses', 'Add Ollama models'),
+                    question: 'Enter local Ollama model names or tags, separated by commas:',
+                    validate: (value) => customOllamaModels(value) ? undefined : 'Enter valid local model names, not cloud tags or URLs.',
+                }));
+                for (const model of customOllamaModels(text) ?? []) {
+                    const item: LocalModelSelection = entries.find((entry) => entry.selection.runtime === 'OLLAMA' && entry.selection.model.toLowerCase() === model.toLowerCase())?.selection
+                        ?? { runtime: 'OLLAMA', model, download: true };
+                    selections.set(localModelChoiceId(item), item);
+                }
+            }
+            state.localSelections = [...selections.values()];
+            const disk = discovery.hardware?.freeDiskBytes;
+            const estimate = estimatedSelectedDownload(state.localSelections);
+            if (selections.size > MAX_LOCAL_MODEL_SELECTIONS || (disk !== undefined && estimate.bytes * 1.1 > disk)) {
+                say(selections.size > MAX_LOCAL_MODEL_SELECTIONS ? 'Select up to ' + MAX_LOCAL_MODEL_SELECTIONS + ' local models now.'
+                    : 'The selected models need about ' + formatBytes(estimate.bytes) + ' before overhead. The engine host has ' + formatBytes(disk) + ' available.');
+                continue;
+            }
+            const ready: LocalSetupResult[] = [];
+            for (const selection of selections.values()) {
+                const result = await prepareOneLocalModel(tools, {
+                    ...choices, ...selection,
+                    ...(selection.runtime === 'LM_STUDIO' && state.localSelections.some((item) => item.runtime === 'OLLAMA') ? { connectionName: 'codex-lm-studio-local' } : {}),
+                }, selection.download);
+                if (result) ready.push(result);
+            }
+            const result = combineLocalSetupResults(ready);
+            if (result?.check) {
+                state.local = { plan: result.plan, result };
+                state.checks.set(LOCAL_MODELS, result.check);
+            }
+            return;
+        }
     };
 
     /**
@@ -1591,6 +1662,14 @@ export async function initializeProject(context: CommandContext, options: { proj
     // choice and the initialization marker. A new configuration records the running engine version.
     const file = await readProjectConfigFile(project);
     const timeZone = setting<string>(await loadSettings(project, { env: context.env }), 'timezone');
+    const config = canonicalizeConfig(file.raw).raw;
+    const suggestedLanguage = options.prepared ? options.prepared.projectLanguage : state.proposal?.projectLanguage;
+    const proposedLanguage = config.language === undefined && newPurpose
+        ? suggestedLanguage === undefined
+            ? await inferProjectLanguage((state.intent?.segments ?? []).flatMap((segment) => segment.type === 'text' ? [segment.text] : []).join('\n')).catch(() => undefined)
+            : suggestedLanguage
+        : undefined;
+    const language = projectLanguageOf(config) ?? proposedLanguage ?? undefined;
     const marker = (file.raw.initialized ?? {}) as { starterTask?: string; installation?: string; engineVersion?: string };
     let firstTask: InitResult['firstTask'];
     const tasksRoot = join(root, tasksDirectory);
@@ -1599,7 +1678,7 @@ export async function initializeProject(context: CommandContext, options: { proj
         const specification = join(root, INITIAL_SPECIFICATION);
         const draftPath = await newTaskPath(tasksRoot, blank ? 'review initialized project' : 'transform project', Date.now(), timeZone);
         const link = relative(dirname(draftPath), specification).split(sep).join('/');
-        const content = bootstrapTask({ blank, specificationLink: link });
+        const content = bootstrapTask({ blank, specificationLink: link, language });
         // A generated name: the readable title plus creation date/time, distinct from every Book of the project.
         const title = generatedName(content.title, { taken: (await BookIndex.load(root, { agents: agentsDirectory, tasks: tasksDirectory })).names(), timeZone });
         await writeFile(draftPath, renderTaskBook({ title, description: content.description, commitments: ['TASK AGENT @Expert', 'TASK ORIGIN initialization'] }), { flag: 'wx' });
@@ -1610,6 +1689,10 @@ export async function initializeProject(context: CommandContext, options: { proj
     if (!file.exists) raw.promptbookVersion = ENGINE_VERSION;
     const set = (key: string, value: unknown): void => setPath(raw, key, serializeSettingValue(SETTING_SPEC_BY_KEY.get(key)!, value));
     if (saveCheck !== undefined) set('execution.check', saveCheck);
+    if (proposedLanguage !== undefined) {
+        set('language', proposedLanguage?.tag ?? null);
+        if (proposedLanguage?.translations) raw.initialized = { ...(raw.initialized as object | undefined), projectLanguage: proposedLanguage };
+    }
     for (const [key, value] of [
         ['traces.isCommitted', tracePolicy.commit],
         ['traces.isVideoIgnored', tracePolicy.ignoreVideos],
@@ -1920,7 +2003,7 @@ export default async function init(context: CommandContext): Promise<number> {
         const { onboardingFromDashboard } = await import('./onboarding.js');
         const { message, projectRoot } = await onboardingFromDashboard(context);
         context.terminal.write(`${message}\n`);
-        if (projectRoot && context.terminal.prompts) await context.terminal.prompts({ kind: 'complete', frame: { title: 'Pending initialization' }, question: 'Initialization result', completion: { root: projectRoot, ready: true, running: true } });
+        if (projectRoot && context.terminal.prompts) await context.terminal.prompts({ kind: 'complete', frame: { title: projectSetupCopy.name }, question: 'Setup result', completion: { root: projectRoot, ready: true, running: true } });
         return EXIT.success;
     }
     if (flag(context, 'prepare-only')) {

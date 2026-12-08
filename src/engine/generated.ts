@@ -4,6 +4,7 @@ import { toProjectRelative } from '../common/fs.js';
 import { describeModel, formatModelRow, intersectModels, intersectRows, isImpossible, parseModelRow, renderModelLines, type ModelRow } from '../book/model.js';
 import { formatAgentReference, normalizeAgentName, toReference } from '../book/references.js';
 import { resolveEffectiveAgent, type AgentCatalog, type EffectiveAgent } from '../project/agents.js';
+import { projectText, type ProjectLanguage } from '../project/language.js';
 import { LEGACY_ROUTER_NAME, ROUTER_NAME } from '../project/defaults.js';
 import { harnessName, harnessPlugin } from '../harness/registry.js';
 import { harnessPluginId, toolRuntime, type HarnessVariant, type ThinkingLevel } from '../tools/model.js';
@@ -100,6 +101,7 @@ export async function createAssignmentTask(options: {
     /** The target's effective priority, at most one numeric step higher for immediate work. */
     priority: number;
     timeZone: string;
+    language?: ProjectLanguage;
     /** Normalized names already used by Books (the new task gets a distinct readable name). */
     taken: ReadonlySet<string>;
     /** Reserves engine authoring before the assignment file becomes visible to concurrent work. */
@@ -107,11 +109,11 @@ export async function createAssignmentTask(options: {
 }): Promise<CreatedTask & { targetRef: string }> {
     if (!options.target.key) throw new PtbkError('The task needs a usable name before Router assignment.', { kind: 'internal' });
     const ref = options.target.ref;
-    const name = generatedName(`Assign routing: ${options.target.title}`, { taken: options.taken, timeZone: options.timeZone });
+    const name = generatedName(projectText(options.language, 'assignment', { task: options.target.title }), { taken: options.taken, timeZone: options.timeZone });
     const path = await newTaskPath(options.tasksDirectory, `assign ${options.target.title}`, Date.now(), options.timeZone);
     const content = renderTaskBook({
         title: name,
-        description: `Choose the responsible agent and the concrete execution (harness, model, thinking level, endpoint) of ${ref}. Promptbook writes the decision into that task's TASK AGENT and single MODEL.`,
+        description: projectText(options.language, 'assignmentGoal', { task: ref }),
         // Choosing an executor enables the target's work: supporting system work in any project (presentation only).
         commitments: [`TASK AGENT ${formatAgentReference(options.router)}`, `TASK PRIORITY ${options.priority}`, 'TASK PURPOSE SYSTEM', `TASK PARENT ${ref}`, `TASK ORIGIN ${ASSIGNMENT_ORIGIN} ${ref}`],
     });
@@ -407,11 +409,12 @@ export async function createLearningTask(options: {
     agent: EffectiveAgent;
     trace?: string;
     occurrence?: string;
+    language?: ProjectLanguage;
     timeZone: string;
     taken: ReadonlySet<string>;
 }): Promise<CreatedTask> {
     const path = await newTaskPath(options.tasksDirectory, `learn ${options.task.title}`, Date.now(), options.timeZone);
-    const name = generatedName(`Learn from: ${options.task.title}`, { taken: options.taken, timeZone: options.timeZone });
+    const name = generatedName(projectText(options.language, 'learnTask', { task: options.task.title }), { taken: options.taken, timeZone: options.timeZone });
     const agentPath = options.agent.definition ? toProjectRelative(options.projectRoot, options.agent.definition.path) : '(engine)';
     const commitments = ['TASK AGENT @Teacher', `TASK PARENT ${options.taskRef}`, `TASK ORIGIN ${LEARNING_ORIGIN} ${options.taskRef} by ${formatAgentReference(options.agent.name)}`];
     if (options.trace) commitments.push(`TASK NOTE Evidence: ${options.trace}${options.occurrence ? ` (occurrence ${options.occurrence})` : ''}`);
@@ -419,7 +422,7 @@ export async function createLearningTask(options: {
         path,
         renderTaskBook({
             title: name,
-            description: `Review how ${options.agent.name} performed ${options.taskRef} and improve \`${agentPath}\` where the available evidence justifies it and its learning permission allows. Making no change is a valid result.`,
+            description: projectText(options.language, 'learnTaskGoal', { agent: options.agent.name, task: options.taskRef, path: '`' + agentPath + '`' }),
             commitments,
         }),
         { flag: 'wx' },
@@ -432,14 +435,14 @@ export async function createLearningTask(options: {
  *
  * @private generated work
  */
-export async function createChatLearningTask(options: { tasksDirectory: string; chat: string; agent: string; agentPath: string; note: string; timeZone: string; taken: ReadonlySet<string> }): Promise<CreatedTask> {
+export async function createChatLearningTask(options: { tasksDirectory: string; chat: string; agent: string; agentPath: string; note: string; language?: ProjectLanguage; timeZone: string; taken: ReadonlySet<string> }): Promise<CreatedTask> {
     const path = await newTaskPath(options.tasksDirectory, `learn chat ${options.chat}`, Date.now(), options.timeZone);
-    const name = generatedName(`Learn from chat: ${options.chat}`, { taken: options.taken, timeZone: options.timeZone });
+    const name = generatedName(projectText(options.language, 'learnChat', { chat: options.chat }), { taken: options.taken, timeZone: options.timeZone });
     await writeFile(
         path,
         renderTaskBook({
             title: name,
-            description: `In the chat {${options.chat}}, the user corrected ${options.agent} or stated a lasting project-specific preference: "${options.note.replace(/\s+/g, ' ').slice(0, 500)}". Review the chat and improve \`${options.agentPath}\` where the conversation justifies it and its learning permission allows. Making no change is a valid result.`,
+            description: projectText(options.language, 'learnChatGoal', { chat: `{${options.chat}}`, agent: options.agent, note: options.note.replace(/\s+/g, ' ').slice(0, 500), path: '`' + options.agentPath + '`' }),
             commitments: ['TASK AGENT @Teacher', `TASK ORIGIN ${LEARNING_ORIGIN} chat {${options.chat}} by ${formatAgentReference(options.agent)}`, `LINK {${options.chat}}`],
         }),
         { flag: 'wx' },
@@ -471,15 +474,15 @@ export function learningPrompt(options: { learner: EffectiveAgent; agentPath: st
  *
  * @private generated work
  */
-export async function createDiscoveryTask(options: { tasksDirectory: string; agentName: string; timeZone: string; taken: ReadonlySet<string>; now?: number }): Promise<CreatedTask> {
+export async function createDiscoveryTask(options: { tasksDirectory: string; agentName: string; language?: ProjectLanguage; timeZone: string; taken: ReadonlySet<string>; now?: number }): Promise<CreatedTask> {
     const at = options.now ?? Date.now();
     const path = await newTaskPath(options.tasksDirectory, `goals ${options.agentName}`, at, options.timeZone);
-    const name = generatedName(`Goal enquiry: ${options.agentName}`, { taken: options.taken, timeZone: options.timeZone, now: at });
+    const name = generatedName(projectText(options.language, 'goalEnquiry', { agent: options.agentName }), { taken: options.taken, timeZone: options.timeZone, now: at });
     await writeFile(
         path,
         renderTaskBook({
             title: name,
-            description: `Decide whether ${options.agentName}'s goals justify new work now, and record any useful tasks.`,
+            description: projectText(options.language, 'goalEnquiryGoal', { agent: options.agentName }),
             commitments: [`TASK AGENT ${formatAgentReference(options.agentName)}`, `TASK ORIGIN ${DISCOVERY_ORIGIN}`],
         }),
         { flag: 'wx' },

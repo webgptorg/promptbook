@@ -498,7 +498,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
     };
     // Task-scoped chat Books (consultations) belong to this run's result: nobody else may attribute them.
     // A question is asked in the chat the task came from (its executing agent joins it), else in a linked chat.
-    const chats = taskChats(environment.chats, { name: task.title, key: task.key }, { takenNames: environment.takenNames, onCreated: (path) => hooks.own?.([path]), designated: record.originChat ?? chatOriginOf(task.origin) });
+    const chats = taskChats(environment.chats, { name: task.title, key: task.key }, { language: settings.projectLanguage, takenNames: environment.takenNames, onCreated: (path) => hooks.own?.([path]), designated: record.originChat ?? chatOriginOf(task.origin) });
     let lastResult: HarnessRunResult | undefined;
     let lastReport: AgentReport | undefined;
     let retainedInstance: HarnessToolRecord | undefined = environment.acquiredTool;
@@ -555,7 +555,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
         // Another question of the same chat may still wait: this one is answered by its own routed reply.
         if (!stored || (!reply && stored.chat.status !== 'resolved')) return { kind: 'awaiting-user', chat: record.waitingChat };
         await trace.event('user-reply', { chat: stored.chat.name, at: reply?.at, reply: reply?.text ?? '(resolved without a reply)' });
-        await save({ phase: 'executing', waitingChat: undefined, awaitedMessages: undefined, answerMessage: undefined, chats: [...new Set([...(record.chats ?? []), stored.chat.name])] });
+        await save({ phase: 'executing', waitingChat: undefined, waitingChatMessage: undefined, awaitedMessages: undefined, answerMessage: undefined, chats: [...new Set([...(record.chats ?? []), stored.chat.name])] });
     }
     // Resume a Wallet wait only once its login request was resolved (or dismissed) through the protected interface.
     if (record.phase === 'awaiting-user' && record.waitingWallet) {
@@ -848,7 +848,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
             }
             const report = parseAgentReport(lastResult.messages);
             if (pending.chat && (!report || report.status === 'waiting-for-user')) {
-                await save({ phase: 'awaiting-user', waitingChat: pending.chat.chat, awaitedMessages: pending.chat.awaited, chats: [...new Set([...(record.chats ?? []), pending.chat.chat])], attempt: attempt - 1 });
+                await save({ phase: 'awaiting-user', waitingChat: pending.chat.chat, waitingChatMessage: pending.chat.awaited, awaitedMessages: pending.chat.awaited, chats: [...new Set([...(record.chats ?? []), pending.chat.chat])], attempt: attempt - 1 });
                 hooks.emit({ type: 'phase', phase: 'awaiting-user', detail: `{${pending.chat.chat}}` });
                 await trace.event('awaiting-user', { runId: record.runId, chat: pending.chat.chat });
                 await finishResult('awaiting-user', `Waiting for the user's reply in the chat {${pending.chat.chat}}.`);
@@ -965,6 +965,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
                     agent,
                     trace: trace.reference,
                     occurrence: record.occurrence,
+                    language: settings.projectLanguage,
                     timeZone: environment.timeZone,
                     taken: environment.takenNames(),
                 });

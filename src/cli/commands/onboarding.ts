@@ -7,6 +7,7 @@ import { EXIT, errorMessage, PtbkError, usageError } from '../../common/errors.j
 import { createOnboarding, listOnboardings, onboardingTarget, readOnboarding } from '../../onboarding/draft.js';
 import { launchOnboarding, onboardingClient, pendingOnboarding } from '../../onboarding/local.js';
 import type { OnboardingPrompt, OnboardingReply } from '../../onboarding/contract.js';
+import { projectSetupCopy } from '../../onboarding/project-setup-copy.js';
 import type { OnboardingView } from '../../onboarding/session.js';
 import type { OnboardingFile } from '../../onboarding/uploads.js';
 import type { TerminalFrame } from '../../onboarding/terminal.js';
@@ -44,12 +45,19 @@ async function interact(context: CommandContext, project: Project, client: Contr
             continue;
         }
         waiting = false;
-        const frame = { title: 'Pending initialization', step: prompt.title, ...(prompt.error || prompt.hint ? { summary: [prompt.error ?? prompt.hint!] } : {}) };
+        const richText = prompt.kind === 'text' && prompt.multiline;
+        const note = prompt.error ?? (richText ? null : prompt.hint);
+        const summary = [
+            ...(note ? [note] : []),
+            ...(prompt.details ?? []).map(({ label, text }) => `${label}: ${text}`),
+        ];
+        const frame = { title: projectSetupCopy.name, step: prompt.title, ...(summary.length ? { summary } : {}) };
         const signIn = view.nativeLogin;
         if (signIn?.promptId === prompt.id) {
             const choice = await selectOne(terminal, { frame, question: prompt.question, choices: [
                 ...(signIn.apiKey ? [{ value: 'key', label: 'Use a ' + signIn.apiKey.label }] : []),
                 { value: 'terminal', label: 'Open native sign-in terminal' }, { value: 'check', label: 'Check sign-in' },
+                ...(signIn.skipLabel ? [{ value: 'skip', label: signIn.skipLabel }] : []),
                 { value: 'back', label: 'Choose harnesses' }, { value: 'later', label: 'Continue later' },
             ] });
             if (choice === CANCELLED || choice === 'later') return undefined;
@@ -73,7 +81,7 @@ async function interact(context: CommandContext, project: Project, client: Contr
                     await nativeLoginTerminal(context, client, prompt.id);
                 }
                 await submit(client, choice === 'back' ? { promptId: prompt.id, action: 'back' } :
-                    { promptId: prompt.id, action: 'answer', answer: { kind: 'confirm', confirmed: true } });
+                    { promptId: prompt.id, action: 'answer', answer: { kind: 'confirm', confirmed: choice !== 'skip' } });
             } catch (error) {
                 if (error instanceof PtbkError && error.details.kind === 'cancelled') continue;
                 terminal.write(errorMessage(error) + '\n');
@@ -102,7 +110,14 @@ async function interact(context: CommandContext, project: Project, client: Contr
         }
         let answer: Extract<OnboardingReply, { action: 'answer' }>['answer'] | typeof CANCELLED;
         if (prompt.kind === 'text' && prompt.multiline) {
-            const input = await composeRich(terminal, { frame, question: prompt.question, initial: [{ type: 'text', text: prompt.initial }], attachments: prompt.attachments });
+            const input = await composeRich(terminal, {
+                frame,
+                question: prompt.question,
+                ...(prompt.hint === null ? {} : { hint: prompt.hint }),
+                ...(prompt.placeholder === null ? {} : { placeholder: prompt.placeholder }),
+                initial: [{ type: 'text', text: prompt.initial }],
+                attachments: prompt.attachments,
+            });
             if (input === CANCELLED) answer = CANCELLED;
             else {
                 const fileIds: string[] = [];
@@ -203,7 +218,7 @@ async function watchLogin(context: CommandContext, client: ControlClient, prompt
         }
         return 'advanced';
     };
-    const frame = { title: 'Pending initialization', step: prompt.harness };
+    const frame = { title: projectSetupCopy.name, step: prompt.harness };
     try {
         if (terminal.prompts) {
             const choice = terminal.prompts({
@@ -261,15 +276,15 @@ export async function prepareOnboarding(context: CommandContext): Promise<number
         }
     }
     if (wantOwner) return await ownerAccess(context, project, json || !context.terminal.interactive);
-    if (result) await automaticOwnerSetup(context, project);
     if (!json && uiTrustDescription(context.env)) context.terminal.write(uiTrustDescription(context.env)! + '\n');
     if (json) printJson({ engineId: draft.engineId, outcome: result?.outcome ?? 'pending', app: result && 'app' in result ? result.app : undefined, persistence });
     else context.terminal.write('Pending initialization ' + draft.engineId + ' is running.\n' +
         (result ? 'Connected to the App before project setup.\n' +
-            'Continue setup in your browser. For first access, use the link shown above or request it with:\n' +
+            'To request a new owner setup link, run:\n' +
             'ptbk connect --onboarding ' + draft.engineId + ' --setup-link\n' : '') +
         (result ? 'To continue in this terminal instead: ' : 'Continue locally: ') + 'ptbk onboarding --id ' + draft.engineId + '\n' +
         'You can close this terminal; the engine keeps running and saves your setup.\n');
+    if (result) await automaticOwnerSetup(context, project);
     return EXIT.success;
 }
 
@@ -324,7 +339,7 @@ export default async function onboarding(context: CommandContext): Promise<numbe
     if (context.terminal.interactive && !json && !direct && !fromFile && !flag(context, 'defer')) {
         const root = await interact(context, project, client);
         context.terminal.write(root ? 'Project initialized at ' + root + '\n' : 'Initialization saved. Resume with ptbk onboarding --id ' + id + '.\n');
-        if (root && context.terminal.prompts) await context.terminal.prompts({ kind: 'complete', frame: { title: 'Pending initialization' }, question: 'Initialization result', completion: { root, ready: true, running: true } });
+        if (root && context.terminal.prompts) await context.terminal.prompts({ kind: 'complete', frame: { title: projectSetupCopy.name }, question: 'Setup result', completion: { root, ready: true, running: true } });
     } else {
         const view = await client.request<OnboardingView>('onboarding-state');
         if (json) printJson(view);

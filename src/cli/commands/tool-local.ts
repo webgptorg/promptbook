@@ -4,13 +4,15 @@ import { describePartialDownload, partialDownloads } from '../../inference/downl
 import { activeConsumers } from '../../inference/host.js';
 import { formatBytes } from '../../inference/hardware.js';
 import { runRuntimeAction, type RuntimeActionOutcome } from '../../inference/management.js';
+import { readOllamaLibrary } from '../../inference/ollama-library.js';
+import { customOllamaModels, describeLocalModelOption, localModelPicker } from '../../inference/picker.js';
 import { describeLocalPlan, discoverLocalSetup, planLocalSetup, prepareLocalSetup, type LocalSetupProgress } from '../../inference/setup.js';
 import { RUNTIME_ACTIONS, type RuntimeAction, type RuntimeModel, type RuntimeProgress } from '../../inference/types.js';
 import { loadSettings } from '../../project/config.js';
 import type { Project } from '../../project/workspace.js';
 import { lookupService } from '../../service/control.js';
 import { dependentHarnesses, HARNESS_VARIANTS, INFERENCE_RUNTIME_VARIANTS, type HarnessVariant, type InferenceRuntimeToolRecord, type InferenceRuntimeVariant } from '../../tools/model.js';
-import { CANCELLED, confirm, selectOne } from '../../ui/prompts.js';
+import { CANCELLED, confirm, inputLine, selectOne } from '../../ui/prompts.js';
 import { symbols } from '../../ui/terminal.js';
 import { printJson, selectedProject } from '../common.js';
 import { flag, option, type CommandContext } from '../context.js';
@@ -174,8 +176,36 @@ export async function setupLocal(context: CommandContext): Promise<number> {
     let plan = planLocalSetup(discovery, settings.tools, choices());
     say(`  ${discovery.hardware.summary}`);
     for (const entry of discovery.runtimes) say(`  ${entry.displayName}: ${entry.observation.summary}`);
-    // Interactive: the recommended model is an editable selection (other fitting or already downloaded models).
-    if (terminal.interactive && !json && !modelChoice && plan.model && !plan.problems.length) {
+    // On the ordinary Ollama route, use the same live suggestions as init. Explicit and unattended runs keep their exact choices.
+    if (terminal.interactive && !json && !modelChoice && plan.runtime === 'OLLAMA' && plan.harness === 'OPENAI_CODEX') {
+        const picker = localModelPicker(discovery, 'OLLAMA', await readOllamaLibrary(context.env));
+        const manual = '';
+        const picked = await selectOne(terminal, {
+            frame: { title: 'ptbk tool setup-local', step: 'Model' },
+            question: 'Which local model?',
+            choices: [
+                ...picker.options.map((item) => ({
+                    value: item.selection.model, label: item.selection.model + (item === picker.suggested ? ' (suggested)' : ''),
+                    description: describeLocalModelOption(item),
+                })),
+                { value: manual, label: 'Add an Ollama model by name' },
+            ],
+            defaultValue: picker.suggested?.selection.model ?? manual,
+        });
+        if (picked === CANCELLED) return EXIT.incomplete;
+        if (picked === manual) {
+            const text = await inputLine(terminal, {
+                frame: { title: 'ptbk tool setup-local', step: 'Model' },
+                question: 'Enter the local Ollama model name or tag:',
+                validate: (value) => customOllamaModels(value)?.length === 1 ? undefined : 'Enter one local model name or tag, not a cloud tag or URL.',
+            });
+            if (text === CANCELLED) return EXIT.incomplete;
+            modelChoice = customOllamaModels(text)?.[0];
+        } else modelChoice = picked;
+        const selected = picker.options.find((item) => item.selection.model === modelChoice);
+        plan = planLocalSetup(discovery, settings.tools, { ...choices(), runtime: 'OLLAMA',
+            ...(selected?.selection.downloadBytes ? { downloadBytes: selected.selection.downloadBytes } : {}) });
+    } else if (terminal.interactive && !json && !modelChoice && plan.model && !plan.problems.length) {
         const downloaded = (discovery.runtimes.find((entry) => entry.variant === plan.runtime)?.observation.models ?? []).filter((entry) => entry.installed && entry.locality === 'local');
         const options = [plan.model, ...plan.recommendation.alternatives.map((entry) => entry.model), ...downloaded.map((entry) => entry.id)].filter((value, index, all) => all.indexOf(value) === index);
         if (options.length > 1) {

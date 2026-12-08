@@ -5,8 +5,20 @@ import type { HarnessContext, HarnessInspection, HarnessInvocation, HarnessLogin
  * Inspects installation and native login (`claude auth status --json`).
  */
 async function inspect(context: HarnessContext): Promise<HarnessInspection> {
-    const { inspection, executablePath } = await baseInspection(plugin, context);
+    const { inspection, executablePath, versionProbe } = await baseInspection(plugin, context);
     if (!executablePath) return inspection;
+    if (!versionProbe?.ok) {
+        const startupError = (versionProbe?.spawnError ?? '') + '\n' + (versionProbe?.output ?? '');
+        // A failed npm postinstall can leave a text placeholder at bin/claude.exe (Anthropic #84081).
+        const incompatible = /not compatible with the version of Windows|not a valid (?:Win32|application)|bad exe(?:cutable)? format/i.test(startupError);
+        const summary = incompatible
+            ? 'Windows could not run the Claude Code executable. A failed npm installation can leave a placeholder instead of the native executable.'
+            : 'Claude Code did not start successfully for its version check.';
+        return {
+            ...inspection, version: undefined, problem: 'unstartable', summary,
+            nextAction: 'Run claude --version as the engine user. If it fails, reinstall from https://code.claude.com/docs/en/setup and put the working installation first on the engine’s PATH.',
+        };
+    }
     if (context.tool?.authentication === 'API_KEY' && context.env.ANTHROPIC_API_KEY) return withAuthentication(inspection, true, 'api', plugin.loginHint);
     const status = await probe(context, executablePath, ['auth', 'status', '--json']);
     try {

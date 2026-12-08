@@ -98,6 +98,8 @@ Init creates an encrypted Wallet after the project is confirmed. The local owner
 
 The home tile gives a compact ready/empty/waiting/failure summary and pending count. Its page lists nonsecret service/account labels, workflow progress and protected management actions. Never present keys, passwords, codes or recovery words as ordinary state or chat text. Recovery words appear only in deliberate protected setup/restoration/replacement flows. Requests are Wallet actions, not a fourth Book entity; chats may contain a nonsecret reason/link/outcome.
 
+The engine orders saved logins for the App and Console by their last recorded use, newest first. Never-used logins come afterwards in alphabetical order by label, which also breaks ties for equally recent logins. Waiting requests stay in their own section above saved logins. This display order does not change how the Wallet matches credentials to a sign-in.
+
 ## Import and recovery management
 
 Provide the shared extensible [Bitwarden importer](wallet-import.md) in Wallet and optional init setup, with individual/all/none selection, duplicate/conflict handling and whole-record encryption. Selected routine access should not require a later dashboard configuration visit.

@@ -16,6 +16,7 @@ import { knownLocalModel, LOCAL_COMBINATIONS, recommendLocalModel, type LocalCom
 import { discoverHardware, formatBytes, type HostHardware } from './hardware.js';
 import { runRuntimeAction } from './management.js';
 import { inferenceRegistryDirectory } from './host.js';
+import { isOllamaCloudTag } from './ollama-library.js';
 import { RUNTIME_ADAPTERS, runtimeAdapter } from './registry.js';
 import type { RuntimeInstallation, RuntimeObservation } from './types.js';
 
@@ -58,6 +59,8 @@ export type LocalSetupDiscovery = {
 export type LocalSetupChoices = {
     readonly runtime?: InferenceRuntimeVariant;
     readonly model?: string;
+    /** A download estimate shown for an explicitly selected library tag. */
+    readonly downloadBytes?: number;
     readonly harness?: HarnessVariant;
     /** A non-default service URL of the runtime. */
     readonly endpoint?: string;
@@ -106,6 +109,15 @@ export type LocalSetupResult = {
     readonly completed: readonly string[];
     readonly pending: readonly string[];
 };
+
+/** Reuse the primary model for bootstrap and save each prepared runtime/connection once. @private local model setup */
+export function combineLocalSetupResults(results: readonly LocalSetupResult[]): LocalSetupResult | undefined {
+    const ready = results.filter((item) => item.status === 'ready');
+    const primary = ready[0];
+    if (!primary) return undefined;
+    const drafts = new Map(ready.flatMap((item) => item.plan.drafts.map((tool) => [tool.name, tool] as const)));
+    return { ...primary, plan: { ...primary.plan, drafts: [...drafts.values()] } };
+}
 
 /**
  * Discovers hardware, runtimes and harness executables of the engine host (read-only: never installs, downloads or
@@ -184,11 +196,14 @@ export function planLocalSetup(discovery: LocalSetupDiscovery, tools: readonly T
     const install = missing ? found.installation : undefined;
     if (missing && !install) problems.push(`${found.displayName} is not installed and Promptbook offers no automatic installation for it on this platform: ${observation.nextAction ?? runtimeAdapter(runtime).homepage}`);
     if (missing && install && combination && !combination.automaticInstall) problems.push(`${found.displayName} is not installed automatically; install it from ${runtimeAdapter(runtime).homepage} and run the setup again.`);
+    if (!observation.onEngineHost) problems.push(found.displayName + ' is not served on the engine host. Local setup needs a local runtime.');
     if (observation.problem === 'unreachable') problems.push(observation.summary);
     const servedModel = model ? observation.models?.find((entry) => entry.id === model) : undefined;
+    if (model && runtime === 'OLLAMA' && isOllamaCloudTag(model)) problems.push(model + ' is a cloud tag; choose a downloadable local model.');
     if (servedModel && servedModel.locality !== 'local') problems.push(`${model} is ${servedModel.locality === 'cloud' ? 'a cloud model served through the local runtime' : 'not verifiably executed on the engine host'}; local setup never uses cloud inference.`);
     const download = Boolean(model) && !servedModel?.installed;
-    if (download && combination && discovery.hardware.freeDiskBytes !== undefined && discovery.hardware.freeDiskBytes < combination.downloadBytes * 1.1) problems.push(`${model} needs about ${formatBytes(combination.downloadBytes)} of free disk space; ${formatBytes(discovery.hardware.freeDiskBytes)} is free.`);
+    const downloadBytes = combination?.downloadBytes ?? (Number.isSafeInteger(choices.downloadBytes) && choices.downloadBytes! > 0 ? choices.downloadBytes : undefined);
+    if (download && downloadBytes && discovery.hardware.freeDiskBytes !== undefined && discovery.hardware.freeDiskBytes < downloadBytes * 1.1) problems.push(`${model} needs about ${formatBytes(downloadBytes)} of free disk space; ${formatBytes(discovery.hardware.freeDiskBytes)} is free.`);
 
     // Reuse an enabled runtime record of the same service and its credential-free connection.
     const endpoint = choices.endpoint ?? (observation.endpointSource === 'configured' ? observation.endpoint : undefined);
@@ -214,7 +229,7 @@ export function planLocalSetup(discovery: LocalSetupDiscovery, tools: readonly T
         reuse: { ...(runtimeRecord ? { runtime: runtimeRecord.name } : {}), ...(connectionRecord ? { connection: connectionRecord.name } : {}) },
         names: { runtime: runtimeName, connection: connectionName },
         drafts,
-        steps: { ...(install ? { install } : {}), start: start || Boolean(install), download, ...(download && combination ? { downloadBytes: combination.downloadBytes } : {}) },
+        steps: { ...(install ? { install } : {}), start: start || Boolean(install), download, ...(download && downloadBytes ? { downloadBytes } : {}) },
         problems,
         notes,
     };

@@ -14,21 +14,25 @@ import { Mutex } from '../../common/mutex.js';
 import { ENGINE_VERSION } from '../../common/version.js';
 import type { ProjectHarnessRecovery } from '../../onboarding/recovery.js';
 import { completedOnboarding } from '../../onboarding/contract.js';
+import { projectSetupCopy } from '../../onboarding/project-setup-copy.js';
 import type { OnboardingSession } from '../../onboarding/session.js';
 import { MAX_ONBOARDING_UPLOAD_BYTES, type OnboardingFile } from '../../onboarding/uploads.js';
 import type { Agenda } from '../../engine/agenda.js';
 import { agentBookDraft, type BookSource } from '../../project/book-sources.js';
 import type { AgentView, ServiceSnapshot } from '../../engine/snapshot.js';
-import { api, createEngineApiHttpHandler, protocol, type ContractProblem, type ContractResponse, type ContractRoute, type ContractTransportRequest } from '../../vendor/app-platform.js';
+import { api, createEngineApiHttpHandler, protocol, serveEngineApiRoute, type ContractTransport, type ContractProblem, type ContractResponse, type ContractRoute, type ContractTransportRequest } from '../../vendor/app-platform.js';
 import type { AppSecurityFacts } from '../connection.js';
 import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
-import type { AccessStore, Actor, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
+import { MEMBER_PROFILE_ROUTES } from '../../vendor/member-profile.js';
+import type { AccessStore, Actor, MemberProfileChange, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
 import { EngineApiState, textDigest, type AgentVisibility } from './state.js';
 import { AppBookHistory, type AppBookRevision } from './book-history.js';
+import { engineUpdateStatus } from './engine-updates.js';
 import { memberHandlers, memberView, MEMBER_ACTIONS } from './members.js';
 import { walletDesktopRoutes, walletLiveRoutes, type WalletLive } from '../web/wallet-live.js';
 import { walletHandlers } from './wallet.js';
 import { taskHandlers, taskKeyOf } from './tasks.js';
+import { tasksByWalletRequest } from '../../engine/task-waits.js';
 import type { UiLoader } from '../web/ui-loader.js';
 import type { ProjectAiTools } from '../ai-tools.js';
 import { HARNESS_VARIANTS, THINKING_LEVELS } from '../../tools/model.js';
@@ -38,7 +42,7 @@ import { HARNESS_VARIANTS, THINKING_LEVELS } from '../../tools/model.js';
  *
  * @private App engine API
  */
-export const ADVERTISED_CAPABILITIES: readonly { readonly id: string; readonly version: number }[] = [{ id: 'onboarding', version: 1 }, { id: 'access-requests', version: 1 }, { id: 'members', version: 1 }];
+export const ADVERTISED_CAPABILITIES: readonly { readonly id: string; readonly version: number }[] = [{ id: 'onboarding', version: 1 }, { id: 'access-requests', version: 1 }, { id: 'members', version: 1 }, { id: 'member-profile', version: 1 }];
 
 /**
  * The member ID shown as the creator of what the project itself defines (Books written in the repository).
@@ -344,8 +348,15 @@ export class EngineApi {
 
     /** Serves one `/api/v1/...` request of a signed-in member. */
     public async handle(request: Request, actor: Actor, access: AccessStore): Promise<Response> {
-        const handler = createEngineApiHttpHandler((route, parsed, signal) => this.dispatch(route, parsed, signal, actor, access));
+        const transport: ContractTransport = (route, parsed, signal) => this.dispatch(route, parsed, signal, actor, access);
+        const handler = createEngineApiHttpHandler(transport);
         const routePath = new URL(request.url).pathname;
+        const profileRoute = MEMBER_PROFILE_ROUTES.find(route =>
+            route.method === request.method && routePath === api.ENGINE_API_PREFIX + route.path);
+        if (profileRoute) {
+            const bounded = request.method === 'PATCH' ? await boundBody(request, 4_096) : request;
+            return bounded ? await serveEngineApiRoute(transport, profileRoute, {}, bounded) : problemResponse('payload-too-large');
+        }
         const uploads = request.method === 'POST' && routePath === api.ENGINE_API_PREFIX + '/files';
         const answer = request.method === 'POST' && routePath === api.ENGINE_API_PREFIX + '/onboarding/answer';
         const agentRoot = api.ENGINE_API_PREFIX + '/agents/';
@@ -779,11 +790,11 @@ export class EngineApi {
     /** Live changes as `agent.status`, `agent.changed` and `chat.changed` events until the client leaves. */
     private async *eventStream(signal: AbortSignal, actor?: Actor, access?: AccessStore): AsyncGenerator<StreamItem> {
         const agenda = this.deps.agenda;
-        const canReadTools = (): boolean => {
-            if (!actor?.permissions.includes('ai-tools.read')) return false;
-            if (!access) return true;
+        const canRead = (permission: 'ai-tools.read' | 'security.read'): boolean => {
+            if (!actor?.permissions.includes(permission)) return false;
+            if (!access || actor === DESKTOP_OWNER) return true;
             const member = access.member(actor.memberId);
-            return Boolean(member?.status === 'active' && access.permissionsOf(member).includes('ai-tools.read') && access.sessions(actor.memberId).some(session => session.id === actor.sessionId));
+            return Boolean(member?.status === 'active' && access.permissionsOf(member).includes(permission) && access.sessions(actor.memberId).some(session => session.id === actor.sessionId));
         };
         let updateRevision = this.deps.updates?.revision;
         let toolRevision = this.deps.aiTools?.revision ?? 0;
@@ -799,6 +810,11 @@ export class EngineApi {
             return;
         }
         let since = agenda.currentRevision;
+        const engineUpdates = (): string => {
+            const update = agenda.engineUpdate;
+            return update && canRead('security.read') ? JSON.stringify(engineUpdateStatus(update)) : '';
+        };
+        let previousUpdate = engineUpdates();
         let previous = await this.eventDigest();
         const lastStepEmit = new Map<string, number>();
         let stepWake = Infinity;
@@ -806,14 +822,16 @@ export class EngineApi {
             const waitMs = Math.min(EVENTS_WAIT_MS, Math.max(0, stepWake - Date.now()));
             const wake = new AbortController();
             const stop = (): void => wake.abort(); signal.addEventListener('abort', stop, { once: true });
-            try { await Promise.race([agenda.waitForChange(since, waitMs), pause(waitMs, wake.signal), ...(this.deps.updates ? [this.deps.updates.waitForChange(updateRevision ?? 0, wake.signal)] : []), ...(this.deps.aiTools && canReadTools() ? [this.deps.aiTools.waitForChange(toolRevision, wake.signal)] : [])]); }
+            try { await Promise.race([agenda.waitForChange(since, waitMs), pause(waitMs, wake.signal), ...(this.deps.updates ? [this.deps.updates.waitForChange(updateRevision ?? 0, wake.signal)] : []), ...(this.deps.aiTools && canRead('ai-tools.read') ? [this.deps.aiTools.waitForChange(toolRevision, wake.signal)] : [])]); }
             finally { wake.abort(); signal.removeEventListener('abort', stop); }
             if (signal.aborted) return;
-            if (this.deps.updates && this.deps.updates.revision !== updateRevision) {
-                updateRevision = this.deps.updates.revision;
-                yield { id: null, event: { type: 'updates.changed', uiVersion: this.deps.updates.servedVersion } };
+            const nextUpdate = engineUpdates();
+            if (this.deps.updates?.revision !== updateRevision || (nextUpdate !== '' && nextUpdate !== previousUpdate)) {
+                yield { id: null, event: { type: 'updates.changed', uiVersion: this.deps.updates?.servedVersion ?? null } };
             }
-            if (this.deps.aiTools && canReadTools()) {
+            updateRevision = this.deps.updates?.revision;
+            previousUpdate = nextUpdate;
+            if (this.deps.aiTools && canRead('ai-tools.read')) {
                 for (const aiToolId of this.deps.aiTools.changedSince(toolRevision)) yield { id: null, event: { type: 'ai-tool.changed', aiToolId } };
                 toolRevision = this.deps.aiTools.revision;
             }
@@ -861,11 +879,11 @@ export class EngineApi {
 
     /** The engine settings the API exposes. */
     private settings(state: EngineApiState, access: AccessStore): Record<string, unknown> {
-        const update = this.deps.agenda?.engineUpdate as { readonly isAutoUpdateEnabled?: boolean } | undefined;
+        const { policy, pinnedVersion } = engineUpdateStatus(this.deps.agenda?.engineUpdate);
         return {
-            name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? 'Pending initialization')).slice(0, 128) || 'Promptbook project',
+            name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? projectSetupCopy.name)).slice(0, 128) || 'Promptbook project',
             defaultAgentVisibility: state.settings.defaultAgentVisibility ?? 'private',
-            updatePolicy: { policy: update?.isAutoUpdateEnabled === false ? 'manual' : 'auto', pinnedVersion: null },
+            updatePolicy: { policy, pinnedVersion },
             dashboardRemovals: access.dashboardRemovals,
         };
     }
@@ -873,9 +891,7 @@ export class EngineApi {
     /** The security overview: versions, update state, certificate, relays, hostnames, the last heartbeat. */
     private security(): Record<string, unknown> {
         const facts = this.deps.security();
-        const update = this.deps.agenda?.snapshot().update;
-        const updateStatus = !update ? 'none' : update.phase === 'installing' || update.phase === 'restarting' ? 'installing' : update.target ? 'pending' : update.latest && update.latest !== update.current ? 'available' : 'none';
-        const autoUpdate = (this.deps.agenda?.engineUpdate as { readonly isAutoUpdateEnabled?: boolean } | undefined)?.isAutoUpdateEnabled !== false;
+        const update = engineUpdateStatus(this.deps.agenda?.engineUpdate);
         const relayStatus = (state: string): 'connected' | 'connecting' | 'disconnected' => (state === 'connected' ? 'connected' : state === 'connecting' ? 'connecting' : 'disconnected');
         const certificateStatus = (): 'valid' | 'pending' | 'expiring' | 'expired' | 'error' | null => {
             if (!facts?.certificateState) return null;
@@ -891,7 +907,7 @@ export class EngineApi {
         const heartbeat = facts?.heartbeat;
         return {
             engine: { version: ENGINE_VERSION, releaseLogIndex: null, releaseLogEntryUuid: null },
-            update: { status: updateStatus, policy: autoUpdate ? 'auto' : 'manual', pinnedVersion: null, availableVersion: updateStatus === 'available' && update?.latest ? update.latest : null, eligibleAt: null, checkedAt: update?.checkedAt ?? null, command: null },
+            update,
             ui: this.deps.ui(),
             tls: { certificateSha256: facts?.certificate?.sha256 ?? '0'.repeat(64), notAfter: facts?.certificate?.notAfter ?? new Date(0).toISOString(), lastCtCheck: facts?.lastCtCheck ?? null },
             relays: (facts?.relays ?? []).map((relay) => ({ hostname: relay.relay, status: relayStatus(relay.state), since: iso(relay.since, this.startedAt), lastPingRttMs: null })),
@@ -905,7 +921,10 @@ export class EngineApi {
     /** The handlers by route ID. */
     private readonly handlers: Readonly<Record<string, (context: Context) => Promise<Outcome>>> = {
         ...taskHandlers(includeHistory => this.agenda.taskReadSnapshot(includeHistory), opaqueIdOf, page),
-        ...walletHandlers(() => this.agenda.wallet),
+        ...walletHandlers(() => this.agenda.wallet, async () => {
+            const grouped = tasksByWalletRequest(await this.agenda.taskInventory());
+            return new Map([...grouped].map(([requestId, tasks]) => [requestId, tasks.map(({ ref, title }) => ({ taskId: opaqueIdOf(taskKeyOf(ref, title)), name: title.slice(0, 512) }))]));
+        }),
         ...memberHandlers(() => this.deps.hostname(), page),
         listAiTools: async () => await this.deps.aiTools!.list(),
         getAiTool: async ({ params }) => await this.deps.aiTools!.get(String(params.aiToolId)),
@@ -979,6 +998,8 @@ export class EngineApi {
             return result === 'deleted' ? ok(null) : result === 'in-use' ? fail('forbidden') : fail('not-found');
         },
         getMe: async ({ actor, access }) => ok({ memberId: actor.memberId, orgId: access.orgId, displayName: actor.displayName, role: actor.role, permissions: permissionsForUi(actor.permissions, this.deps.updates?.servedVersion) }),
+        getMyProfile: async ({ actor, access }) => ok(access.memberProfile(actor)),
+        updateMyProfile: async ({ actor, access, body }) => ok(await access.changeMemberProfile(actor, body as MemberProfileChange)),
         listMyPasskeys: async ({ actor, access, query }) => page(access.passkeys(actor.memberId).map((passkey) => this.passkey(passkey)), query),
         revokeMyPasskey: async ({ actor, access, params }) => {
             const own = access.passkeys(actor.memberId);
@@ -995,12 +1016,12 @@ export class EngineApi {
         revokeMyOtherSessions: async ({ actor, access }) => ok({ revoked: await access.revokeSessions((session) => session.memberId === actor.memberId && session.id !== actor.sessionId) }),
         getEngine: async ({ state, actor }) =>
             ok({
-                name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? 'Pending initialization')).slice(0, 128) || 'Promptbook project',
+                name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? projectSetupCopy.name)).slice(0, 128) || 'Promptbook project',
                 engineId: this.deps.engineId() ?? null,
                 hostname: actor === DESKTOP_OWNER ? 'desktop.localhost' : this.deps.hostname() ?? 'engine.invalid',
                 dashboardUrl: actor === DESKTOP_OWNER ? 'https://projects.localhost/' : this.deps.dashboardUrl() ?? null,
                 mode: actor === DESKTOP_OWNER ? 'local' : 'tunnel',
-                capabilities: this.capabilities,
+                capabilities: actor === DESKTOP_OWNER ? this.capabilities.filter(({ id }) => id !== 'member-profile') : this.capabilities,
                 bookLanguage: BOOK_LANGUAGE_INFO,
             }),
         listAgents: async ({ query, state }) => {

@@ -122,7 +122,7 @@ test('chat attention: a waiting question written before pings existed is one imp
     assert.equal((await summaryOf(store, 'Legacy question')).status, 'waiting-for-user');
 });
 
-test('dashboard attention: seen chat pings and seen Wallet requests leave the question waiting without attention; tasks follow their request', () => {
+test('dashboard attention: chat and Wallet actions count once; seen actions keep waiting without attention', () => {
     const base = { blockers: [], queue: [], chats: { waiting: [], unread: 0, total: 0, recent: [], pings: [] } };
     const ping = { id: 'weeklyreport#2', chat: 'Weekly report', title: 'Weekly report', message: 2, sender: '@Developer', at: '2026-11-03T10:00:00Z', text: '+@User budget?', links: [] };
     const waitingTask = { ref: 'tasks/a.book', title: 'Weekly update', readiness: 'awaiting-user', waitingChat: 'Weekly report' };
@@ -133,7 +133,10 @@ test('dashboard attention: seen chat pings and seen Wallet requests leave the qu
     let attention = domainAttention({ ...base, chats: { ...base.chats, pings: [ping] }, queue: [waitingTask, walletTask], wallet });
     assert.equal(attention.chats.key, 'weeklyreport#2');
     assert.equal(attention.wallet.key, 'request:r1:missing:0');
-    assert.equal(attention.tasks.key, 'tasks/a.book:awaiting-user|tasks/b.book:awaiting-user');
+    assert.equal(attention.tasks, undefined, 'the linked tasks never add a second action');
+    const standalone = { ref: 'tasks/c.book', title: 'Other', readiness: 'awaiting-user' };
+    const withIndependentTask = domainAttention({ ...base, chats: { ...base.chats, pings: [ping] }, queue: [waitingTask, walletTask, standalone], wallet });
+    assert.equal(withIndependentTask.tasks.key, 'tasks/c.book:awaiting-user');
 
     attention = domainAttention({ ...base, queue: [waitingTask, walletTask], wallet: { ...wallet, pending: [{ ...request, seenAt: '2026-11-03T10:05:00Z' }] } });
     assert.equal(attention.chats, undefined, 'a seen ping is no attention');
@@ -146,7 +149,7 @@ test('dashboard attention: seen chat pings and seen Wallet requests leave the qu
     assert.equal(attention.wallet.key, 'request:r1:missing:1', 'a new step is a new attention key');
 
     // A task question without a known request stays attention, and so does an older engine without seen state.
-    assert.ok(domainAttention({ ...base, queue: [{ ref: 'tasks/c.book', title: 'Other', readiness: 'awaiting-user' }] }).tasks);
+    assert.ok(domainAttention({ ...base, queue: [standalone] }).tasks);
     const older = { ...base, chats: { waiting: [{ name: 'Weekly report', messages: 2 }], unread: 0, total: 1, recent: [] } };
     assert.equal(domainAttention(older).chats.key, 'Weekly report:2');
 });

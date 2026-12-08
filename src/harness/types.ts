@@ -66,7 +66,7 @@ export type HarnessInspection = {
     /** One-line state summary. */
     readonly summary: string;
     /** Category of the problem, when not usable. */
-    readonly problem?: 'missing' | 'signed-out' | 'unsupported' | 'error';
+    readonly problem?: 'missing' | 'unstartable' | 'signed-out' | 'unsupported' | 'error';
     /** Concrete next action for a problem. */
     readonly nextAction?: string;
     /** Unusable only until this time (epoch ms) after an observed quota/rate limit; the engine rechecks by itself. */

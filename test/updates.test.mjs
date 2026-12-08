@@ -50,6 +50,7 @@ test('update policy: exact pins, explicit ranges, disabled updates and invalid r
     assert.equal(selectUpdate('0.119.0', PUBLISHED, { isAutoUpdateEnabled: true, versionRange: 'latest!' }).constraint, 'invalid');
     // A broad range does not opt a stable installation into prereleases.
     assert.equal(selectUpdate('0.120.0', ['0.121.0-3'], { isAutoUpdateEnabled: true, versionRange: '>=0.120.0' }).target, undefined);
+    assert.equal(selectUpdate('0.120.0', ['0.121.0-3'], { isAutoUpdateEnabled: true, versionRange: '0.121.0-3' }).target, undefined, 'an exact pin does not cross the stable channel either');
 });
 
 test('update policy: npm-style ranges, evaluated against the candidate base release', () => {
@@ -160,6 +161,41 @@ async function locallyInstalledProject(t, npm) {
     };
     return { project, env, bin, npmLog, status, control };
 }
+
+test('engine update: a paused manual project discovers releases without installing and can request just one', { timeout: 180_000 }, async (t) => {
+    if (process.platform === 'win32') return t.skip('the fake npm is a POSIX shell wrapper');
+    const { project, env, bin, npmLog, status, control } = await locallyInstalledProject(t, { versions: [FROM, TARGET, '0.500.1-0'] });
+    const configPath = join(project, 'ptbk.json');
+    const config = JSON.parse(await readFile(configPath, 'utf8'));
+    config.updates = { isAutoUpdateEnabled: false };
+    await writeFile(configPath, `${JSON.stringify(config, null, 4)}\n`);
+    await git(project, ['commit', '-q', '-m', 'Keep automatic updates off', '--', 'ptbk.json']);
+    const started = await run(bin, ['start', '--paused', '--no-persist', '--raw'], { cwd: project, env });
+    assert.equal(started.code, 0, started.output);
+    const discovered = await waitFor(async () => {
+        const view = await control('update-view');
+        return view.checkedAt ? view : undefined;
+    }, { timeoutMs: 90_000, intervalMs: 500, message: 'the scheduled npm check to run while paused' });
+    assert.equal(discovered.available, TARGET);
+    assert.equal(discovered.target, undefined, 'a version offer alone does not queue an update');
+    const raw = await run(bin, ['status', '--raw'], { cwd: project, env });
+    assert.match(raw.stdout, /Engine update: ptbk 0\.500\.0-1 → 0\.500\.0/);
+
+    const request = await run(bin, ['update', '--json'], { cwd: project, env });
+    assert.equal(request.code, 0, request.output);
+    assert.equal(JSON.parse(request.stdout).version, TARGET);
+    assert.equal((await control('update-view')).target, TARGET);
+    assert.equal((await status()).service.state, 'pause');
+    assert.ok(!(await npmLog()).some((entry) => entry.args[0] === 'install'), 'the one-time request still respects pause');
+
+    assert.equal((await run(bin, ['resume', '--raw'], { cwd: project, env })).code, 0);
+    await waitFor(async () => {
+        const snapshot = await status().catch(() => undefined);
+        return snapshot?.engine?.version === TARGET && snapshot.update?.lastOutcome?.outcome === 'verified';
+    }, { timeoutMs: 60_000, message: 'the one-time update to install and restart' });
+    assert.equal(JSON.parse(await readFile(configPath, 'utf8')).updates.isAutoUpdateEnabled, false);
+    assert.equal((await npmLog()).filter((entry) => entry.args[0] === 'install').length, 1);
+});
 
 test('engine self-update: a low-priority system task updates the local installation, keeps a pause accepted meanwhile and verifies the restart', { timeout: 240_000 }, async (t) => {
     if (process.platform === 'win32') return t.skip('the fake npm is a POSIX shell wrapper');

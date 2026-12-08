@@ -2,7 +2,10 @@ import type { LoginField, WalletActionView, WalletRecordView, WalletSubEngine } 
 import { api, type ContractResponse } from '../../vendor/app-platform.js';
 
 /** The already validated input of one Wallet route. */
-type Request = { readonly params: Readonly<Record<string, unknown>>; readonly body: unknown };
+type Request = { readonly params: Readonly<Record<string, unknown>>; readonly body: unknown; readonly actor?: { readonly permissions: readonly string[] } };
+
+/** An opaque task resource and its presentation name, never a Credential or a request inferred from a title. */
+type TaskLink = { readonly taskId: string; readonly name: string };
 
 /** Write-only login input parsed by the platform's route schema. */
 type SaveInput = { readonly origin: string; readonly username: string; readonly password: string; readonly label?: string; readonly fields?: readonly LoginField[]; readonly requestId?: string };
@@ -22,10 +25,11 @@ function record(view: WalletRecordView, wallet: WalletSubEngine): Record<string,
 }
 
 /** One pending action in the API's closed, bounded shape. */
-function request(view: WalletActionView): Record<string, unknown> {
+function request(view: WalletActionView, linkedTasks?: readonly TaskLink[]): Record<string, unknown> {
     return { id: view.id, origin: view.origin, account: view.account?.slice(0, 320) || null, problem: view.problem,
         fields: view.fields ?? [], recordId: view.login ?? null, reason: view.reason.slice(0, 1000),
         tasks: view.tasks.slice(0, 50).map(name => name.slice(0, 256)), agents: (view.agents ?? []).slice(0, 50).map(name => name.slice(0, 256)),
+        ...(linkedTasks === undefined ? {} : { linkedTasks: linkedTasks.slice(0, 50) }),
         requests: view.requests, createdAt: view.createdAt, seenAt: view.seenAt ?? null, step: view.step ?? 0 };
 }
 
@@ -34,7 +38,7 @@ function request(view: WalletActionView): Record<string, unknown> {
  * strict input parsing and step-up remain in EngineApi.dispatch before any handler can run.
  * @private App Wallet adapter
  */
-export function walletHandlers(getWallet: () => WalletSubEngine): Readonly<Record<string, (input: Request) => Promise<ContractResponse>>> {
+export function walletHandlers(getWallet: () => WalletSubEngine, getLinkedTasks: () => Promise<ReadonlyMap<string, readonly TaskLink[]>>): Readonly<Record<string, (input: Request) => Promise<ContractResponse>>> {
     const save = async ({ params, body }: Request): Promise<ContractResponse> => {
         const wallet = getWallet();
         if (wallet.readiness !== 'ready') return problem('wallet-not-ready');
@@ -60,11 +64,12 @@ export function walletHandlers(getWallet: () => WalletSubEngine): Readonly<Recor
         return reject ? problem('not-found') : ok(request(after));
     };
     return {
-        getWallet: async () => {
+        getWallet: async ({ actor }) => {
             const wallet = getWallet();
             const view = wallet.view();
+            const links = actor?.permissions.includes('tasks.read') && view.pending.length ? await getLinkedTasks() : undefined;
             return ok({ state: view.state, records: view.state === 'ready' ? view.records.slice(0, 1000).map(view => record(view, wallet)) : [],
-                lockedRecords: view.lockedRecords ?? 0, pending: [...view.pending].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(0, 200).map(request) });
+                lockedRecords: view.lockedRecords ?? 0, pending: [...view.pending].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(0, 200).map(action => request(action, links ? (links.get(action.id) ?? []) : undefined)) });
         },
         addWalletRecord: save, updateWalletRecord: save,
         deleteWalletRecord: async ({ params }) => {

@@ -1489,6 +1489,12 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                             notify(view.available ? `ptbk ${view.available} is available. ${view.reason}` : view.reason);
                         })
                         .catch((error: unknown) => notify(`Failed: ${errorMessage(error)}`));
+                } else if (key === 'i' && update.isSupported && update.available) {
+                    notify('Requesting a one-time engine update…');
+                    void source
+                        .action('update-install')
+                        .then(({ outcome }) => notify(outcome))
+                        .catch((error: unknown) => notify(`Failed: ${errorMessage(error)}`));
                 }
                 return;
             }
@@ -1599,6 +1605,13 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                 else if (key === 'e' && task?.source) void openBook({ path: task.source });
                 else if (key === 'o' && task?.source && task.kind !== 'engine' && traceBasenameOf(task.source)) {
                     openPage(actionsPage({ task: traceBasenameOf(task.source)! }, { grouping: 'task', sort: lastActionView.sort, showAll: lastActionView.showAll }));
+                    return;
+                }
+                else if (key === 'l' && task?.waitingFor?.kind === 'wallet') {
+                    const { requestId } = task.waitingFor;
+                    const focus = snapshot.wallet?.pending.findIndex(({ id }) => id === requestId) ?? -1;
+                    if (focus < 0) notify('That Wallet request no longer waits for input.');
+                    else openPage({ kind: 'wallet', selected: requestId, focus, scroll: 0 });
                     return;
                 }
                 // One question, one answer: the task's pending question opens in its chat.

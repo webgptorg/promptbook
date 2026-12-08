@@ -1,6 +1,7 @@
 import type { ChatSummary } from '../chats/store.js';
 import { PtbkError } from '../common/errors.js';
 import type { ServiceSnapshot } from './snapshot.js';
+import { isStandaloneTaskWait } from './task-waits.js';
 
 /** A bounded, nonsecret cue addressed to one participating project viewer. @private project effects */
 export type ProjectEffect = {
@@ -174,7 +175,7 @@ export function snapshotEffects(snapshot: ServiceSnapshot): ProjectEffect[] {
     }
     if (snapshot.attention?.tools) events.push({ key: `tools:${snapshot.attention.tools.key}`, kind: 'attention', domain: 'tools', title: 'Tools', body: snapshot.tools?.waiting?.reason ?? 'A browser needs your action. Open Tools.' });
     if (snapshot.attention?.sync) events.push({ key: `sync:${snapshot.attention.sync.key}`, kind: 'attention', domain: 'sync', title: 'Synchronization', body: 'Configure the project synchronization destination.' });
-    if (snapshot.attention?.tasks) for (const item of snapshot.queue.filter((task) => task.readiness === 'awaiting-user' && !task.waitingChat && !task.waitingWallet)) {
+    if (snapshot.attention?.tasks) for (const item of snapshot.queue.filter(isStandaloneTaskWait)) {
         events.push({ key: `task:${item.ref}:${item.reason ?? ''}`, kind: 'attention', domain: 'tasks', title: item.title, body: item.reason ?? 'The task needs your response. Open Tasks.' });
     }
     if (snapshot.attention?.wallet && !(snapshot.wallet?.pending ?? []).some((action) => !action.seenAt)) events.push({ key: `wallet:${snapshot.attention.wallet.key}`, kind: 'attention', domain: 'wallet', title: 'Wallet', body: 'Wallet needs your attention. Open Wallet to restore access.' });
