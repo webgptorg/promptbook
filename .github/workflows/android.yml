@@ -11,8 +11,8 @@ permissions:
   contents: read
 jobs:
   android:
-    # A version commit (its whole message is the version) only bumps the version of a commit already checked here, and
-    # its tag workflow builds the release APK. Skipping it frees a runner while the release competes for the free plan's
+    # A version commit (its whole message is the version) only bumps the version of a commit already checked here.
+    # Skipping it frees a runner while the release competes for the free plan's
     # 20 concurrent jobs.
     if: ${{ github.event_name != 'push' || contains(github.event.head_commit.message, ' ') }}
     runs-on: ubuntu-latest
