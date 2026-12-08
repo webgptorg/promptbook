@@ -393,7 +393,7 @@ export function memberReference(name: string): string {
  */
 export type ThreadItem =
     | { readonly kind: 'message'; readonly message: Pick<ChatMessage, 'sender' | 'at' | 'text' | 'choices' | 'phase' | 'steps'> }
-    | { readonly kind: 'thinking'; readonly sender: string; readonly elapsedMs?: number; readonly messages: ReadonlyArray<Pick<ChatMessage, 'sender' | 'at' | 'text' | 'phase'>> };
+    | { readonly kind: 'thinking'; readonly sender: string; readonly elapsedMs?: number; readonly messages: ReadonlyArray<Pick<ChatMessage, 'sender' | 'at' | 'text' | 'phase' | 'steps'>> };
 
 /**
  * Collapses each final reply's preceding progress messages (same sender, since its previous ordinary message) into one

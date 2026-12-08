@@ -24,7 +24,19 @@ async function inspect(context: HarnessContext): Promise<HarnessInspection> {
     const home = join(contextHome(context.env), '.qwen');
     const settings = await readJsonIfExists<{ security?: { auth?: { selectedType?: string } } }>(join(home, 'settings.json')).catch(() => undefined);
     const selected = settings?.security?.auth?.selectedType;
-    if (await anyExists([join(home, 'oauth_creds.json')])) return withAuthentication(inspection, true, 'account', plugin.loginHint);
+    const differentRoute = Boolean(selected && selected !== 'qwen-oauth');
+    const native = context.tool?.authentication === 'NATIVE';
+    const hasQwenLogin = await anyExists([join(home, 'oauth_creds.json')]);
+    // A native check must not silently use the API route from settings. Reuse an existing OAuth login only when
+    // the installed CLI can override a conflicting saved method, just as buildInvocation does.
+    if (hasQwenLogin && (!native || !differentRoute || (await helpText(context, plugin.executable, ['--help'])).includes('qwen-oauth'))) {
+        return withAuthentication(inspection, true, 'account', plugin.loginHint);
+    }
+    if (native && differentRoute) {
+        const method = selected === 'openai' ? 'an OpenAI-compatible API key' : 'a different authentication method';
+        return withAuthentication(inspection, false, 'none', plugin.loginHint,
+            `Qwen Code is configured for ${method}, not a Qwen account. Run /auth in Qwen Code to sign in to a Qwen account, or choose Use an API key instead in Promptbook.`);
+    }
     if (context.tool?.authentication !== 'NATIVE' && (context.env.DASHSCOPE_API_KEY || context.env.QWEN_API_KEY)) return withAuthentication(inspection, true, 'api', plugin.loginHint);
     if (selected && selected !== 'qwen-oauth') return withAuthentication(inspection, true, 'api', plugin.loginHint, `Qwen Code is set to ${selected} authentication in its settings.json.`);
     if (selected) return withAuthentication(inspection, 'unknown', 'unknown', plugin.loginHint);

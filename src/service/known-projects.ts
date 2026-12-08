@@ -1,11 +1,10 @@
-import { chmod, readdir, readFile, rm } from 'node:fs/promises';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promptbookAppData } from '../common/app-data.js';
 import { errorMessage } from '../common/errors.js';
-import { ensureDirectory, writeJsonAtomic } from '../common/fs.js';
 import { shortHash } from '../common/ids.js';
 import { ENGINE_ROOT } from '../common/version.js';
 import { canonicalPath, type Project } from '../project/workspace.js';
+import { hostRegistryRoot, writeHostRegistryRecord } from './host-registry.js';
 
 /**
  * Version of the durable known-project registry (kept interoperable across engine versions).
@@ -13,11 +12,6 @@ import { canonicalPath, type Project } from '../project/workspace.js';
  * @private known-project registry
  */
 export const KNOWN_PROJECT_VERSION = 1;
-
-/**
- * Permissions of the per-user registry directory (owner only).
- */
-const REGISTRY_DIRECTORY_MODE = 0o700;
 
 /**
  * Historical facts of an engine instance of a known project: live state always comes from verified discovery, never
@@ -68,7 +62,7 @@ export type KnownProject = {
  * @private known-project registry
  */
 export function knownProjectsDirectory(env: NodeJS.ProcessEnv = process.env): string {
-    return join(promptbookAppData(env), 'projects');
+    return join(hostRegistryRoot(env), 'projects');
 }
 
 /**
@@ -106,9 +100,6 @@ export async function readKnownProject(projectRoot: string, env: NodeJS.ProcessE
  * @private known-project registry
  */
 export async function registerKnownProject(project: Project, details: { readonly lastRun?: KnownRun; readonly installation?: string; readonly nodePath?: string } = {}, env: NodeJS.ProcessEnv = process.env): Promise<KnownProject> {
-    const directory = knownProjectsDirectory(env);
-    await ensureDirectory(directory);
-    await chmod(directory, REGISTRY_DIRECTORY_MODE).catch(() => undefined);
     const existing = await readKnownProject(project.root, env);
     const now = new Date().toISOString();
     const entry: KnownProject = {
@@ -121,7 +112,7 @@ export async function registerKnownProject(project: Project, details: { readonly
         nodePath: details.nodePath ?? existing?.nodePath ?? process.execPath,
         lastRun: details.lastRun ?? existing?.lastRun,
     };
-    await writeJsonAtomic(entryPath(project.root, env), entry, { mode: 0o600 });
+    await writeHostRegistryRecord(entryPath(project.root, env), entry, env);
     return entry;
 }
 
@@ -133,7 +124,7 @@ export async function registerKnownProject(project: Project, details: { readonly
 export async function recordRunEnded(project: Project, instanceId: string, outcome: NonNullable<KnownRun['outcome']>, env: NodeJS.ProcessEnv = process.env): Promise<void> {
     const existing = await readKnownProject(project.root, env);
     if (!existing?.lastRun || existing.lastRun.instanceId !== instanceId) return;
-    await writeJsonAtomic(entryPath(project.root, env), { ...existing, updatedAt: new Date().toISOString(), lastRun: { ...existing.lastRun, endedAt: new Date().toISOString(), outcome } }, { mode: 0o600 });
+    await writeHostRegistryRecord(entryPath(project.root, env), { ...existing, updatedAt: new Date().toISOString(), lastRun: { ...existing.lastRun, endedAt: new Date().toISOString(), outcome } }, env);
 }
 
 /**
@@ -200,6 +191,5 @@ export async function forgetKnownProject(projectRoot: string, env: NodeJS.Proces
  */
 export async function restoreKnownProject(entry: KnownProject, env: NodeJS.ProcessEnv = process.env): Promise<void> {
     if (await readKnownProject(entry.projectRoot, env)) return;
-    await ensureDirectory(knownProjectsDirectory(env));
-    await writeJsonAtomic(entryPath(entry.projectRoot, env), { ...entry, updatedAt: new Date().toISOString() }, { mode: 0o600 });
+    await writeHostRegistryRecord(entryPath(entry.projectRoot, env), { ...entry, updatedAt: new Date().toISOString() }, env);
 }

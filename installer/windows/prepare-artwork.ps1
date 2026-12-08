@@ -13,5 +13,6 @@ try {
         } finally { $graphics.Dispose(); $bitmap.Dispose() }
     }
 } finally { $logo.Dispose() }
-# The multi-resolution icon is encoded to keep this source portable through text-only repository clients.
-[System.IO.File]::WriteAllBytes((Join-Path $PSScriptRoot 'promptbook.ico'), [Convert]::FromBase64String((Get-Content (Join-Path $PSScriptRoot 'promptbook.ico.base64') -Raw)))
+# Setup and the installed CLI shortcuts share the current desktop mark without the taskbar outline.
+$icon = Join-Path $PSScriptRoot '..\..\apps\desktop\icons\promptbook-blue.ico'
+Copy-Item -LiteralPath $icon -Destination (Join-Path $PSScriptRoot 'promptbook.ico') -Force

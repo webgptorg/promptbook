@@ -95,6 +95,9 @@ export function renderStatusRaw(snapshot: ServiceSnapshot, options: StatusViewOp
     lines.push(`Project: ${snapshot.project.name} (${snapshot.project.path})`);
     lines.push(`Brief: ${briefLine(snapshot)}`);
     lines.push(`Engine: ptbk ${snapshot.engine.version} (${snapshot.engine.scope} installation)`);
+    const update = snapshot.update;
+    if (update?.available) lines.push(`Engine update: ptbk ${update.current} → ${update.available}${update.isSupported ? ' (ptbk update for a one-time install)' : ` — ${update.reason}`}`);
+    else if (update?.lookupProblem) lines.push('Engine update: could not check npm.');
     if (snapshot.engine.uiTrust) lines.push(snapshot.engine.uiTrust);
     lines.push(
         `Service: ${snapshot.service.mode}, ${snapshot.service.state}${snapshot.service.state !== 'stopped' ? `, PID ${snapshot.service.pid}` : ''}, ${snapshot.service.commitMode === 'commit' ? 'automatic commits' : 'NO-COMMIT mode (results stay uncommitted)'}${snapshot.service.persistent === null ? '' : snapshot.service.persistent ? ', persistent' : ', not persistent'}`,
@@ -191,6 +194,7 @@ export function renderStatusPretty(snapshot: ServiceSnapshot, terminal: Terminal
         `${stateTone(snapshot.service.state)} · ${snapshot.service.commitMode === 'commit' ? 'commits automatically' : style.warning('NO-COMMIT mode: results stay uncommitted')}${snapshot.service.persistent === null ? '' : snapshot.service.persistent ? ' · persistent' : style.warning(' · not persistent')}${style.muted(` · snapshot at ${formatShortTime(Date.parse(snapshot.observedAt))}`)}`,
     ];
     if (snapshot.engine.uiTrust) headerLines.push(snapshot.engine.uiTrust);
+    if (snapshot.update?.available) headerLines.push(style.accent(`Engine update: ptbk ${snapshot.update.current} → ${snapshot.update.available} · System → Engine updates`));
     if (options.outcome) {
         output.push(...renderPanel({ title: options.outcome.title, lines: options.outcome.message ? wrap(options.outcome.message, total - 4) : [], width: total, tone: options.outcome.tone, unicode, style }));
     }
@@ -326,7 +330,7 @@ export function renderStatusPretty(snapshot: ServiceSnapshot, terminal: Terminal
     }
 
     // The App connection (built per column width so that long values wrap instead of being clipped).
-    const appLines = (inner: number): string[] => appDetailLines(snapshot.app, style, inner, { heartbeatBody: false }).slice(1);
+    const appLines = (inner: number): string[] => appDetailLines(snapshot.app, style, inner, { heartbeatBody: false, unicode }).slice(1);
     const appTone = snapshot.attention?.app ? 'attention' : 'default';
 
     const toolsPanel = (width: number): string[] =>

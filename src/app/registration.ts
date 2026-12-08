@@ -9,6 +9,7 @@ import { ConnectFailure, httpsRequest, type TestTlsOptions } from './net.js';
 import { appSettings, MAX_RELAYS, type AppSettings } from './settings.js';
 import { SIGNING_CONTEXT, signingInput } from './signing.js';
 import { protocol, type LinkUrlProblem } from '../vendor/app-platform.js';
+import { MemberDisplayName } from '../vendor/member-profile.js';
 
 /**
  * The registration endpoint on the dashboard API.
@@ -104,6 +105,8 @@ export type StoredRegistration = {
     readonly relays: readonly string[];
     /** The dashboard member key (base64url), pinned for later member access; `null` from a dashboard without teams. */
     readonly memberKey: string | null;
+    /** Pending display-only suggestion, transferred to the private access store before owner setup. */
+    readonly ownerDisplayNameSuggestion?: string;
     readonly dashboardUrl: string;
     readonly engineDomain: string;
     readonly registeredAt: string;
@@ -178,7 +181,7 @@ function problemCode(body: Buffer): string | undefined {
  * Reads the known fields of a `RegisterEngineResponse` tolerantly (unknown fields are dropped), or `undefined` when a
  * known field is invalid.
  */
-function readRegisterResponse(body: Buffer): { engineId: string; hostname: string; relays: string[]; memberKey: string | null; ownerSetupCommitment: string | null } | undefined {
+function readRegisterResponse(body: Buffer): { engineId: string; hostname: string; relays: string[]; memberKey: string | null; ownerSetupCommitment: string | null; ownerDisplayNameSuggestion?: string } | undefined {
     let parsed: Record<string, unknown>;
     try {
         parsed = JSON.parse(body.toString('utf8')) as Record<string, unknown>;
@@ -194,7 +197,11 @@ function readRegisterResponse(body: Buffer): { engineId: string; hostname: strin
     if (memberKey !== null && !isBase64UrlOfLength(memberKey, 32)) return undefined;
     const ownerSetupCommitment = parsed.ownerSetupCommitment === undefined || parsed.ownerSetupCommitment === null ? null : parsed.ownerSetupCommitment;
     if (ownerSetupCommitment !== null && !isBase64UrlOfLength(ownerSetupCommitment, 32)) return undefined;
-    return { engineId: parsed.engineId, hostname, relays: relays as string[], memberKey, ownerSetupCommitment };
+    const suggestion = MemberDisplayName.safeParse(parsed.ownerDisplayNameSuggestion);
+    return {
+        engineId: parsed.engineId, hostname, relays: relays as string[], memberKey, ownerSetupCommitment,
+        ...(suggestion.success ? { ownerDisplayNameSuggestion: suggestion.data } : {}),
+    };
 }
 
 /**
@@ -291,6 +298,7 @@ async function interpretRegistration(status: number, body: Buffer, identity: Eng
                 v: 1, engineId: answer.engineId, hostname: answer.hostname, relays: answer.relays, memberKey: answer.memberKey,
                 dashboardUrl: settings.dashboardUrl, engineDomain: check.engineDomain, registeredAt: new Date().toISOString(),
                 ...(answer.ownerSetupCommitment ? { handoffId: randomUUID() } : {}),
+                ...(answer.ownerDisplayNameSuggestion === undefined ? {} : { ownerDisplayNameSuggestion: answer.ownerDisplayNameSuggestion }),
             },
             ownerSetupCommitment: answer.ownerSetupCommitment,
         };

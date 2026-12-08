@@ -11,6 +11,7 @@ import { POINTER_PICK_HINT, windowAround } from './prompts.js';
 import { RichInput, type PointerField } from './rich-input.js';
 import { KeyboardSession, type KeyEvent, type PointerInput } from './keys.js';
 import { renderPanel } from './panels.js';
+import { replyProgressBody, replyProgressLine } from './reply-progress.js';
 import { FullScreen } from './screen.js';
 import type { EffectsReply, EffectsRequest } from '../engine/effects.js';
 import { ProjectClient } from './project-client.js';
@@ -331,7 +332,11 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
             // A final reply's interim progress is one Thinking line (Ctrl+R expands it); the Book keeps it all.
             if (item.kind === 'thinking') {
                 body.push(style.muted(`${item.sender} · Thinking${item.elapsedMs !== undefined ? ` · ${formatDuration(item.elapsedMs)}` : ''}${showThinking ? '' : '  (Ctrl+R shows it)'}`));
-                if (showThinking) for (const message of item.messages) for (const line of wrap(message.text, width - 6)) body.push(style.muted(`    ${line}`));
+                if (showThinking) {
+                    for (const message of item.messages) {
+                        for (const line of wrap(replyProgressBody(message.text, message.steps), width - 6)) body.push(style.muted(`    ${line}`));
+                    }
+                }
                 continue;
             }
             const message = item.message;
@@ -340,7 +345,8 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
             // An unseen explicit User ping is marked until an active viewer has actually displayed it.
             const pinged = position !== undefined && unseen.has(position) ? ` ${style.warning(`${marks.warn} asks you (new)`)}` : '';
             body.push(`${user ? style.accent(style.bold('You')) : style.bold(message.sender)} ${style.muted(`${message.at}${message.phase === 'progress' ? ' · working…' : ''}`)}${pinged}`);
-            for (const line of wrap(message.text, width - 4)) body.push(`  ${message.phase === 'progress' ? style.muted(line) : line}`);
+            const content = message.phase === 'progress' ? replyProgressBody(message.text, message.steps) : message.text;
+            for (const line of wrap(content, width - 4)) body.push(`  ${message.phase === 'progress' ? style.muted(line) : line}`);
             if (message.choices?.length) body.push(`  ${style.muted(`offered: ${message.choices.join(' | ')}`)}`);
             // A spoken message carries the Voice indicator with its actual capture state (typed messages none); its
             // recording is another form of this same message (not an attachment) and replaying it never resends it.
@@ -355,7 +361,8 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
         const live = detail?.live;
         if (live) {
             body.push(`${style.bold(live.sender)} ${style.muted(`is replying · ${formatDuration(Date.now() - Date.parse(live.startedAt))}`)}`);
-            for (const line of live.activity.slice(-4)) body.push(style.muted(`  ${truncate(line, width - 6)}`));
+            const activity = live.steps?.length ? live.steps.slice(-4).map(replyProgressLine) : live.activity.slice(-4);
+            for (const step of activity) for (const line of wrap(step, width - 4)) body.push(style.muted(`  ${line}`));
             if (live.text) for (const line of wrap(live.text, width - 4)) body.push(`  ${line}`);
             body.push('');
         }

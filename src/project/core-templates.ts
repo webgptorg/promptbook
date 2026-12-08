@@ -248,12 +248,13 @@ export async function prepareCoreAgents(
         // Without a recorded baseline only exact earlier engine templates are verifiable bases; an unchanged template
         // needs no update at all.
         const bases = known ? [known.template] : (agent.previous ?? []).map((previous) => previous(input));
-        if (!known && !bases.length) {
+        const exactPrevious = !known && (agent.exactPrevious ?? []).some((previous) => previous(input) === current);
+        if (!known && !bases.length && !exactPrevious) {
             record(agent.file, template, input);
             continue;
         }
         // An exact earlier template is an unchanged engine default; anything else is the project's own definition.
-        const modified = !bases.includes(current);
+        const modified = !exactPrevious && !bases.includes(current);
         const policy = learningPolicyOf(parseBook(current));
         if (modified && !policy.open) {
             const mark = shortHash(template, 16);

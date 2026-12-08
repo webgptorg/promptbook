@@ -1,6 +1,7 @@
 import { formatShortTime } from '../common/time.js';
 import { formatMiB } from '../engine/health.js';
 import { domainAttention } from '../engine/attention.js';
+import { isStandaloneTaskWait } from '../engine/task-waits.js';
 import type { DashboardDomain, DomainAttention, ServiceSnapshot } from '../engine/snapshot.js';
 import type { UsageTotals } from '../engine/usage.js';
 import { fit, stringWidth, truncate, wrap } from './ansi.js';
@@ -203,7 +204,7 @@ export function outcomeText(outcome: string, style: TerminalProfile['style']): s
  *
  * @private terminal dashboard home
  */
-export function tileLines(snapshot: ServiceSnapshot, tile: HomeTile, terminal: TerminalProfile, frame: number): string[] {
+export function tileLines(snapshot: ServiceSnapshot, tile: HomeTile, terminal: TerminalProfile, frame: number, space?: { readonly width: number; readonly height: number }): string[] {
     const { style } = terminal;
     const marks = symbols(terminal.unicode);
     const time = (iso?: string): string => (iso ? formatShortTime(Date.parse(iso)) : '');
@@ -276,7 +277,9 @@ export function tileLines(snapshot: ServiceSnapshot, tile: HomeTile, terminal: T
             const count = (kinds: readonly string[]): number => snapshot.queue.filter((item) => kinds.includes(item.readiness)).length;
             const parts = [
                 [count(['ready', 'active', 'needs-assignment', 'assigning']), 'ready'],
-                [count(['awaiting-user']), 'waiting for you'],
+                [snapshot.queue.filter(isStandaloneTaskWait).length, 'waiting for you'],
+                [snapshot.queue.filter((task) => task.readiness === 'awaiting-user' && (task.waitingWallet || task.waitingFor?.kind === 'wallet')).length, 'waiting on Wallet'],
+                [snapshot.queue.filter((task) => task.readiness === 'awaiting-user' && (task.waitingChat || task.waitingFor?.kind === 'chat-question')).length, 'waiting in Chats'],
                 [count(['blocked', 'failed', 'needs-recovery', 'incompatible', 'not-ready', 'placeholder']), 'blocked'],
                 [count(['waiting-until', 'waiting-dependency']), 'later'],
             ].filter(([value]) => value) as Array<[number, string]>;
@@ -342,7 +345,7 @@ export function tileLines(snapshot: ServiceSnapshot, tile: HomeTile, terminal: T
         case 'files':
             return [style.muted('Read-only project browser'), style.muted('Markdown, JSON, Books, images'), style.muted('D open')];
         case 'app':
-            return appTileLines(snapshot.app, style);
+            return appTileLines(snapshot.app, style, space && { ...space, unicode: terminal.unicode });
         case 'sync': {
             const sync = snapshot.sync;
             if (!sync) return [];
@@ -447,7 +450,7 @@ export function renderHome(snapshot: ServiceSnapshot, terminal: TerminalProfile,
             const blocks = row.map((tile, index) =>
                 renderPanel({
                     title: titleOf(tile),
-                    lines: tileLines(snapshot, tile, terminal, view.frame).slice(0, layout.height - 2),
+                    lines: tileLines(snapshot, tile, terminal, view.frame, { width: layout.widths[index]! - 4, height: layout.height - 2 }).slice(0, layout.height - 2),
                     width: layout.widths[index]!,
                     tone: toneOf(tile),
                     unicode: terminal.unicode,

@@ -1,3 +1,9 @@
+- Reorganize the README: one Install table for npm, the Ubuntu one-liner, Windows, macOS and Android; everyday commands in Quickstart; persistence, attention and updates under Running in the background; the project folder layout and a documentation map. The README now shows real screenshots of the Promptbook App: the home, a chat, tasks and agents of a demo project the agents worked on.
+
+- Ask what Promptbook should help with during project setup, show an example and make it clear that a description is optional. The App and Console review show what will happen on confirmation without repeating the project name and folder.
+
+- Open the first project setup page in the default browser from an interactive Windows terminal. The paired CLI setup ends with the QR code and the full owner setup link for manual access.
+
 - Use Git's configured commit email for Promptbook commits.
 
 - Wallet can use an existing identity-provider session before asking for a replacement password, and offers manual sign-in from the selected Wallet item. Returning the tab now tells the owner when the provider or account still needs attention. A paired local Console keeps its local sign-in viewer and also shows the link to the Wallet item in the App.
@@ -8,6 +14,25 @@
 
 - Complete first-owner setup in the browser tab that paired the project, even when the installer runs over SSH or in PowerShell. The terminal still prints a fallback link and QR code.
 
+- Stop releasing the Android app. The release workflow no longer builds or publishes the APK; its job stays commented out in `publish.yml`.
+
+- Use the current blue Promptbook mark for Windows Setup and the installed CLI shortcuts.
+
+- Share one local project list per OS user across the native desktop Console and the CLI, including PowerShell and Git Bash on Windows. The OS account's home determines discovery, so shell-specific home and app-data paths no longer split stopped projects, active engines or pending setup. Older alternate registries are left untouched.
+
+- Suggest a display name for a new App project owner and let members edit their own name in Settings. On the engine host, use `ptbk members` and `ptbk members rename` to manage the same names without changing access.
+
+- Check npm for engine updates even with queued work or paused projects. Show the running and offered versions in the App and Console, and request a one-time update with `ptbk update` or **Install once** without changing `updates.isAutoUpdateEnabled` in `ptbk.json`. Stable engines do not offer prereleases.
+
+- Show readable tool activity in Console chats, with the original tool name next to it and no tool arguments in the progress line.
+- Start releases sooner on GitHub's 20-job free plan. The release check runs Windows on Node.js 24 only (Node.js 22 is still checked on Linux), which removes five of its ~26 jobs, and the version commit no longer repeats the Android branch check. 0.119.0-161 waited more than 30 minutes for runners held by pull-request checks.
+- Shorten the release check's slowest jobs. Linux on Node.js 24 runs in two shards (12.5 minutes unsplit, the slowest job of 0.119.0-162), and the shard balance uses current test durations: the slowest of the five Windows shards had 25% more tests than the average. The first macOS shard gets fewer tests for its other checks; it finished 3 minutes after the second.
+- A release no longer makes its own tarball unavailable. 0.119.0-164 asked for the tarball right after npm listed the version, and npm's CDN served the cached 404 to every user for five minutes. The release then failed although npm had published it, which also held back its Windows installer. The check now waits for the tarball with a request that bypasses the cache, and only then installs it, retrying for up to seven minutes.
+- Show a Wallet login request or chat question only once in Home attention. The affected tasks keep their waiting state and link to the specific request in the App and Console.
+- Use the initial brief's language for new project content, including the first Expert task, task and chat names and Chatter's briefs. Adam reads the live `language` preference from `ptbk.json` through `LANGUAGE {Project language}` and passes it to its descendants without changing the app's display language.
+- Choose multiple local models during App and Console onboarding. The engine shows an exact suggestion for the host, preselects suitable installed models and offers general-purpose Ollama Library candidates from different publishers. Catalog refreshes do not need a Promptbook release, and public metadata is cached with offline fallback. Explicit picks are tested separately and share model downloads across projects using the same Ollama instance. The existing App onboarding protocol renders the model picker without an App update.
+- Check selected hosted harnesses concurrently in App onboarding and handle sign-ins one at a time. Skip an individual sign-in or key form when another tool passed or can still sign in. The review lists the verified and skipped tools separately.
+- Report a Claude Code executable that cannot start as an installation problem, and explain how to continue when Qwen Code is configured for an OpenAI-compatible API key rather than a Qwen login.
 - Show saved Wallet logins in the App and Console by last use, newest first. Never-used logins follow alphabetically, and waiting requests keep their separate section.
 - The Wallet works on Windows when the engine was started from PowerShell 7. It showed "Unavailable on this computer" with `Windows data protection failed: ConvertTo-SecureString ... the module could not be loaded`: Windows PowerShell inherited PowerShell 7's `PSModulePath` and could not load its own security module. The Wallet key is now protected through .NET DPAPI directly, without that module and without the inherited module path. Keys saved by earlier versions still load.
 - A project paired with the App no longer opens on "Něco se pokazilo" after initialization. `GET /me` reports `ai-tools.read` and `ai-tools.manage` only to App UI 0.2.6 and newer: the published UI 0.2.5 validates the permission list strictly and refused the whole page.
@@ -15,6 +40,7 @@
 - Ordinary pushes and pull requests run a light GitHub check (Linux on Node 22 and 24, Windows on Node 24). The full matrix with macOS, Windows Node 22 and the desktop installers runs for release commits, the publication's validation and on manual dispatch, so a release check no longer queues for hours behind feature branches on GitHub's 20-job free plan.
 - Import the running engine’s @Manual and @Specs knowledge into agents, chats and tasks. Browse both in the CLI Console and preview an agent’s recursively resolved draft with Ctrl+R. The built-in names take precedence in existing projects too. Same-named project Books get a diagnostic and their files remain available for renaming.
 - Show the App address of a paired project in the global Console, including in raw output. Press O to open the selected project's address in the browser.
+- Show the App's 5×5 project fingerprint beside its text code in the terminal during pairing and owner setup, on the App page in the Console, and in App connection status. The pattern is still readable without color. Raw and JSON output are unchanged.
 - Recover unresponsive headless project browsers automatically when the managed profile can be restarted without interrupting another task, project or a user's tab. Existing browser sessions remain in the profile.
 - Give the paired App editor the current engine's Book keywords and MODEL vocabulary, without loading the CLI package in the browser.
 - Keep release checks moving. Pushes that only change project reports, tasks or chats no longer queue full CI. Windows checks run the native helper test once per Node version, and only the installer checks run again when App main changes. The engine can publish while those installers revalidate. Stuck test shards now have a 30-minute job limit instead of an hour.

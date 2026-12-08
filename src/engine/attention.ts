@@ -1,6 +1,6 @@
-import { normalizeAgentName } from '../book/references.js';
 import { SYSTEM_ATTENTION_OWNER } from './attention-owner.js';
-import type { DashboardDomain, DomainAttention, QueueItemView, ServiceSnapshot } from './snapshot.js';
+import type { DashboardDomain, DomainAttention, ServiceSnapshot } from './snapshot.js';
+import { isStandaloneTaskWait } from './task-waits.js';
 
 /**
  * Every dashboard domain that can need the operator's attention.
@@ -39,10 +39,8 @@ function attentionOf(snapshot: Omit<ServiceSnapshot, 'attention'>, domain: Dashb
             return pings.length ? { key: pings.map((ping) => ping.id).join('|'), tone: 'warning' } : undefined;
         }
         case 'tasks': {
-            // A task question is a genuine human request, conspicuous whatever the task's purpose; failed or
-            // recovering tasks are inspectable history and repair, not questions. A question in a chat or the Wallet
-            // is the same occurrence there: once it is seen, it no longer asks for attention here either.
-            const asking = snapshot.queue.filter((item) => item.readiness === 'awaiting-user' && unseenRequest(snapshot, item));
+            // A standalone task wait needs attention. A linked wait is already counted by its actionable owner.
+            const asking = snapshot.queue.filter(isStandaloneTaskWait);
             return asking.length ? { key: asking.map((item) => `${item.ref}:${item.readiness}`).join('|'), tone: 'warning' } : undefined;
         }
         case 'tools': {
@@ -69,20 +67,6 @@ function attentionOf(snapshot: Omit<ServiceSnapshot, 'attention'>, domain: Dashb
         default:
             return undefined;
     }
-}
-
-/**
- * Whether the request a task awaiting the user waits for is still unseen: its chat has an unseen ping, or a Wallet
- * request it waits for is unseen. A wait without a known request (or from an older engine) stays attention.
- */
-function unseenRequest(snapshot: Omit<ServiceSnapshot, 'attention'>, item: QueueItemView): boolean {
-    const key = (name: string): string => normalizeAgentName(name.replace(/^\{|\}$/g, ''));
-    if (item.waitingChat && snapshot.chats.pings) {
-        const chat = key(item.waitingChat);
-        return snapshot.chats.pings.some((ping) => key(ping.chat) === chat);
-    }
-    if (item.waitingWallet && snapshot.wallet) return snapshot.wallet.pending.some((action) => !action.seenAt && action.tasks.some((task) => key(task) === key(item.title)));
-    return true;
 }
 
 /**
@@ -117,7 +101,7 @@ function ownersOf(snapshot: Omit<ServiceSnapshot, 'attention'>, domain: Dashboar
             return unique(pending.length ? pending.map((action) => action.agents?.[0] ?? SYSTEM_ATTENTION_OWNER) : [SYSTEM_ATTENTION_OWNER]);
         }
         case 'tasks':
-            return unique(snapshot.queue.filter((item) => item.readiness === 'awaiting-user').map((item) => (item.agent ? name(item.agent) : SYSTEM_ATTENTION_OWNER)));
+            return unique(snapshot.queue.filter(isStandaloneTaskWait).map((item) => (item.agent ? name(item.agent) : SYSTEM_ATTENTION_OWNER)));
         default:
             return [SYSTEM_ATTENTION_OWNER];
     }

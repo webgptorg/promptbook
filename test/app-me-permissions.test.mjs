@@ -33,3 +33,29 @@ test('a UI release that knows AI tools, and the engine page, receive every permi
     }
     assert.deepEqual(permissionsForUi(['ai-tools.read', 'agents.read'], '0.2.6-rc.1'), ['agents.read']);
 });
+
+test('the member-profile capability edits the signed-in member without changing their role or granting permissions', async t => {
+    const root = await temporaryDirectory(t, 'me profile route');
+    const access = await AccessStore.open(root);
+    const client = { ip: '127.0.0.1', userAgent: 'me profile test' };
+    const member = await access.addMember({ displayName: 'Invited member', role: 'viewer', permissions: [] });
+    const { token } = await access.signIn(member.id, null, client);
+    const engine = new EngineApi({
+        projectRoot: root, stateDirectory: root, engineId: () => undefined, hostname: () => 'engine.example',
+        dashboardUrl: () => undefined, security: () => undefined, ui: () => ({}),
+    });
+    const call = (path, body) => engine.handle(new Request('https://engine.example/api/v1' + path,
+        body === undefined ? undefined : { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+    access.authenticate(token, client), access);
+    assert.ok((await (await call('/engine')).json()).capabilities.some(item => item.id === 'member-profile'));
+    assert.equal((await (await call('/me/profile')).json()).displayName, null);
+    assert.equal((await call('/me/profile', { displayName: '   ' })).status, 400);
+    const saved = await call('/me/profile', { displayName: '  Pavol  ' });
+    assert.equal(saved.status, 200);
+    assert.equal((await saved.json()).displayName, 'Pavol');
+    const current = await (await call('/me')).json();
+    assert.equal(current.memberId, member.id);
+    assert.equal(current.displayName, 'Pavol');
+    assert.equal(current.role, 'viewer');
+    assert.deepEqual(current.permissions, []);
+});

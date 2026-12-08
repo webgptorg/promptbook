@@ -83,13 +83,15 @@ import { HarnessPool, instanceEnvironment, accountHome, nativeSetupTool } from '
 import { aiToolId, type AiToolsBackend, type AiToolTarget } from '../app/ai-tools.js';
 import { parseEnvironmentReference } from '../tools/environment.js';
 import { domainAttention } from './attention.js';
+import { taskWaits } from './task-waits.js';
 import { HealthSubEngine, type CachePreview, type SwapPlan } from './health.js';
 import type { TabControlView } from '../browser/tab-control.js';
 import { WalletSubEngine, type LoginContext } from '../wallet/wallet.js';
 import { readOperatorIntent, saveOperatorIntent, type ManualPauseCause } from './operator-intent.js';
-import { EngineUpdater } from './engine-update.js';
+import { EngineUpdater, type EngineUpdateRequest } from './engine-update.js';
 import { SyncCoordinator, type SyncOutcome } from './sync.js';
 import { maintainProjectConfiguration } from '../project/configuration.js';
+import { projectText } from '../project/language.js';
 import { applyToolOperation, type ToolOperationOutcome, type ToolOperationRequest } from '../tools/operations.js';
 import { inspectBrowserTool, isCurrentRevision, toolInventory, toolRevision, type BrowserReadiness, type ComputerReadiness, type RetainedToolUse } from '../tools/readiness.js';
 import type { TaskChats } from '../chats/task-chats.js';
@@ -1056,7 +1058,7 @@ export class Agenda {
         await this.scheduleRepair({
             key,
             origin: 'maintenance: core agent template update',
-            title: `Reconcile core agent template updates (${names})`,
+            title: projectText(this.settings.projectLanguage, 'reconcileCores', { agents: names }),
             description: coreReconciliationDescription(prepared.conflicts, agentsDirectory),
             links: prepared.conflicts.map((conflict) => formatAgentReference(conflict.name)),
             fingerprint: prepared.fingerprint,
@@ -1567,6 +1569,12 @@ export class Agenda {
         return this.updater.view();
     }
 
+    /** A local install request queues one release, even with automatic updates disabled. */
+    public async requestEngineUpdate(): Promise<EngineUpdateRequest> {
+        if (this.stopRequested) throw new PtbkError('The engine is stopping or restarting. No update was queued.', { kind: 'conflict' });
+        return await this.updater.requestInstall();
+    }
+
     /** Turns automatic engine updates on or off: the shared policy operation of every client, committed on its own. */
     public async setAutoUpdate(enabled: boolean): Promise<{ applied: string[]; saved: boolean; commit?: string; restartRequired: string[] }> {
         return await this.updateSettings({ 'updates.isAutoUpdateEnabled': enabled }, true, `Turn automatic engine updates ${enabled ? 'on' : 'off'}`);
@@ -1975,7 +1983,7 @@ export class Agenda {
         const outcome = await this.chatCreation.run(async () => {
             const previous = key ? this.createdChats.get(key) : undefined;
             if (previous && (await this.chats.find(previous))) return { name: previous, fresh: false };
-            const written = await openUserChat(this.chats, this.catalog, agent, options.title);
+            const written = await openUserChat(this.chats, this.catalog, agent, options.title, this.settings.projectLanguage);
             if (key) {
                 this.rememberCreated(key, written.chat.name);
                 this.openedChats.add(key);
@@ -2354,7 +2362,7 @@ export class Agenda {
         const chatKey = nameKey(input.chat);
         const pending = (await this.readQueue()).tasks.find((task) => !['done', 'failed', 'cancelled', 'retired'].includes(task.status) && workKindOf(task) === 'learning' && parseReferenceValue(originTarget(task) ?? '')?.normalized === chatKey);
         if (pending) return undefined;
-        const created = await createChatLearningTask({ tasksDirectory: this.tasksDirectory, chat: input.chat, agent: learner.definition.name, agentPath: learner.definition.relativePath, note: input.note, timeZone: this.timeZone, taken: await this.takenNames() });
+        const created = await createChatLearningTask({ tasksDirectory: this.tasksDirectory, chat: input.chat, agent: learner.definition.name, agentPath: learner.definition.relativePath, note: input.note, language: this.settings.projectLanguage, timeZone: this.timeZone, taken: await this.takenNames() });
         if (this.commitMode) await this.commitAuthoring([created.path], `Add task - ${created.name}`, { 'Task-Name': created.name, 'Chat-Name': input.chat });
         else await this.state.addOwnedUncommitted({ [toProjectRelative(this.options.project.root, created.path)]: null });
         this.log(`Scheduled {${created.name}} for Teacher from the chat {${input.chat}}.`);
@@ -3018,7 +3026,7 @@ export class Agenda {
     private async maintainConfiguration(): Promise<void> {
         const commitMode = this.settings ? this.commitMode : this.options.cli['execution.isCommitEnabled'] !== false;
         try {
-            const outcome = await maintainProjectConfiguration(this.options.project, { commit: commitMode, env: this.options.env, gitLock: (action) => this.gitMutex.run(action) });
+            const outcome = await maintainProjectConfiguration(this.options.project, { commit: commitMode, env: this.options.env, gitLock: (action) => this.gitMutex.run(action), inferLanguage: true });
             this.configurationPending = undefined;
             if (outcome.migrated) this.log(`Migrated ptbk.json from ${outcome.migrated.from} to ${outcome.migrated.to}${outcome.migrated.steps.length ? ` (${outcome.migrated.steps.join(', ')})` : ' (version only)'}${outcome.migrated.commit ? ` (${outcome.migrated.commit.slice(0, 8)})` : ''}.`);
             if (outcome.normalized) this.log(`Normalized ptbk.json spelling: ${outcome.normalized.corrections.join('; ')}${outcome.normalized.commit ? ` (${outcome.normalized.commit.slice(0, 8)})` : ''}.`);
@@ -3284,7 +3292,10 @@ export class Agenda {
             this.waiterSkipped = false;
             return 'woken';
         }
-        const until = view.kind === 'user' || view.kind === 'paused' ? undefined : Number.isFinite(ms) ? new Date(Date.now() + ms).toISOString() : view.until;
+        const now = Date.now();
+        const lookupDelay = Math.max(1000, (this.updater.lookupWakeAt() ?? Infinity) - now);
+        const timerDelay = Math.min(ms, lookupDelay);
+        const until = view.kind === 'user' || view.kind === 'paused' ? undefined : Number.isFinite(ms) ? new Date(now + ms).toISOString() : view.until;
         this.waitView = { ...view, until };
         if (!this.executing) this.phase = view.kind === 'paused' ? 'paused' : ['setup', 'recovery', 'workspace', 'persistence'].includes(view.kind) ? 'blocked' : view.kind === 'user' ? 'awaiting-user' : view.kind === 'idle' || view.kind === 'schedule' || view.kind === 'discovery' ? 'idle' : 'waiting';
         this.touch();
@@ -3296,7 +3307,8 @@ export class Agenda {
                 this.waiter = undefined;
                 resolvePromise(result);
             };
-            if (Number.isFinite(ms)) timer = setTimeout(() => done('elapsed'), Math.max(0, Math.min(ms, 2_147_000_000)));
+            // Waking to check npm is not completion of the work wait shown to the operator.
+            if (Number.isFinite(timerDelay)) timer = setTimeout(() => done(lookupDelay < ms ? 'woken' : 'elapsed'), Math.max(0, Math.min(timerDelay, 2_147_000_000)));
             this.waiter = { skippable: view.skippable, resolve: done };
             // Publishing the wait can synchronously notify a listener that wakes the engine before registration.
             if (this.wakePending) done('woken');
@@ -3326,6 +3338,8 @@ export class Agenda {
             this.waitView = undefined;
             return;
         }
+        // Discover releases even with queued work, failed work checks or a pause. Only installation needs an idle engine.
+        void this.updater.lookupIfDue()?.then(() => this.wake());
         if (this.pauseActive) {
             await this.wait(Infinity, { kind: 'paused', reason: this.pauseExplanation(), skippable: false });
             return;
@@ -3441,8 +3455,7 @@ export class Agenda {
             if (chosen && this.launch({ label: `Goal enquiry of ${chosen.name}` }, async (unit) => await this.runDiscovery(chosen, unit))) return;
         }
         // The engine's self-update is the lowest-priority system task: it claims its maintenance boundary only when this
-        // engine has free hands (running, no active task or chat turn, nothing else eligible). Lookups never block.
-        void this.updater.lookupIfDue()?.then(() => this.wake());
+        // engine has free hands (running, no active task or chat turn, nothing else eligible).
         if (this.claimable && !this.units.size && this.updater.isDue) {
             await this.runEngineUpdate();
             return;
@@ -3576,7 +3589,7 @@ export class Agenda {
         const since = health.scheduledAt ? Date.now() - Date.parse(health.scheduledAt) : Number.POSITIVE_INFINITY;
         if (health.fingerprint === fingerprint && (options.explicit || since < HEALTH_RECHECK_INTERVAL_MS)) return false;
         if (since < HEALTH_MIN_INTERVAL_MS && !options.explicit) return false;
-        const title = generatedName('Project health check', { taken: await this.takenNames(), timeZone: this.timeZone });
+        const title = generatedName(projectText(this.settings.projectLanguage, 'healthCheck'), { taken: await this.takenNames(), timeZone: this.timeZone });
         const recentFailures = (await this.state.recentResults(50)).filter((result) => result.outcome === 'failed').slice(0, 5);
         const description = [
             'Promptbook found these problems in the project. Diagnose each one (source, impact, confidence) and fix the clear, low-risk ones within your authority; check the result.',
@@ -3618,6 +3631,10 @@ export class Agenda {
         const parkedRecords = await this.state.readParked();
         this.waitingWork = parkedRecords.length;
         const { awaitingUser, integrations, prerequisites } = parkedReadiness(parkedRecords);
+        const legacyQuestions = parkedRecords.some((record) => record.phase === 'awaiting-user' && record.waitingChat && record.waitingChatMessage === undefined)
+            ? new Set((await this.chats.outstandingRequests().catch(() => [])).map(({ id }) => id))
+            : new Set<string>();
+        const waitingForTask = taskWaits(parkedRecords, legacyQuestions);
         const uncommitted = new Set<string>();
         if (this.commitMode && this.repositoryRoot) {
             const dirty = await captureSnapshot({ project: this.options.project, repositoryRoot: this.repositoryRoot }, new Set());
@@ -3666,6 +3683,7 @@ export class Agenda {
         this.inventory = evaluated.map(({ task, readiness }) => {
             const resolution = routeCache.get(task.ref);
             const agent = resolution?.kind === 'routable' ? resolution.selection.agent : task.routing.agent;
+            const waitingFor = readiness.kind === 'awaiting-user' ? waitingForTask.get(task.key) : undefined;
             return {
                 ref: task.ref,
                 title: task.title,
@@ -3684,6 +3702,7 @@ export class Agenda {
                 // Purpose and core provenance are independent descriptive properties (presentation only).
                 ...(task.purpose ? { purpose: task.purpose } : {}),
                 ...(agent && isCoreAgent(agent) ? { core: true } : {}),
+                ...(waitingFor ? { waitingFor } : {}),
                 ...(readiness.kind === 'awaiting-user' && readiness.chat !== 'checkpoint' && readiness.chat !== WALLET_WAIT ? { waitingChat: readiness.chat } : {}),
             } satisfies TaskInventoryItem;
         });
@@ -3693,6 +3712,7 @@ export class Agenda {
             .slice(0, 60)
             .map((item) => {
                 const resolution = routeCache.get(item.task.ref);
+                const waitingFor = item.readiness.kind === 'awaiting-user' ? waitingForTask.get(item.task.key) : undefined;
                 return {
                     ref: item.task.ref,
                     title: item.task.title,
@@ -3709,6 +3729,7 @@ export class Agenda {
                     // Presentation only: views mute supporting system work.
                     ...(item.task.purpose ? { purpose: item.task.purpose } : {}),
                     // What an awaiting task waits for (its attention is that request's, never a second occurrence).
+                    ...(waitingFor ? { waitingFor } : {}),
                     ...(item.readiness.kind === 'awaiting-user' && item.readiness.chat === WALLET_WAIT ? { waitingWallet: true as const } : {}),
                     ...(item.readiness.kind === 'awaiting-user' && item.readiness.chat !== 'checkpoint' && item.readiness.chat !== WALLET_WAIT ? { waitingChat: item.readiness.chat } : {}),
                 };
@@ -4151,7 +4172,7 @@ export class Agenda {
         let reservedPath: string | undefined;
         try {
             const created = await createAssignmentTask({
-                target, tasksDirectory: this.tasksDirectory, router: router.name, priority, timeZone: this.timeZone, taken: await this.takenNames(),
+                target, tasksDirectory: this.tasksDirectory, router: router.name, priority, language: this.settings.projectLanguage, timeZone: this.timeZone, taken: await this.takenNames(),
                 reservePath: (path) => { reservedPath = path; this.authoredPaths.add(path); },
             });
             const routerTask = readTaskBook({ source: await readFile(created.path, 'utf8'), path: created.path, relativePath: toProjectRelative(this.options.project.root, created.path), order: 0, timeZone: this.timeZone })!;
@@ -4194,7 +4215,7 @@ export class Agenda {
         await this.scheduleRepair({
             key: `router-bootstrap`,
             origin: 'maintenance: router bootstrap',
-            title: `Repair ${router}'s execution setup`,
+            title: projectText(this.settings.projectLanguage, 'repairRouter', { router }),
             description: [
                 `${reason}. Router must be directly runnable with an already concrete MODEL (harness, model, thinking level where the harness has one, and endpoint) from the usable tools, so it never needs to route itself.`,
                 broken.length
@@ -4213,7 +4234,7 @@ export class Agenda {
      */
     private async recordImpossibleRouting(target: Task, reason: string): Promise<string[]> {
         await this.state.setRoutingBlock(target.key, { reason, sourceHash: target.source.fileHash, at: new Date().toISOString() });
-        const created = await this.scheduleRepair({ key: `routing ${target.key}`, origin: `maintenance: impossible execution of ${target.ref}`, title: `Repair the execution requirements of ${target.title}`, description: impossibleDescription(target, reason), links: [target.ref], fingerprint: `${target.source.fileHash} ${reason}`, commit: false });
+        const created = await this.scheduleRepair({ key: `routing ${target.key}`, origin: `maintenance: impossible execution of ${target.ref}`, title: projectText(this.settings.projectLanguage, 'repairExecution', { task: target.title }), description: impossibleDescription(target, reason), links: [target.ref], fingerprint: `${target.source.fileHash} ${reason}`, commit: false });
         this.log(`"${target.title}" stays blocked: ${reason}${created ? ` Fixer repairs it in {${created.name}}.` : ''}`, 'warning');
         return created ? [created.path] : [];
     }
@@ -4254,7 +4275,7 @@ export class Agenda {
         let created = false;
         for (const { task, readiness } of evaluated) {
             if (readiness.kind !== 'incompatible' || task.source.kind !== 'book' || task.shadowedBy || /^maintenance:/i.test(task.origin ?? '')) continue;
-            const repair = await this.scheduleRepair({ key: `routing ${task.key}`, origin: `maintenance: impossible execution of ${task.ref}`, title: `Repair the execution requirements of ${task.title}`, description: impossibleDescription(task, readiness.reason), links: [task.ref], fingerprint: `${task.source.fileHash} ${readiness.reason}` });
+            const repair = await this.scheduleRepair({ key: `routing ${task.key}`, origin: `maintenance: impossible execution of ${task.ref}`, title: projectText(this.settings.projectLanguage, 'repairExecution', { task: task.title }), description: impossibleDescription(task, readiness.reason), links: [task.ref], fingerprint: `${task.source.fileHash} ${readiness.reason}` });
             created ||= Boolean(repair);
         }
         return created;
@@ -4306,7 +4327,7 @@ export class Agenda {
     /** Creates and executes one goal enquiry of the chosen agent inside its unit. */
     private async runDiscovery(chosen: AgentDefinition, unit: WorkUnit): Promise<void> {
         if (!this.claimable) return;
-        const { path } = await createDiscoveryTask({ tasksDirectory: this.tasksDirectory, agentName: chosen.name, timeZone: this.timeZone, taken: await this.takenNames() });
+        const { path } = await createDiscoveryTask({ tasksDirectory: this.tasksDirectory, agentName: chosen.name, language: this.settings.projectLanguage, timeZone: this.timeZone, taken: await this.takenNames() });
         this.log(`Goal discovery: asking ${chosen.name} whether its goals justify new work.`);
         let task = readTaskBook({ source: await readFile(path, 'utf8'), path, relativePath: toProjectRelative(this.options.project.root, path), order: 0, timeZone: this.timeZone })!;
         let route = await this.route(task);
@@ -5078,7 +5099,7 @@ export class Agenda {
         if (!brief) throw new PtbkError('No such project brief to discuss.', { kind: 'not-found', next: ['Refresh the report first, or open report.book through Files.'] });
         const author = await this.catalog.resolve(REPORT_AUTHOR);
         const chatter = author.kind === 'agent' ? formatAgentReference(author.definition.name) : REPORT_AUTHOR;
-        const created = await this.chats.create({ name: 'Project brief discussion', members: ['@User', chatter], status: 'open', links: [formatAgentReference(REPORT_NAME)], messages: [{ sender: chatter, text: brief.text, at: brief.at }] });
+        const created = await this.chats.create({ name: projectText(this.settings.projectLanguage, 'discussBrief'), members: ['@User', chatter], status: 'open', links: [formatAgentReference(REPORT_NAME)], messages: [{ sender: chatter, text: brief.text, at: brief.at }] });
         await this.refreshChats();
         return { chat: created.chat.name, outcome: `Started {${created.chat.name}} with the brief of ${brief.at}.` };
     }
@@ -5296,7 +5317,7 @@ export class Agenda {
         await writeFile(
             path,
             renderTaskBook({
-                title: generatedName('Repair the failing project check', { taken: await this.takenNames(), timeZone: this.timeZone }),
+                title: generatedName(projectText(this.settings.projectLanguage, 'repairCheck'), { taken: await this.takenNames(), timeZone: this.timeZone }),
                 description: `The project check \`${check}\` fails before work. Fix the underlying defects without weakening validation.\n\n\`\`\`\n${result.output.slice(-6000)}\n\`\`\``,
                 commitments: [`TASK AGENT {${agent}}`, 'TASK ORIGIN maintenance: failing project check'],
             }),
@@ -5355,7 +5376,7 @@ export class Agenda {
         await writeFile(
             path,
             renderTaskBook({
-                title: generatedName(`Resolve the synchronization conflict with ${conflict.upstream}`, { taken: await this.takenNames(), timeZone: this.timeZone }),
+                title: generatedName(projectText(this.settings.projectLanguage, 'syncConflict', { upstream: conflict.upstream }), { taken: await this.takenNames(), timeZone: this.timeZone }),
                 description: [
                     `Automatic Git synchronization could not merge \`${conflict.upstream}\` (${conflict.incoming} incoming commit(s)) into \`${conflict.branch}\`: both sides changed ${conflict.files.map((file) => `\`${file}\``).join(', ')}. The merge was aborted, so the local branch, history and working tree are unchanged.`,
                     `Integrate the remote changes with a visible merge: run \`git merge --no-ff --no-commit ${conflict.upstream}\`, resolve each conflict so that both intents are kept (inspect \`git log ${conflict.branch}...${conflict.upstream}\`), consult your team only when a genuine judgment is needed, then \`git add\` the resolved files and finish with \`git commit --no-edit -m ${JSON.stringify(prefixedSubject(`Merge ${conflict.upstream} into ${conflict.branch} (conflicts resolved by Fixer)`, 'git.merge')).replaceAll('`', '\\`').replaceAll('$', '\\$')} --trailer "PTBK-Source: engine" --trailer "PTBK-Type: git.merge" --trailer "PTBK-Agent: Fixer"\`. This merge commit is the one exception to "do not commit yourself".`,

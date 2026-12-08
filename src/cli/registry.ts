@@ -323,6 +323,15 @@ With \`--paused\` an absent service starts with a manual pause active before any
         run: lazy(() => import('./commands/restart.js')),
     },
     {
+        name: 'update',
+        category: 'Run the agenda',
+        summary: 'Queue an engine update from npm without turning on automatic updates.',
+        description: 'Checks npm for a newer compatible release in the running engine’s channel and queues that version once. The engine installs when it is safe to do so and restarts. A pause holds the update and the automatic update policy is not changed. The command reports whether an update was queued, not whether it has installed.',
+        optionGroups: [{ title: 'Result', options: [JSON_OPTION] }, PROJECT_OPTIONS, PRESENTATION_OPTIONS],
+        examples: [{ command: 'ptbk update', description: 'Request a one-time update of the current running project.' }],
+        run: lazy(() => import('./commands/update.js')),
+    },
+    {
         name: 'panic',
         category: 'Run the agenda',
         summary: 'Emergency: force-stop every active engine on this computer and all their owned execution (confirmed).',
@@ -439,6 +448,30 @@ Browsers open the engine at its own address (https://<engine ID>.<engine domain>
             { command: 'ptbk connect --reset-owner', description: 'Lost every passkey: end all access and print a new setup link.' },
         ],
         run: lazy(() => import('./commands/connect.js')),
+    },
+    {
+        name: 'members',
+        category: 'Maintain',
+        summary: 'List the App members of this project.',
+        description: 'Shows active App members with their IDs and roles, from the running project engine.',
+        optionGroups: [{ title: 'Output', options: [JSON_OPTION] }, PROJECT_OPTIONS, PRESENTATION_OPTIONS],
+        examples: [{ command: 'ptbk members', description: 'List names, member IDs and roles.' }],
+        run: lazy(() => import('./commands/members.js')),
+        subcommands: [
+            {
+                name: 'rename',
+                category: 'Maintain',
+                summary: 'Change an active App member’s display name.',
+                description: 'Use the ID from ptbk members. Only the name changes; role, passkeys and sessions stay.',
+                arguments: [
+                    { name: 'member-id', description: 'The exact member ID from ptbk members.', required: true },
+                    { name: 'display-name', description: 'Name to display. Quote it if it contains spaces.', required: true },
+                ],
+                optionGroups: [{ title: 'Output', options: [JSON_OPTION] }, PROJECT_OPTIONS, PRESENTATION_OPTIONS],
+                examples: [{ command: 'ptbk members rename <member-id> "Pavol Hejný"', description: 'Rename a project member.' }],
+                run: lazy(() => import('./commands/members.js').then((module) => ({ default: module.rename }))),
+            },
+        ],
     },
     {
         name: 'conformance-session',

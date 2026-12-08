@@ -1,4 +1,5 @@
 import type { TaskPurpose } from './purpose.js';
+import type { TaskWait } from '../engine/task-waits.js';
 
 /**
  * One task of the complete inventory as views show it (every state, including completed and historical work).
@@ -33,6 +34,8 @@ export type TaskInventoryItem = {
     readonly origin?: string;
     /** The chat holding this task's pending question (the same question and answer as in that chat). */
     readonly waitingChat?: string;
+    /** The concrete human action this checkpoint waits on. */
+    readonly waitingFor?: TaskWait;
     /** Definition ownership: `engine` for an engine-owned task without a project Book (e.g. the engine's self-update); source-backed ordinary when absent. */
     readonly kind?: TaskKind;
     /** Effective project-relative purpose (the last valid `TASK PURPOSE`); unclassified when absent. Presentation only. */

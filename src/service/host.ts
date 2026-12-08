@@ -685,6 +685,24 @@ export class ServiceHost {
                 return agenda.snapshot();
             case 'app-status':
                 return this.appConnection?.view() ?? agenda.snapshot().app;
+            case 'app-members': {
+                if (!this.appConnection) throw new PtbkError('This engine run has no App member store.', { kind: 'unsupported' });
+                const access = await this.appConnection.projectAccess();
+                return access.members()
+                    .map(({ id, displayName, role }) => ({ id, displayName, role }))
+                    .sort((a, b) => a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id));
+            }
+            case 'app-rename-member': {
+                if (!this.appConnection) throw new PtbkError('This engine run has no App member store.', { kind: 'unsupported' });
+                if (typeof params.memberId !== 'string' || typeof params.displayName !== 'string') {
+                    throw new PtbkError('Provide a member ID and a display name.', { kind: 'usage' });
+                }
+                const access = await this.appConnection.projectAccess();
+                const member = await access.renameMemberFromConsole(params.memberId, params.displayName);
+                if (!member) throw new PtbkError('No active member has that ID. Run `ptbk members` to list members.', { kind: 'not-found' });
+                const { id, displayName, role } = member;
+                return { id, displayName, role };
+            }
             case 'app-unpair': {
                 if (!this.appConnection) throw new PtbkError('This engine run has no App connection.', { kind: 'unsupported' });
                 const app = await this.appConnection.unpair();
@@ -844,6 +862,8 @@ export class ServiceHost {
                 return agenda.engineUpdate;
             case 'update-check':
                 return await agenda.checkEngineUpdate();
+            case 'update-install':
+                return await agenda.requestEngineUpdate();
             case 'update-policy':
                 if (typeof params.isAutoUpdateEnabled !== 'boolean') throw new PtbkError('update-policy needs a boolean isAutoUpdateEnabled.', { kind: 'usage' });
                 await agenda.setAutoUpdate(params.isAutoUpdateEnabled);

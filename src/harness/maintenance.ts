@@ -137,11 +137,16 @@ export async function installHarness(plugin: HarnessPlugin, context: HarnessCont
         const result = await runProcess('npm', ['install', '--global', plugin.npmPackage!], {
             cwd: context.projectRoot,
             env: context.env,
+            signal: context.signal,
             timeoutMs: 10 * 60_000,
             onStdoutLine: onOutput,
             onStderrLine: onOutput,
         });
+        context.signal?.throwIfAborted();
         const inspection = await plugin.inspect(context);
+        if (inspection.problem === 'unstartable') {
+            return { id: plugin.id, outcome: 'failed' as const, diagnostic: [inspection.summary, inspection.nextAction].filter(Boolean).join(' ') };
+        }
         if (!inspection.installed) {
             return {
                 id: plugin.id,

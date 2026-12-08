@@ -62,12 +62,24 @@ async function runPowerShell(shell, args, env) {
 test('Windows installer sources and PowerShell workflow steps are pure ASCII (BOM-less files are read as ANSI on Windows)', async () => {
     // Windows PowerShell 5.1 and Inno Setup read a file without a BOM as ANSI: an em dash (E2 80 94) then contains a
     // right double quotation mark, which PowerShell treats as a string delimiter and the whole script fails to parse.
-    for (const file of ['installer/windows/bootstrap.ps1', 'installer/windows/promptbook.iss', 'installer/windows/report-dialog.iss', 'installer/windows/command-line.iss', 'test/fixtures/installer-dialog.iss', 'test/fixtures/installer-dialog.ps1', 'test/fixtures/installer-functions.ps1', '.github/workflows/check.yml', '.github/workflows/publish.yml']) {
+    for (const file of ['installer/windows/bootstrap.ps1', 'installer/windows/prepare-artwork.ps1', 'installer/windows/promptbook.iss', 'installer/windows/report-dialog.iss', 'installer/windows/command-line.iss', 'test/fixtures/installer-dialog.iss', 'test/fixtures/installer-dialog.ps1', 'test/fixtures/installer-functions.ps1', '.github/workflows/check.yml', '.github/workflows/publish.yml']) {
         const content = await readFile(join(ROOT, file));
         const offset = content.findIndex((byte) => byte > 0x7f);
         const line = offset < 0 ? 0 : content.subarray(0, offset).toString('latin1').split('\n').length;
         assert.equal(offset, -1, `${file} contains a non-ASCII character on line ${line}`);
     }
+});
+
+test('Windows setup and CLI shortcuts use the current blue desktop mark', async () => {
+    const [artwork, setup] = await Promise.all([
+        readFile(join(ROOT, 'installer/windows/prepare-artwork.ps1'), 'utf8'),
+        readFile(join(ROOT, 'installer/windows/promptbook.iss'), 'utf8'),
+    ]);
+
+    assert.match(artwork, /^\$icon = Join-Path \$PSScriptRoot '\.\.\\\.\.\\apps\\desktop\\icons\\promptbook-blue\.ico'$/m);
+    assert.match(artwork, /^Copy-Item -LiteralPath \$icon -Destination \(Join-Path \$PSScriptRoot 'promptbook\.ico'\) -Force$/m);
+    assert.match(setup, /^SetupIconFile=promptbook\.ico$/m);
+    assert.match(setup, /^Source: "promptbook\.ico"; DestDir: "\{app\}";/m);
 });
 
 test('Windows installer bootstrap: exact version, explicit handoff through --path, documented exit codes', async () => {

@@ -7,7 +7,7 @@ import { HEARTBEAT_INTERVAL_MS, buildHeartbeat, hostFigures, nextHeartbeatSeq, s
 import { loadEngineIdentity, type EngineIdentity } from './identity.js';
 import type { TestTlsOptions } from './net.js';
 import { CONFORMANCE_BUILD } from './build.js';
-import { engineVersion, forgetRegistration, parseAppLink, readRegistration, registerEngine, storePairing, type RegistrationOutcome, type StoredRegistration } from './registration.js';
+import { engineVersion, forgetRegistration, parseAppLink, readRegistration, registerEngine, storePairing, storeRegistration, type RegistrationOutcome, type StoredRegistration } from './registration.js';
 import { DEFAULT_DASHBOARD_URL, appSettings, isTunnelMode, ownerHandoffEnabled, type AppSettings, type RelayEndpoint } from './settings.js';
 import { RelayLink } from './tunnel/relay-link.js';
 import { AccessStore, type Actor } from './web/access.js';
@@ -435,11 +435,17 @@ export class AppConnection {
     }
 
     /** Opens the engine's own origin (access state and certificate) for the linked hostname. */
-    private async openOrigin(identity: EngineIdentity, registration: StoredRegistration): Promise<void> {
+    private async openOrigin(identity: EngineIdentity, registration: StoredRegistration): Promise<StoredRegistration> {
         const web = this.options.web;
-        if (!web) return;
+        if (!web) return registration;
         const access = await this.projectAccess();
         await access.retainOwnerHandoff(ownerHandoffEnabled(this.options.env) ? registration.handoffId : undefined);
+        if (registration.ownerDisplayNameSuggestion !== undefined) {
+            const { ownerDisplayNameSuggestion, ...linked } = registration;
+            await access.stageOwnerDisplayNameSuggestion(ownerDisplayNameSuggestion);
+            await storeRegistration(this.options.directory, linked);
+            this.registration = registration = linked;
+        }
         this.access = access;
         web.onAccess?.(access);
         this.origin = new EngineOrigin({
@@ -462,6 +468,7 @@ export class AppConnection {
             audit: web.audit,
         });
         await this.origin.start();
+        return registration;
     }
 
     /** Relay state changed: let the certificate manager order once a tunnel is ready, then tell the engine. */
@@ -473,8 +480,9 @@ export class AppConnection {
     }
 
     /** Starts the relay links and the heartbeat loop. */
-    private async connect(identity: EngineIdentity, registration: StoredRegistration, override: readonly RelayEndpoint[] | undefined): Promise<void> {
-        await this.openOrigin(identity, registration);
+    private async connect(identity: EngineIdentity, storedRegistration: StoredRegistration, override: readonly RelayEndpoint[] | undefined): Promise<void> {
+        // Opening the origin consumes the display-name hint. Track that exact registration in the heartbeat loop.
+        const registration = await this.openOrigin(identity, storedRegistration);
         const version = engineVersion();
         const relays = override ?? registration.relays.map((id) => ({ id, port: 443 }));
         this.links = relays.map(
