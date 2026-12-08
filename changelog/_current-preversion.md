@@ -1,5 +1,3 @@
--   Added Effect.js examples for running pipelines, calling model providers and operating the remote server.
-
 -   Coding-agent commits now use the email resolved by Git. `ptbk coder init` only provisions the agent name and signing key.
 
 -   Published the pre-Reborn maintenance release `0.114.0-51` under npm tag `legacy`, preserving Reborn as `latest`.
