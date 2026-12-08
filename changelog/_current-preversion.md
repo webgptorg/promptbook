@@ -12,6 +12,8 @@
 
 # Unreleased
 
+- Stop releasing the Android app. The release workflow no longer builds or publishes the APK; its job stays commented out in `publish.yml`.
+
 - Use the current blue Promptbook mark for Windows Setup and the installed CLI shortcuts.
 
 - Share one local project list per OS user across the native desktop Console and the CLI, including PowerShell and Git Bash on Windows. The OS account's home determines discovery, so shell-specific home and app-data paths no longer split stopped projects, active engines or pending setup. Older alternate registries are left untouched.
