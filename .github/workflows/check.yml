@@ -144,7 +144,8 @@ jobs:
       contents: read
       actions: read
     env:
-      FRESH_UI: ${{ github.repository == 'webgptorg/promptbook' && github.event_name != 'pull_request' && (inputs.release-tag || github.ref == 'refs/heads/reborn/2026-10' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/tags/v')) }}
+      # An Actions OR can return the release-tag string. Keep this selector boolean for the step conditions below.
+      FRESH_UI: ${{ github.repository == 'webgptorg/promptbook' && github.event_name != 'pull_request' && (inputs.release-tag != '' || github.ref == 'refs/heads/reborn/2026-10' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/tags/v')) }}
     steps:
       - if: env.FRESH_UI == 'true'
         uses: actions/checkout@v6
