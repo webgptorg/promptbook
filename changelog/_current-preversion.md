@@ -12,6 +12,8 @@
 
 # Unreleased
 
+- Build the private App UI for each tagged desktop release. GitHub Actions was treating the release tag as the selector value, sending Windows and macOS installer builds to a base-branch artifact that did not exist.
+
 - Stop releasing the Android app. The release workflow no longer builds or publishes the APK; its job stays commented out in `publish.yml`.
 
 - Use the current blue Promptbook mark for Windows Setup and the installed CLI shortcuts.
