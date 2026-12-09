@@ -82,6 +82,31 @@ export type TabInput =
  */
 export type TabFrame = { readonly seq: number; readonly data: string; readonly width: number; readonly height: number };
 
+/** An origin-scoped view of the current document and the browser actions safe to display in its toolbar.
+ *
+ * @private browser tab control
+ */
+export type RemoteTabNavigation = { readonly canGoBack: boolean; readonly canGoForward: boolean };
+
+/** Result of a restricted toolbar action. Never includes a URL or Chrome's possibly sensitive error text.
+ *
+ * @private browser tab control
+ */
+export type RemoteTabNavigationResult = 'ok' | 'invalid-address' | 'origin-not-allowed' | 'unavailable';
+
+/** One history entry from Chrome, not returned over the remote channel. */
+type NavigationHistory = { readonly currentIndex: number; readonly entries: ReadonlyArray<{ readonly id: number; readonly url: string }> };
+
+/** The size limit for the remote browser (CSS pixels), not its encoded stream size. */
+const REMOTE_TAB_MAX_VIEWPORT = { width: 3840, height: 2400 };
+
+/** Parse a permitted address shape, without normalizing bare hosts or allowing credentials in it. */
+function remoteAddress(value: string): URL | undefined {
+    if (!URL.canParse(value)) return undefined;
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url : undefined;
+}
+
 /**
  * A credential the user submitted on the website itself during manual sign-in, held only in protected memory while
  * its offer is current (never logged, traced or given to an agent).
@@ -370,6 +395,10 @@ export class TabControlSession {
         this.viewerSeenAt = Date.now();
         await this.queue;
         await this.stopScreencast();
+        if (this.sessionId && this.metricsOverridden) {
+            await this.link.send('Emulation.clearDeviceMetricsOverride', {}, this.sessionId).catch(() => undefined);
+            this.metricsOverridden = false;
+        }
         return () => { this.desktopHeld = false; this.viewerSeenAt = Date.now(); };
     }
 
@@ -404,26 +433,108 @@ export class TabControlSession {
         this.changed();
     }
 
+    /**
+     * The remote viewport follows the popup's content area in CSS pixels. Unlike the terminal viewer, this viewer
+     * also emulates the viewport on a headful browser. The override is local to the reserved tab, not its real desktop
+     * window, and is cleared by release before an agent can use the tab again.
+     */
+    public async remoteResize(grant: string, width: number, height: number): Promise<void> {
+        this.require(grant);
+        const next = {
+            width: Math.min(REMOTE_TAB_MAX_VIEWPORT.width, Math.max(1, Math.round(width))),
+            height: Math.min(REMOTE_TAB_MAX_VIEWPORT.height, Math.max(1, Math.round(height))),
+            scale: 1,
+        };
+        if (!this.sessionId || (this.metricsOverridden && this.viewport.width === next.width && this.viewport.height === next.height && this.viewport.scale === 1)) return;
+        await this.link.send(
+            'Emulation.setDeviceMetricsOverride',
+            { width: next.width, height: next.height, deviceScaleFactor: 1, mobile: false },
+            this.sessionId,
+        );
+        this.viewport = next;
+        this.metricsOverridden = true;
+    }
+
+    /** Chrome history must stay in the engine. A tab that cannot be read has no available history actions. */
+    private async remoteHistory(): Promise<NavigationHistory | undefined> {
+        if (!this.sessionId || this.over) return undefined;
+        return (await this.link.send('Page.getNavigationHistory', {}, this.sessionId).catch(() => undefined)) as NavigationHistory | undefined;
+    }
+
+    /** Whether the immediately adjacent history entry stays within this sign-in session's allowlist. */
+    private allowedHistoryEntry(history: NavigationHistory | undefined, offset: number, allowed: (origin: string) => boolean): number | undefined {
+        const entry = history?.entries[history.currentIndex + offset];
+        const url = entry && remoteAddress(entry.url);
+        return url && allowed(url.origin) ? entry.id : undefined;
+    }
+
+    /** Perform one explicit browser toolbar action without granting navigation outside the sign-in allowlist. */
+    public async remoteNavigate(
+        grant: string,
+        action: 'go' | 'back' | 'forward' | 'reload',
+        address: string | undefined,
+        allowed: (origin: string) => boolean,
+        current: () => boolean,
+    ): Promise<RemoteTabNavigationResult> {
+        this.require(grant);
+        const sessionId = this.sessionId;
+        const active = () => this.stateValue === 'controlled' && this.viewer === 'connected' && this.authorized(grant) && current();
+        if (!sessionId || !active()) return 'unavailable';
+        try {
+            if (action === 'go') {
+                const url = address && remoteAddress(address);
+                if (!url) return 'invalid-address';
+                if (!allowed(url.origin)) return 'origin-not-allowed';
+                const result = await this.link.send('Page.navigate', { url: url.href }, sessionId);
+                return result.errorText || result.isDownload ? 'unavailable' : 'ok';
+            }
+            const doc = await this.remoteDocument();
+            if (!doc || !allowed(doc.origin)) return 'origin-not-allowed';
+            if (action === 'reload') {
+                if (!active()) return 'unavailable';
+                await this.link.send('Page.reload', { loaderId: doc.loader }, sessionId);
+                return 'ok';
+            }
+            const history = await this.remoteHistory();
+            const entry = this.allowedHistoryEntry(history, action === 'back' ? -1 : 1, allowed);
+            if (entry === undefined || !active()) return 'unavailable';
+            await this.link.send('Page.navigateToHistoryEntry', { entryId: entry }, sessionId);
+            return 'ok';
+        } catch {
+            return 'unavailable';
+        }
+    }
+
     /** Capture only a permitted document that stays in place for the entire capture. Never use a buffered frame from an earlier origin. */
-    public async remoteFrame(grant: string, allowed: (origin: string) => boolean, capture: boolean): Promise<{ origin?: string; loader?: string; width?: number; height?: number; jpeg?: Buffer }> {
+    public async remoteFrame(grant: string, allowed: (origin: string) => boolean, capture: boolean, browserChrome = false): Promise<{ origin?: string; loader?: string; width?: number; height?: number; jpeg?: Buffer; navigation?: RemoteTabNavigation }> {
         this.require(grant);
         this.viewerSeenAt = Date.now();
         const doc = await this.remoteDocument();
         if (!doc || !allowed(doc.origin)) return {};
         if (!capture) return doc;
-        const metrics = await this.link.send('Page.getLayoutMetrics', {}, this.sessionId);
+        const [metrics, history] = await Promise.all([
+            this.link.send('Page.getLayoutMetrics', {}, this.sessionId),
+            browserChrome ? this.remoteHistory() : undefined,
+        ]);
         const viewport = metrics.cssVisualViewport as {clientWidth: number; clientHeight: number; pageX: number; pageY: number};
         const width = Math.max(1, Math.round(viewport.clientWidth)), height = Math.max(1, Math.round(viewport.clientHeight));
         let image: Buffer | undefined;
-        const scale = Math.min(1, 1200 / width, 900 / height);
-        for (const factor of [1, 0.6, 0.35]) {
-            const snap = await this.link.send('Page.captureScreenshot', {format:'jpeg', quality:58, captureBeyondViewport:false, clip:{x:viewport.pageX,y:viewport.pageY,width,height,scale:scale*factor}}, this.sessionId);
+        const scale = Math.min(1, (browserChrome ? 1920 : 1200) / width, (browserChrome ? 1200 : 900) / height);
+        const qualityLadder: ReadonlyArray<readonly [number, number]> = browserChrome ? [[1, 68], [0.8, 55], [0.55, 48], [0.32, 38]] : [[1, 58], [0.6, 58], [0.35, 58]];
+        for (const [factor, quality] of qualityLadder) {
+            const snap = await this.link.send('Page.captureScreenshot', {format:'jpeg', quality, captureBeyondViewport:false, clip:{x:viewport.pageX,y:viewport.pageY,width,height,scale:scale*factor}}, this.sessionId);
             const jpeg = Buffer.from(String(snap.data), 'base64');
             if (jpeg.length <= 65536 - 13) { image = jpeg; break; }
         }
         const after = await this.remoteDocument();
         if (!after || after.origin !== doc.origin || after.loader !== doc.loader) return {};
-        return {...doc, width, height, jpeg:image};
+        return {
+            ...doc, width, height, jpeg: image,
+            ...(browserChrome ? { navigation: {
+                canGoBack: this.allowedHistoryEntry(history, -1, allowed) !== undefined,
+                canGoForward: this.allowedHistoryEntry(history, 1, allowed) !== undefined,
+            } } : {}),
+        };
     }
 
     /** Apply input to exactly the document last shown to the remote owner. Coordinates already use viewport CSS pixels. */
@@ -433,7 +544,8 @@ export class TabControlSession {
         const doc = await this.remoteDocument();
         if (!doc || doc.origin !== shown.origin || doc.loader !== shown.loader || !this.authorized(grant) || !current()) return false;
         this.viewerSeenAt = Date.now();
-        await this.link.send(method, params, this.sessionId);
+        if (method === 'Input.dispatchMouseEvent') await this.dispatchMouse(params, this.sessionId);
+        else await this.link.send(method, params, this.sessionId);
         return true;
     }
 
@@ -843,6 +955,19 @@ export class TabControlSession {
         return this.lastPoint;
     }
 
+    /** Dispatch a CSS-pixel mouse action, including in-page drag data intercepted by the reserved tab. */
+    private async dispatchMouse(params: Record<string, unknown>, sessionId: string): Promise<void> {
+        const { type, x, y, modifiers } = params;
+        this.lastPoint = { x: Number(x), y: Number(y) };
+        if (this.drag && (type === 'mouseMoved' || type === 'mouseReleased')) {
+            const data = this.drag;
+            if (type === 'mouseReleased') this.drag = undefined;
+            await this.link.send('Input.dispatchDragEvent', { type: type === 'mouseReleased' ? 'drop' : 'dragOver', x, y, data, modifiers }, sessionId);
+            if (type === 'mouseMoved') return;
+        }
+        await this.link.send('Input.dispatchMouseEvent', params, sessionId);
+    }
+
     /** Delivers the viewer's inputs to the tab in their order (one batch at a time). */
     public async input(grant: string, events: readonly TabInput[]): Promise<void> {
         this.require(grant);
@@ -865,19 +990,9 @@ export class TabControlSession {
         if (event.type === 'mouse') {
             const { x, y } = this.point(event.x, event.y);
             const modifiers = Number(event.modifiers) || 0;
-            if (event.action === 'wheel') return void (await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: Number(event.deltaX) || 0, deltaY: Number(event.deltaY) || 0, modifiers, pointerType: 'mouse' }));
-            if (this.drag && (event.action === 'move' || event.action === 'up')) {
-                // An HTML drag inside the page: its data goes with the pointer and drops where it is released.
-                await send('Input.dispatchDragEvent', { type: event.action === 'up' ? 'drop' : 'dragOver', x, y, data: this.drag, modifiers });
-                if (event.action === 'up') {
-                    this.drag = undefined;
-                    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: event.button ?? 'left', buttons: 0, clickCount: 1, modifiers, pointerType: 'mouse' });
-                }
-                return;
-            }
+            if (event.action === 'wheel') return this.dispatchMouse({ type: 'mouseWheel', x, y, deltaX: Number(event.deltaX) || 0, deltaY: Number(event.deltaY) || 0, modifiers, pointerType: 'mouse' }, sessionId);
             const type = event.action === 'move' ? 'mouseMoved' : event.action === 'down' ? 'mousePressed' : 'mouseReleased';
-            await send('Input.dispatchMouseEvent', { type, x, y, button: event.button ?? (event.action === 'move' ? 'none' : 'left'), buttons: Number(event.buttons) || 0, clickCount: Math.min(3, Math.max(0, Number(event.clickCount) || (event.action === 'move' ? 0 : 1))), modifiers, pointerType: 'mouse' });
-            return;
+            return this.dispatchMouse({ type, x, y, button: event.button ?? (event.action === 'move' ? 'none' : 'left'), buttons: Number(event.buttons) || 0, clickCount: Math.min(3, Math.max(0, Number(event.clickCount) || (event.action === 'move' ? 0 : 1))), modifiers, pointerType: 'mouse' }, sessionId);
         }
         if (event.type === 'key') {
             const modifiers = Number(event.modifiers) || 0;

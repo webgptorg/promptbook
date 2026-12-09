@@ -10,6 +10,7 @@ const { createPromptServer } = require('./prompt-server.cjs');
 const { DesktopUpdates } = require('./updates.cjs');
 const { PROJECT_ORIGIN, PROJECTS_ORIGIN, loadAppBundle } = require('./app-protocol.cjs');
 const { createWindowsIcons } = require('./windows-icons.cjs');
+const { endPipeViewer, installLiveBrowserIPC, isViewerWindow, viewerSession } = require('./live-browser.cjs');
 
 /** The isolated, persistent session for each local project. Two windows can attach to the same engine. */
 const projects = new Map();
@@ -17,6 +18,8 @@ const windows = new Map();
 const pending = new Map();
 const isMac = process.platform === 'darwin';
 const windowsIcons = createWindowsIcons(join(app.isPackaged ? process.resourcesPath : __dirname, 'icons'), nativeTheme);
+const bindLiveBrowser = installLiveBrowserIPC(ipcMain);
+const liveBrowserPreload = join(__dirname, 'live-browser-preload.cjs');
 const shellUrl = pathToFileURL(join(__dirname, 'renderer', 'index.html')).href;
 const desktopUpdates = new DesktopUpdates({ current: app.getVersion(), platform: process.platform, arch: process.arch, packaged: app.isPackaged,
     changed: (update) => { for (const entry of windows.values()) emit(entry, { type: 'update', update }); } });
@@ -183,6 +186,30 @@ function showLauncher(entry, action = 'projects') {
     emit(entry, { type: 'launcher', action, root: entry.root });
 }
 
+/** A native browser window on the same sandbox and pipe as the project. Its close button cancels the session. */
+function configureBrowserPopup(window, details, endpoint) {
+    const contents = window.webContents;
+    let active = viewerSession(details.url, true);
+    window.setMenuBarVisibility(false);
+    bindLiveBrowser(contents, endpoint, true);
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.on('will-attach-webview', (event) => event.preventDefault());
+    const guard = (event) => {
+        const id = viewerSession(event.url, true);
+        if (!id) event.preventDefault();
+        else active = id;
+    };
+    contents.on('will-navigate', guard);
+    contents.on('will-redirect', guard);
+    contents.on('did-navigate', (_event, target) => { active = viewerSession(target, true) ?? active; });
+    contents.on('did-navigate-in-page', (_event, target, isMainFrame) => {
+        if (isMainFrame) active = viewerSession(target, true) ?? active;
+    });
+    window.once('closed', () => {
+        if (active) void endPipeViewer(endpoint, active);
+    });
+}
+
 /** Verify the project on every attachment. A later selection always wins over an earlier, slower connection. */
 async function openProject(entry, root) {
     hideDashboard(entry);
@@ -194,11 +221,14 @@ async function openProject(entry, root) {
     if (entry.window.isDestroyed() || entry.generation !== generation) return;
     const binding = projectSession(root);
     binding.endpoint = endpoint;
-    const view = new WebContentsView({ webPreferences: { session: binding.session, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false } });
+    const projectPreferences = { session: binding.session, sandbox: true, contextIsolation: true, nodeIntegration: false,
+        webviewTag: false, preload: liveBrowserPreload };
+    const view = new WebContentsView({ webPreferences: projectPreferences });
     entry.view = view;
     entry.root = root;
     entry.instance = endpoint.instanceId;
     const content = view.webContents;
+    bindLiveBrowser(content, endpoint);
     const navigate = (target, popup) => {
         const url = new URL(target);
         if (url.origin === PROJECTS_ORIGIN) {
@@ -215,7 +245,17 @@ async function openProject(entry, root) {
     };
     content.on('will-navigate', (event) => { if (!navigate(event.url, false)) event.preventDefault(); });
     content.on('will-redirect', (event) => { if (new URL(event.url).origin !== PROJECT_ORIGIN) event.preventDefault(); });
-    content.setWindowOpenHandler(({ url }) => { setImmediate(() => { if (!content.isDestroyed()) navigate(url, true); }); return { action: 'deny' }; });
+    content.setWindowOpenHandler((details) => {
+        if (isViewerWindow(details)) {
+            return { action: 'allow', overrideBrowserWindowOptions: { parent: entry.window, width: 1200, height: 800,
+                minWidth: 420, minHeight: 300, autoHideMenuBar: true, show: true, title: 'Promptbook',
+                backgroundColor: nativeTheme.shouldUseDarkColors ? '#18181b' : '#f8fafc',
+                ...(!isMac && { icon: windowsIcons.current().window }), webPreferences: projectPreferences } };
+        }
+        setImmediate(() => { if (!content.isDestroyed()) navigate(details.url, true); });
+        return { action: 'deny' };
+    });
+    content.on('did-create-window', (window, details) => configureBrowserPopup(window, details, endpoint));
     content.on('will-attach-webview', (event) => event.preventDefault());
     entry.window.contentView.addChildView(view);
     resizeProject(entry);

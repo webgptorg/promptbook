@@ -11,7 +11,7 @@ import type { Project } from '../project/workspace.js';
 import { Agenda, type AgendaMode, type AgendaSummary } from '../engine/agenda.js';
 import type { LocalApiView, ServiceSnapshot } from '../engine/snapshot.js';
 import { WalletLive } from '../app/web/wallet-live.js';
-import { startDesktopApi } from '../app/web/desktop-api.js';
+import { DESKTOP_API_ORIGIN, startDesktopApi } from '../app/web/desktop-api.js';
 import { DESKTOP_OWNER } from '../app/web/access.js';
 import { ProjectHarnessRecovery } from '../onboarding/recovery.js';
 import { ProjectAiTools } from '../app/ai-tools.js';
@@ -392,7 +392,8 @@ export class ServiceHost {
             return {kind:'open',binding:{origin,target,tab:this.tabs.get(control.id)}};
         }, origin => {
             const url = new URL(origin);
-            return url.protocol !== 'https:' || url.hostname === view()?.hostname || url.hostname === 'passwords.google.com' || origin === (view()?.dashboardUrl ? new URL(view()!.dashboardUrl!).origin : undefined);
+            return url.protocol !== 'https:' || origin === DESKTOP_API_ORIGIN || origin === 'https://projects.localhost' ||
+                url.hostname === view()?.hostname || url.hostname === 'passwords.google.com' || origin === (view()?.dashboardUrl ? new URL(view()!.dashboardUrl!).origin : undefined);
         }, new Set((env.PTBK_WALLET_IDP_ORIGINS ?? '').split(',').map(value => value.trim()).filter(value => URL.canParse(value) && new URL(value).origin === value && value.startsWith('https://'))), {
             computer: this.computer,
             current: (origin, target) => this.agenda.wallet.manualSignInTargetMatches(origin, target),
@@ -668,7 +669,7 @@ export class ServiceHost {
                 const api = this.appApi;
                 const connection = this.appConnection;
                 if (!api || !connection) throw new Error('This project has no desktop App API in this run.');
-                this.desktopApi ??= startDesktopApi(async (request) => api(request, DESKTOP_OWNER, await connection.projectAccess())).catch((error: unknown) => {
+                this.desktopApi ??= startDesktopApi(async (request) => api(request, DESKTOP_OWNER, await connection.projectAccess()), this.walletLive).catch((error: unknown) => {
                     this.desktopApi = undefined;
                     throw error;
                 });
