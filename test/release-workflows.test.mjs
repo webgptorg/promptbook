@@ -39,6 +39,16 @@ test('every script and test file that a root npm script starts with node exists'
     }
 });
 
+test('the locked vsce supports the trusted publishing (OIDC) that the VS Code release job uses', async () => {
+    // `npm audit fix --force` once downgraded @vscode/vsce 4 → 3.9.1 (to escape a minimatch advisory): every release
+    // from 0.119.0-171 then failed in vscode-extension with "error: unknown option '--oidc'". Patch vsce's
+    // dependencies with `overrides` instead of downgrading it.
+    const lock = JSON.parse(await readFile(join(ROOT, 'package-lock.json'), 'utf8'));
+    const version = lock.packages['node_modules/@vscode/vsce']?.version ?? '';
+    assert.ok(Number(version.split('.')[0]) >= 4, `@vscode/vsce ${version} has no --oidc; the Marketplace publication needs vsce >= 4`);
+    assert.match(await readFile(join(ROOT, 'scripts', 'publish-vscode.mjs'), 'utf8'), /'--oidc'/);
+});
+
 test('a repeated release publication recognizes the exact version npm already serves and is never confused by other errors', async () => {
     const release = { version: '1.2.3-4', tag: 'latest' };
     const served = { version: '1.2.3-4', 'dist.tarball': 'https://registry.npmjs.org/ptbk/-/ptbk-1.2.3-4.tgz', 'dist.integrity': 'sha512-AAAA', 'dist-tags': {} };

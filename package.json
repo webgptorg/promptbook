@@ -63,7 +63,7 @@
         "@shikijs/langs": "4.6.0",
         "@types/node": "22.20.5",
         "@types/vscode": "1.85.0",
-        "@vscode/vsce": "^3.9.1",
+        "@vscode/vsce": "4.1.1",
         "@xterm/xterm": "6.0.0",
         "cspell": "9.0.2",
         "esbuild": "0.28.2",
@@ -107,5 +107,10 @@
     },
     "optionalDependencies": {
         "@lydell/node-pty": "1.2.0-beta.18"
+    },
+    "overrides": {
+        "@vscode/vsce": {
+            "minimatch": "11.0.12"
+        }
     }
 }
