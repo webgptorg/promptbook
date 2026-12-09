@@ -86,7 +86,9 @@ test('the bundled App opens real local projects, writes through the same API and
         args: [...(process.env.PTBK_DESKTOP_EXECUTABLE ? [] : [desktop]), '--lang=en-US', '--user-data-dir=' + profile],
         env: desktopEnv, colorScheme: null, timeout: 45000,
     });
-    t.after(() => application.close().catch(() => {}));
+    // A failed assertion must not leave a hanging Electron: Windows CI once spent 37 minutes in this close.
+    const electronProcess = application.process();
+    t.after(() => Promise.race([application.close(), new Promise((done) => setTimeout(done, 15000))]).catch(() => {}).finally(() => electronProcess.kill()));
     const shell = await application.firstWindow();
     if (process.platform === 'win32' && process.env.PTBK_DESKTOP_EXECUTABLE) {
         // Ask the Windows shell for the packaged EXE icon, as a pinned shortcut does with the app closed.
@@ -115,14 +117,16 @@ test('the bundled App opens real local projects, writes through the same API and
         window.__ptbkTestPopup = window.open('about:blank', 'ptbk-live-browser-${reservedId}', 'popup,width=1200,height=800');
         window.__ptbkTestPopup.location.replace(${JSON.stringify(reservedPath)});
     })()`);
-    await waitFor(() => application.evaluate(({ BrowserWindow }, url) => BrowserWindow.getAllWindows().some((window) => window.webContents.getURL() === url), projectOrigin + reservedPath),
+    // The App router re-serializes the query as `?window=%221%22`; the desktop accepts both forms (viewerSession).
+    const viewerUrls = [projectOrigin + reservedPath, projectOrigin + `/browser/${reservedId}?window=%221%22`];
+    await waitFor(() => application.evaluate(({ BrowserWindow }, urls) => BrowserWindow.getAllWindows().some((window) => urls.includes(window.webContents.getURL())), viewerUrls),
         { timeoutMs: 10000, message: 'the browser opens in a native window using the virtual project origin' });
-    const inspectPopup = (close) => application.evaluate(async ({ BrowserWindow }, { url, close }) => {
-        const popup = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL() === url);
+    const inspectPopup = (close) => application.evaluate(async ({ BrowserWindow }, { urls, close }) => {
+        const popup = BrowserWindow.getAllWindows().find((window) => urls.includes(window.webContents.getURL()));
         const result = await popup.webContents.executeJavaScript('[typeof window.desktop, typeof window.ptbkDesktopLiveBrowser.open, typeof require]');
         if (close) popup.close();
         return result;
-    }, { url: projectOrigin + reservedPath, close });
+    }, { urls: viewerUrls, close });
     assert.deepEqual(await inspectPopup(true), ['undefined', 'function', 'undefined']);
     await waitFor(() => inProject(application, 'window.__ptbkTestPopup.closed').catch(() => false),
         { timeoutMs: 5000, message: 'the project view observes the native close button' });
