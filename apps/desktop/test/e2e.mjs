@@ -11,7 +11,7 @@ import { initializedProject, ptbk, waitFor } from '../../../test/helpers.mjs';
 const desktop = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const projectOrigin = 'https://desktop.localhost';
 
-/** Read the actual project WebContentsView, which has its own session and no preload. */
+/** Read the actual project WebContentsView, which has its own session and no shell preload. */
 async function inProject(application, expression) {
     return application.evaluate(({ webContents }, { origin, script }) => {
         const view = webContents.getAllWebContents().find((item) => item.getURL().startsWith(origin + '/'));
@@ -107,6 +107,25 @@ test('the bundled App opens real local projects, writes through the same API and
     const mounted = () => waitFor(() => inProject(application, "Boolean(document.querySelector('#root nav'))").catch(() => false), { timeoutMs: 30000, message: 'upstream engine UI mounted with its navigation' });
     await mounted();
     assert.equal(await inProject(application, 'typeof window.desktop'), 'undefined');
+    assert.equal(await inProject(application, 'typeof window.ptbkDesktopLiveBrowser.open'), 'function');
+    // The placeholder path is what the viewer opens during the initiating click, before the engine returns its ID.
+    const reservedId = 'c2fb5efd-7fed-4579-a40d-bdb230fbce61';
+    const reservedPath = `/browser/${reservedId}?window=1`;
+    await inProject(application, `(() => {
+        window.__ptbkTestPopup = window.open('about:blank', 'ptbk-live-browser-${reservedId}', 'popup,width=1200,height=800');
+        window.__ptbkTestPopup.location.replace(${JSON.stringify(reservedPath)});
+    })()`);
+    await waitFor(() => application.evaluate(({ BrowserWindow }, url) => BrowserWindow.getAllWindows().some((window) => window.webContents.getURL() === url), projectOrigin + reservedPath),
+        { timeoutMs: 10000, message: 'the browser opens in a native window using the virtual project origin' });
+    const inspectPopup = (close) => application.evaluate(async ({ BrowserWindow }, { url, close }) => {
+        const popup = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL() === url);
+        const result = await popup.webContents.executeJavaScript('[typeof window.desktop, typeof window.ptbkDesktopLiveBrowser.open, typeof require]');
+        if (close) popup.close();
+        return result;
+    }, { url: projectOrigin + reservedPath, close });
+    assert.deepEqual(await inspectPopup(true), ['undefined', 'function', 'undefined']);
+    await waitFor(() => inProject(application, 'window.__ptbkTestPopup.closed').catch(() => false),
+        { timeoutMs: 5000, message: 'the project view observes the native close button' });
     const summary = await inProject(application, "Promise.all(['/api/v1/me','/api/v1/engine'].map(path => fetch(path).then(r => r.json())))");
     assert.equal(summary[0].role, 'owner');
     assert.equal(summary[1].mode, 'local');
