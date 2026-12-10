@@ -1,0 +1,1680 @@
+{
+  "checkedAt": "2026-12-10T15:07:09.984Z",
+  "registryUrl": "https://registry.npmjs.org/ptbk",
+  "versionCount": 960,
+  "eligibleVersions": [
+    "0.119.0-47",
+    "0.119.0-54",
+    "0.119.0-56",
+    "0.119.0-62",
+    "0.119.0-66",
+    "0.119.0-67",
+    "0.119.0-70",
+    "0.119.0-71",
+    "0.119.0-72",
+    "0.119.0-74",
+    "0.119.0-75",
+    "0.119.0-77",
+    "0.119.0-78",
+    "0.119.0-79",
+    "0.119.0-80",
+    "0.119.0-84",
+    "0.119.0-85",
+    "0.119.0-93",
+    "0.119.0-98",
+    "0.119.0-101",
+    "0.119.0-102",
+    "0.119.0-103",
+    "0.119.0-110",
+    "0.119.0-111",
+    "0.119.0-112",
+    "0.119.0-114",
+    "0.119.0-116",
+    "0.119.0-117",
+    "0.119.0-118",
+    "0.119.0-121",
+    "0.119.0-122",
+    "0.119.0-123",
+    "0.119.0-124",
+    "0.119.0-125",
+    "0.119.0-127",
+    "0.119.0-129",
+    "0.119.0-130",
+    "0.119.0-131",
+    "0.119.0-132",
+    "0.119.0-135",
+    "0.119.0-137",
+    "0.119.0-138",
+    "0.119.0-139",
+    "0.119.0-140",
+    "0.119.0-141",
+    "0.119.0-142",
+    "0.119.0-143",
+    "0.119.0-147",
+    "0.119.0-148",
+    "0.119.0-149",
+    "0.119.0-150",
+    "0.119.0-151",
+    "0.119.0-156",
+    "0.119.0-157",
+    "0.119.0-159",
+    "0.119.0-160",
+    "0.119.0-161",
+    "0.119.0-162",
+    "0.119.0-163",
+    "0.119.0-164",
+    "0.119.0-165",
+    "0.119.0-166",
+    "0.119.0-167",
+    "0.119.0-168",
+    "0.119.0-169",
+    "0.119.0-170",
+    "0.119.0-171",
+    "0.119.0-172",
+    "0.119.0-173",
+    "0.119.0-174",
+    "0.119.0-175",
+    "0.119.0-176"
+  ],
+  "metadata": [
+    {
+      "version": "0.119.0-47",
+      "publishedAt": "2026-11-01T18:16:24.751Z",
+      "gitHead": "fd1860136b55cd95c45066660bdcc7c9c417e9fb",
+      "predecessor": "0.119.0-45",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-47",
+      "tagCommit": "fd1860136b55cd95c45066660bdcc7c9c417e9fb",
+      "releaseCommit": "fd1860136b55cd95c45066660bdcc7c9c417e9fb"
+    },
+    {
+      "version": "0.119.0-54",
+      "publishedAt": "2026-11-03T15:04:28.257Z",
+      "gitHead": "b47c23986cfc3bd6fedee0d58737a26d8199816b",
+      "predecessor": "0.119.0-47",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-54",
+      "tagCommit": "b47c23986cfc3bd6fedee0d58737a26d8199816b",
+      "releaseCommit": "b47c23986cfc3bd6fedee0d58737a26d8199816b"
+    },
+    {
+      "version": "0.119.0-56",
+      "publishedAt": "2026-11-04T06:17:13.929Z",
+      "gitHead": "367d170996f7abab75f5a2ea09a814955a2665c3",
+      "predecessor": "0.119.0-54",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-56",
+      "tagCommit": "367d170996f7abab75f5a2ea09a814955a2665c3",
+      "releaseCommit": "367d170996f7abab75f5a2ea09a814955a2665c3"
+    },
+    {
+      "version": "0.119.0-62",
+      "publishedAt": "2026-11-04T19:49:59.040Z",
+      "gitHead": "3022f26d4adc667b4cf9903b70977bd76f5113bc",
+      "predecessor": "0.119.0-56",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-62",
+      "tagCommit": "3022f26d4adc667b4cf9903b70977bd76f5113bc",
+      "releaseCommit": "3022f26d4adc667b4cf9903b70977bd76f5113bc"
+    },
+    {
+      "version": "0.119.0-66",
+      "publishedAt": "2026-11-05T13:01:04.983Z",
+      "gitHead": "4fc70d934fcf8c3dc571f0287e8ebc9fcff04e76",
+      "predecessor": "0.119.0-62",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-66",
+      "tagCommit": "4fc70d934fcf8c3dc571f0287e8ebc9fcff04e76",
+      "releaseCommit": "4fc70d934fcf8c3dc571f0287e8ebc9fcff04e76"
+    },
+    {
+      "version": "0.119.0-67",
+      "publishedAt": "2026-11-05T13:44:37.115Z",
+      "gitHead": "4de0f0a1a7d5b2d4aaf1ca6de5d09b2b7ce31163",
+      "predecessor": "0.119.0-66",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-67",
+      "tagCommit": "4de0f0a1a7d5b2d4aaf1ca6de5d09b2b7ce31163",
+      "releaseCommit": "4de0f0a1a7d5b2d4aaf1ca6de5d09b2b7ce31163"
+    },
+    {
+      "version": "0.119.0-70",
+      "publishedAt": "2026-11-05T18:24:48.822Z",
+      "gitHead": "2e7ee039f5030d3e964e731358c6e588d70c77a2",
+      "predecessor": "0.119.0-67",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-70",
+      "tagCommit": "2e7ee039f5030d3e964e731358c6e588d70c77a2",
+      "releaseCommit": "2e7ee039f5030d3e964e731358c6e588d70c77a2"
+    },
+    {
+      "version": "0.119.0-71",
+      "publishedAt": "2026-11-05T22:59:13.380Z",
+      "gitHead": "6acf1cc6111fa8348f2e04f02d03898559abc638",
+      "predecessor": "0.119.0-70",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-71",
+      "tagCommit": "6acf1cc6111fa8348f2e04f02d03898559abc638",
+      "releaseCommit": "6acf1cc6111fa8348f2e04f02d03898559abc638"
+    },
+    {
+      "version": "0.119.0-72",
+      "publishedAt": "2026-11-06T02:21:32.026Z",
+      "gitHead": "59d53f619b4b8880e4e4bdadec7b3d11cd99c644",
+      "predecessor": "0.119.0-71",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-72",
+      "tagCommit": "59d53f619b4b8880e4e4bdadec7b3d11cd99c644",
+      "releaseCommit": "59d53f619b4b8880e4e4bdadec7b3d11cd99c644"
+    },
+    {
+      "version": "0.119.0-74",
+      "publishedAt": "2026-11-07T18:17:59.229Z",
+      "gitHead": "53b4c92b2a23665c2ebe5a9e1c04cc8dd6d521bc",
+      "predecessor": "0.119.0-72",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-74",
+      "tagCommit": "53b4c92b2a23665c2ebe5a9e1c04cc8dd6d521bc",
+      "releaseCommit": "53b4c92b2a23665c2ebe5a9e1c04cc8dd6d521bc"
+    },
+    {
+      "version": "0.119.0-75",
+      "publishedAt": "2026-11-07T22:53:45.117Z",
+      "gitHead": "91d5c86ca304057f7dea400307e0877b276db43c",
+      "predecessor": "0.119.0-74",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-75",
+      "tagCommit": "91d5c86ca304057f7dea400307e0877b276db43c",
+      "releaseCommit": "91d5c86ca304057f7dea400307e0877b276db43c"
+    },
+    {
+      "version": "0.119.0-77",
+      "publishedAt": "2026-11-08T19:04:16.254Z",
+      "gitHead": "b2f454b4288a6c8ef5c606e95e344dac1c7b7df2",
+      "predecessor": "0.119.0-75",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-77",
+      "tagCommit": "b2f454b4288a6c8ef5c606e95e344dac1c7b7df2",
+      "releaseCommit": "b2f454b4288a6c8ef5c606e95e344dac1c7b7df2"
+    },
+    {
+      "version": "0.119.0-78",
+      "publishedAt": "2026-11-08T20:15:35.148Z",
+      "gitHead": "08da6078ce836fba32921bf0f294a41cf055786c",
+      "predecessor": "0.119.0-77",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-78",
+      "tagCommit": "08da6078ce836fba32921bf0f294a41cf055786c",
+      "releaseCommit": "08da6078ce836fba32921bf0f294a41cf055786c"
+    },
+    {
+      "version": "0.119.0-79",
+      "publishedAt": "2026-11-08T23:01:32.394Z",
+      "gitHead": "552596d1a523e95041ddbdcbdd8bcb1bcbf10803",
+      "predecessor": "0.119.0-78",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-79",
+      "tagCommit": "552596d1a523e95041ddbdcbdd8bcb1bcbf10803",
+      "releaseCommit": "552596d1a523e95041ddbdcbdd8bcb1bcbf10803"
+    },
+    {
+      "version": "0.119.0-80",
+      "publishedAt": "2026-11-09T01:26:19.595Z",
+      "gitHead": "88b7594fd3dfdfe8a6fe4119c99450846f698dfd",
+      "predecessor": "0.119.0-79",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-80",
+      "tagCommit": "88b7594fd3dfdfe8a6fe4119c99450846f698dfd",
+      "releaseCommit": "88b7594fd3dfdfe8a6fe4119c99450846f698dfd"
+    },
+    {
+      "version": "0.119.0-84",
+      "publishedAt": "2026-11-09T05:18:27.598Z",
+      "gitHead": "07d87db85a421078f7e452337fe8aff50389e882",
+      "predecessor": "0.119.0-80",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-84",
+      "tagCommit": "07d87db85a421078f7e452337fe8aff50389e882",
+      "releaseCommit": "07d87db85a421078f7e452337fe8aff50389e882"
+    },
+    {
+      "version": "0.119.0-85",
+      "publishedAt": "2026-11-09T10:46:54.011Z",
+      "gitHead": "a47072c20eabf4041e021d8e86174084a27a2517",
+      "predecessor": "0.119.0-84",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-85",
+      "tagCommit": "a47072c20eabf4041e021d8e86174084a27a2517",
+      "releaseCommit": "a47072c20eabf4041e021d8e86174084a27a2517"
+    },
+    {
+      "version": "0.119.0-93",
+      "publishedAt": "2026-11-10T20:43:45.315Z",
+      "gitHead": "e4f4ae522f952777df69ffdf8237c35392ff9864",
+      "predecessor": "0.119.0-85",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-93",
+      "tagCommit": "e4f4ae522f952777df69ffdf8237c35392ff9864",
+      "releaseCommit": "e4f4ae522f952777df69ffdf8237c35392ff9864"
+    },
+    {
+      "version": "0.119.0-98",
+      "publishedAt": "2026-11-12T12:57:43.862Z",
+      "gitHead": "36c10362c2b8158fbfec12a79d63d70711b86d5f",
+      "predecessor": "0.119.0-93",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-98",
+      "tagCommit": "36c10362c2b8158fbfec12a79d63d70711b86d5f",
+      "releaseCommit": "36c10362c2b8158fbfec12a79d63d70711b86d5f"
+    },
+    {
+      "version": "0.119.0-101",
+      "publishedAt": "2026-11-13T21:40:26.741Z",
+      "gitHead": "c937efee2233d3762a357e0eb3d5024061363269",
+      "predecessor": "0.119.0-98",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-101",
+      "tagCommit": "c937efee2233d3762a357e0eb3d5024061363269",
+      "releaseCommit": "c937efee2233d3762a357e0eb3d5024061363269"
+    },
+    {
+      "version": "0.119.0-102",
+      "publishedAt": "2026-11-14T09:36:18.429Z",
+      "gitHead": "8dd6011305ba91984d759c6194e5c336332c4b49",
+      "predecessor": "0.119.0-101",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-102",
+      "tagCommit": "8dd6011305ba91984d759c6194e5c336332c4b49",
+      "releaseCommit": "8dd6011305ba91984d759c6194e5c336332c4b49"
+    },
+    {
+      "version": "0.119.0-103",
+      "publishedAt": "2026-11-14T19:22:20.293Z",
+      "gitHead": "6f679bc441ea3d250d3c0fbebb32549cb26d18ac",
+      "predecessor": "0.119.0-102",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-103",
+      "tagCommit": "6f679bc441ea3d250d3c0fbebb32549cb26d18ac",
+      "releaseCommit": "6f679bc441ea3d250d3c0fbebb32549cb26d18ac"
+    },
+    {
+      "version": "0.119.0-110",
+      "publishedAt": "2026-11-15T23:45:59.633Z",
+      "gitHead": "7f79f5e490ed9b5564a4e4a413cceef340769876",
+      "predecessor": "0.119.0-103",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-110",
+      "tagCommit": "7f79f5e490ed9b5564a4e4a413cceef340769876",
+      "releaseCommit": "7f79f5e490ed9b5564a4e4a413cceef340769876"
+    },
+    {
+      "version": "0.119.0-111",
+      "publishedAt": "2026-11-16T00:41:32.850Z",
+      "gitHead": "c5521487a602f8c6591e6cac5a0bc0bcbab387fe",
+      "predecessor": "0.119.0-110",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-111",
+      "tagCommit": "c5521487a602f8c6591e6cac5a0bc0bcbab387fe",
+      "releaseCommit": "c5521487a602f8c6591e6cac5a0bc0bcbab387fe"
+    },
+    {
+      "version": "0.119.0-112",
+      "publishedAt": "2026-11-16T14:40:40.583Z",
+      "gitHead": "278752034ca8e8f75c827362c0b006d1f4c988b7",
+      "predecessor": "0.119.0-111",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-112",
+      "tagCommit": "278752034ca8e8f75c827362c0b006d1f4c988b7",
+      "releaseCommit": "278752034ca8e8f75c827362c0b006d1f4c988b7"
+    },
+    {
+      "version": "0.119.0-114",
+      "publishedAt": "2026-11-17T20:48:04.399Z",
+      "gitHead": "1001010d2cbc8dbceb5eb22190e4a52b1371db96",
+      "predecessor": "0.119.0-112",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-114",
+      "tagCommit": "1001010d2cbc8dbceb5eb22190e4a52b1371db96",
+      "releaseCommit": "1001010d2cbc8dbceb5eb22190e4a52b1371db96"
+    },
+    {
+      "version": "0.119.0-116",
+      "publishedAt": "2026-11-18T23:19:36.920Z",
+      "gitHead": "71ebdb62130243eec6a21e9be9d9eca8bd817165",
+      "predecessor": "0.119.0-114",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-116",
+      "tagCommit": "71ebdb62130243eec6a21e9be9d9eca8bd817165",
+      "releaseCommit": "71ebdb62130243eec6a21e9be9d9eca8bd817165"
+    },
+    {
+      "version": "0.119.0-117",
+      "publishedAt": "2026-11-19T01:20:48.271Z",
+      "gitHead": "eda1a109787d164046d1f73732705e8a9afa76ec",
+      "predecessor": "0.119.0-116",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-117",
+      "tagCommit": "eda1a109787d164046d1f73732705e8a9afa76ec",
+      "releaseCommit": "eda1a109787d164046d1f73732705e8a9afa76ec"
+    },
+    {
+      "version": "0.119.0-118",
+      "publishedAt": "2026-11-19T09:42:11.080Z",
+      "gitHead": "b80e5556bba8b2baadd8b02ba2bc992a7c0ab6ed",
+      "predecessor": "0.119.0-117",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-118",
+      "tagCommit": "b80e5556bba8b2baadd8b02ba2bc992a7c0ab6ed",
+      "releaseCommit": "b80e5556bba8b2baadd8b02ba2bc992a7c0ab6ed"
+    },
+    {
+      "version": "0.119.0-121",
+      "publishedAt": "2026-11-19T15:04:32.967Z",
+      "gitHead": "ef15bf4dab6f9bb0b936ebaab9dbf80ae90ca96c",
+      "predecessor": "0.119.0-118",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-121",
+      "tagCommit": "ef15bf4dab6f9bb0b936ebaab9dbf80ae90ca96c",
+      "releaseCommit": "ef15bf4dab6f9bb0b936ebaab9dbf80ae90ca96c"
+    },
+    {
+      "version": "0.119.0-122",
+      "publishedAt": "2026-11-19T18:42:50.758Z",
+      "gitHead": "d8a8fb6043354250942b814cdbdcbef6503b6017",
+      "predecessor": "0.119.0-121",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-122",
+      "tagCommit": "d8a8fb6043354250942b814cdbdcbef6503b6017",
+      "releaseCommit": "d8a8fb6043354250942b814cdbdcbef6503b6017"
+    },
+    {
+      "version": "0.119.0-123",
+      "publishedAt": "2026-11-19T23:25:50.014Z",
+      "gitHead": "5803534cebbc2db1bc31220015694b6fc1dab371",
+      "predecessor": "0.119.0-122",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-123",
+      "tagCommit": "5803534cebbc2db1bc31220015694b6fc1dab371",
+      "releaseCommit": "5803534cebbc2db1bc31220015694b6fc1dab371"
+    },
+    {
+      "version": "0.119.0-124",
+      "publishedAt": "2026-11-20T00:51:42.231Z",
+      "gitHead": "1331d08a8b2602a229e326a2a5275e2de575fd15",
+      "predecessor": "0.119.0-123",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-124",
+      "tagCommit": "1331d08a8b2602a229e326a2a5275e2de575fd15",
+      "releaseCommit": "1331d08a8b2602a229e326a2a5275e2de575fd15"
+    },
+    {
+      "version": "0.119.0-125",
+      "publishedAt": "2026-11-20T09:25:46.973Z",
+      "gitHead": "c43151668bd989f93ce511769911dc17dd9489eb",
+      "predecessor": "0.119.0-124",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-125",
+      "tagCommit": "c43151668bd989f93ce511769911dc17dd9489eb",
+      "releaseCommit": "c43151668bd989f93ce511769911dc17dd9489eb"
+    },
+    {
+      "version": "0.119.0-127",
+      "publishedAt": "2026-11-20T18:10:15.626Z",
+      "gitHead": "3b28474cbe38a7b38c36d126defc98f028c4460c",
+      "predecessor": "0.119.0-125",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-127",
+      "tagCommit": "3b28474cbe38a7b38c36d126defc98f028c4460c",
+      "releaseCommit": "3b28474cbe38a7b38c36d126defc98f028c4460c"
+    },
+    {
+      "version": "0.119.0-129",
+      "publishedAt": "2026-11-22T09:39:28.717Z",
+      "gitHead": "eb6dcbb21be2c242db52f76fdf7af7425ee5fbf0",
+      "predecessor": "0.119.0-127",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-129",
+      "tagCommit": "eb6dcbb21be2c242db52f76fdf7af7425ee5fbf0",
+      "releaseCommit": "eb6dcbb21be2c242db52f76fdf7af7425ee5fbf0"
+    },
+    {
+      "version": "0.119.0-130",
+      "publishedAt": "2026-11-22T12:59:33.880Z",
+      "gitHead": "55939133aa2aaa4295d19bfe4bee3832fc14d912",
+      "predecessor": "0.119.0-129",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-130",
+      "tagCommit": "55939133aa2aaa4295d19bfe4bee3832fc14d912",
+      "releaseCommit": "55939133aa2aaa4295d19bfe4bee3832fc14d912"
+    },
+    {
+      "version": "0.119.0-131",
+      "publishedAt": "2026-11-22T14:08:40.562Z",
+      "gitHead": "d35a811b48aa8061af17b788cf661e9e0cd0ab4c",
+      "predecessor": "0.119.0-130",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-131",
+      "tagCommit": "d35a811b48aa8061af17b788cf661e9e0cd0ab4c",
+      "releaseCommit": "d35a811b48aa8061af17b788cf661e9e0cd0ab4c"
+    },
+    {
+      "version": "0.119.0-132",
+      "publishedAt": "2026-11-23T09:00:45.249Z",
+      "gitHead": "4b21f52917fdd14a6309e9debf9414911a9e390b",
+      "predecessor": "0.119.0-131",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-132",
+      "tagCommit": "4b21f52917fdd14a6309e9debf9414911a9e390b",
+      "releaseCommit": "4b21f52917fdd14a6309e9debf9414911a9e390b"
+    },
+    {
+      "version": "0.119.0-135",
+      "publishedAt": "2026-11-25T20:39:13.777Z",
+      "gitHead": "576b0bcfa580760b7b6ca67bcb1ebbd794ec4100",
+      "predecessor": "0.119.0-132",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-135",
+      "integrity": "sha512-h26apYhR6vxzeG5obabCwWtu4JECyPOULGWV38aX/6I2y/yxN/qY4nOQyNY0Bc8qoDDrd3GSE9rP1G+dvFy7RQ==",
+      "tagCommit": "576b0bcfa580760b7b6ca67bcb1ebbd794ec4100",
+      "releaseCommit": "576b0bcfa580760b7b6ca67bcb1ebbd794ec4100"
+    },
+    {
+      "version": "0.119.0-137",
+      "publishedAt": "2026-11-25T22:04:15.787Z",
+      "gitHead": "ffb544df39e2292647d3401507f29457725d5fc2",
+      "predecessor": "0.119.0-135",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-137",
+      "integrity": "sha512-nDaIZksbEU6JSt7HfAX3dHb5GMOwUfjgr01nLHYkuO/VwphdGxVw6Wcj90khifXhMy3C+6KZd6OYNu+ugkrNQA==",
+      "tagCommit": "ffb544df39e2292647d3401507f29457725d5fc2",
+      "releaseCommit": "ffb544df39e2292647d3401507f29457725d5fc2"
+    },
+    {
+      "version": "0.119.0-138",
+      "publishedAt": "2026-11-25T22:55:09.322Z",
+      "gitHead": "ffe9f00d8dc73943728ee97f90983767f85f8383",
+      "predecessor": "0.119.0-137",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-138",
+      "integrity": "sha512-NhWNZRjsKKS0EW1ycZidxVcbrVHaLNlx5pgJ3NS9w3znm1hEFjEGejjAb81Hv7E0y/bdalRi+1qTKkRiP8UqNg==",
+      "tagCommit": "ffe9f00d8dc73943728ee97f90983767f85f8383",
+      "releaseCommit": "ffe9f00d8dc73943728ee97f90983767f85f8383"
+    },
+    {
+      "version": "0.119.0-139",
+      "publishedAt": "2026-11-26T17:07:45.987Z",
+      "gitHead": "ea77ab4eddf169ef7234703507ba181559652779",
+      "predecessor": "0.119.0-138",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-139",
+      "integrity": "sha512-umHqfjsoJvNrKufyHHYsLTVIwBOvl3j1ZCJqBTuwDSEaQm9W9sz+JMKAgG/JElFVc+ybT6YQ2esGM74Er4a/CA==",
+      "tagCommit": "ea77ab4eddf169ef7234703507ba181559652779",
+      "releaseCommit": "ea77ab4eddf169ef7234703507ba181559652779"
+    },
+    {
+      "version": "0.119.0-140",
+      "publishedAt": "2026-11-27T17:23:13.938Z",
+      "gitHead": "e20c5456e7c148e954be5a5ae859a2b5dce37c74",
+      "predecessor": "0.119.0-139",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-140",
+      "integrity": "sha512-aUk3GtNZurU8xGj7r+CPdOUh9WYSmeTFByS7sZKkLkpquM9JrvtxOuCStX3TYF+FHNFouen8W10wIu6X3W4j7w==",
+      "tagCommit": "e20c5456e7c148e954be5a5ae859a2b5dce37c74",
+      "releaseCommit": "e20c5456e7c148e954be5a5ae859a2b5dce37c74"
+    },
+    {
+      "version": "0.119.0-141",
+      "publishedAt": "2026-11-29T23:19:06.623Z",
+      "gitHead": "4e83303506f29c65bf3e4efc7e0e0363eca8949e",
+      "predecessor": "0.119.0-140",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-141",
+      "integrity": "sha512-vGLjXhvSjck3+1t7k33kNGIMAtHVg3IPffJFDBZ2OY+gVQvCVASDDcLosEVY3HaJDq5OCCVxmJoKpphYblo41Q==",
+      "tagCommit": "4e83303506f29c65bf3e4efc7e0e0363eca8949e",
+      "releaseCommit": "4e83303506f29c65bf3e4efc7e0e0363eca8949e"
+    },
+    {
+      "version": "0.119.0-142",
+      "publishedAt": "2026-11-30T11:41:53.700Z",
+      "gitHead": "4ea1277a18feeefabccac970a820295400a84f4a",
+      "predecessor": "0.119.0-141",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-142",
+      "integrity": "sha512-5pp7AHyLfAK0b2qbhlEaJ4DsNGDe+kp6gWAkuN+Lrg+4FutwPMpyJ/5nIRYCksYAYz8bs8U46lLu8zzwl2FJHg==",
+      "tagCommit": "4ea1277a18feeefabccac970a820295400a84f4a",
+      "releaseCommit": "4ea1277a18feeefabccac970a820295400a84f4a"
+    },
+    {
+      "version": "0.119.0-143",
+      "publishedAt": "2026-11-30T17:54:42.853Z",
+      "gitHead": "bef7b7c4402c281ed90fcb5d1f26bb70df71475d",
+      "predecessor": "0.119.0-142",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-143",
+      "integrity": "sha512-2rUPBtzJsnFcTXvfxVMcMpEO2iJ0zA2EG+3lOSgf58AfzqMj+Nt2MklMoS+v8O5K/hwTcwkGxf/DMhe2mVMmSA==",
+      "tagCommit": "bef7b7c4402c281ed90fcb5d1f26bb70df71475d",
+      "releaseCommit": "bef7b7c4402c281ed90fcb5d1f26bb70df71475d"
+    },
+    {
+      "version": "0.119.0-147",
+      "publishedAt": "2026-12-03T11:00:01.026Z",
+      "gitHead": "44d87a8dbe4ae4ca8166b13ac247447ac5686ccb",
+      "predecessor": "0.119.0-143",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-147",
+      "integrity": "sha512-k94cY+XkrAaEtM0xwHwPOhe0qlD1sUbcpZ8vU6bhV/W1AXclcW5c/cFu3OdETBV4DzMGqwey9zvyJCU+Ok49pQ==",
+      "tagCommit": "44d87a8dbe4ae4ca8166b13ac247447ac5686ccb",
+      "releaseCommit": "44d87a8dbe4ae4ca8166b13ac247447ac5686ccb"
+    },
+    {
+      "version": "0.119.0-148",
+      "publishedAt": "2026-12-03T11:27:52.044Z",
+      "gitHead": "292626dc5cadb799d72d5c6f15d906eb91698dcd",
+      "predecessor": "0.119.0-147",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-148",
+      "integrity": "sha512-hbmaLfM5E6f+B48FvaH+7Mc8B2LOEhr9I3nlgo1mUq8ny8gEVuKHTnp7q9cFGf8lxpc7PkR4muIlTKZoNyzb1Q==",
+      "tagCommit": "292626dc5cadb799d72d5c6f15d906eb91698dcd",
+      "releaseCommit": "292626dc5cadb799d72d5c6f15d906eb91698dcd"
+    },
+    {
+      "version": "0.119.0-149",
+      "publishedAt": "2026-12-03T13:02:02.219Z",
+      "gitHead": "80150937b84e62fecce3916ab8ba03a7536c9467",
+      "predecessor": "0.119.0-148",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-149",
+      "integrity": "sha512-yrCmgO9ntjHqhO46TRK3ARrMBZzU9jtari7Qp0dgEPPoe+8J32u9P+bSyZ97hN6byxwWcuMhmhSOyIrYN8ohaQ==",
+      "tagCommit": "80150937b84e62fecce3916ab8ba03a7536c9467",
+      "releaseCommit": "80150937b84e62fecce3916ab8ba03a7536c9467"
+    },
+    {
+      "version": "0.119.0-150",
+      "publishedAt": "2026-12-03T14:07:53.332Z",
+      "gitHead": "899f75bcbbf5833f37506c234ce61c8d998566cf",
+      "predecessor": "0.119.0-149",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-150",
+      "integrity": "sha512-J3edrbGANsjwnXmN3QJg3uczzU7uqukoC5B3VcH4nR9BlulEVjUK/DV441yM35sy7kIizCb/gY2M5G/KGVGIBg==",
+      "tagCommit": "899f75bcbbf5833f37506c234ce61c8d998566cf",
+      "releaseCommit": "899f75bcbbf5833f37506c234ce61c8d998566cf"
+    },
+    {
+      "version": "0.119.0-151",
+      "publishedAt": "2026-12-04T00:21:33.693Z",
+      "gitHead": "c9779879e13be70039cc7bfa41481f25af8cf025",
+      "predecessor": "0.119.0-150",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-151",
+      "integrity": "sha512-CAOGqwRKzPDM922ZKiazSIPS3kl3AulEvxVUfyE7Fhy+Ev1B06Kz3P4q80I7D3ZolE3PiyJlUQaSwGOVCs42Zg==",
+      "tagCommit": "c9779879e13be70039cc7bfa41481f25af8cf025",
+      "releaseCommit": "c9779879e13be70039cc7bfa41481f25af8cf025"
+    },
+    {
+      "version": "0.119.0-156",
+      "publishedAt": "2026-12-04T01:38:23.810Z",
+      "gitHead": "8aa93f576911780d218fea96154eca532b5c4736",
+      "predecessor": "0.119.0-151",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-156",
+      "integrity": "sha512-4TOIUY45yaTiue/PZry85OT1fOHguVCRSYG/OlUAYwJMXafPFI6WWkdTuC4IfbbN1rr2JiiFKlioxcOZDuElEg==",
+      "tagCommit": "8aa93f576911780d218fea96154eca532b5c4736",
+      "releaseCommit": "8aa93f576911780d218fea96154eca532b5c4736"
+    },
+    {
+      "version": "0.119.0-157",
+      "publishedAt": "2026-12-04T01:47:21.908Z",
+      "gitHead": "03f09fc357112b380618b23f876b45de7d109a56",
+      "predecessor": "0.119.0-156",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-157",
+      "integrity": "sha512-ZvzeeDEIOyOtHHxO246dcvEEfVXkOexpGA2NX97tdsXXjrbUzPNOtXg9URthqvSoJIBbVJclwm4UC9886yW55w==",
+      "tagCommit": "03f09fc357112b380618b23f876b45de7d109a56",
+      "releaseCommit": "03f09fc357112b380618b23f876b45de7d109a56"
+    },
+    {
+      "version": "0.119.0-159",
+      "publishedAt": "2026-12-05T18:10:18.321Z",
+      "predecessor": "0.119.0-157",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-159",
+      "integrity": "sha512-bD9Pl8xZ7wjJCAAI6H5M/hwmudJDpK0yqSzTbo2Q3vMpPmyZRP+cxpX+Cs8e73xjcBmoPoFlD6pVylkD2QJzwA==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-159",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-159",
+          "digest": {
+            "sha512": "6c3f4f97cc59ef08c9080008e87e4cfe1c26b9d243a4ad32a92cd36e8d90def3293e6c9944ff9cc695fe0acf1eef7c637019a83e81650faa55ca5903d90273c0"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-159",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-159",
+          "digest": {
+            "gitCommit": "d2d364e52372e2a9c8c8d123b9eaa37e4d2d9ad6"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/47550203521/attempts/1"
+      },
+      "tagCommit": "d2d364e52372e2a9c8c8d123b9eaa37e4d2d9ad6",
+      "releaseCommit": "d2d364e52372e2a9c8c8d123b9eaa37e4d2d9ad6"
+    },
+    {
+      "version": "0.119.0-160",
+      "publishedAt": "2026-12-06T12:52:44.553Z",
+      "predecessor": "0.119.0-159",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-160",
+      "integrity": "sha512-GW/8r4iW3u+6LrJIewiXjo5aSt59RH/t6utBqvH/w1n1CwP8whwh852PDFuh+6hRzBjYKKLMdTAtjdKA5yr+1Q==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-160",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-160",
+          "digest": {
+            "sha512": "196ffcaf8896deefba2eb2487b08978e8e5a4ade7d447fedeaeb41aaf1ffc359f50b03fcc21c21f39d8f0c5ba1fba851cc18d828a2cc75302d8dd280e72afed5"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-160",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-160",
+          "digest": {
+            "gitCommit": "3a09c256e8cafaee0dba3930c1b063cd08598b8d"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/47650063017/attempts/1"
+      },
+      "tagCommit": "3a09c256e8cafaee0dba3930c1b063cd08598b8d",
+      "releaseCommit": "3a09c256e8cafaee0dba3930c1b063cd08598b8d"
+    },
+    {
+      "version": "0.119.0-161",
+      "publishedAt": "2026-12-06T19:14:52.622Z",
+      "predecessor": "0.119.0-160",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-161",
+      "integrity": "sha512-35OXVviZHeuZsmao6dm/TW8ysnQXJGZrzCakyR9UxOkjFKtYI160cZq4k09w9iWegsTIndm2hlL9eDg3SwxTxg==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-161",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-161",
+          "digest": {
+            "sha512": "df939756f8991deb99b266a8e9d9bf4d6f32b2741724666bcc26a4c91f54c4e92314ab58235eb4719ab8934f70f6259e82c4c89dd9b68652fd7838374b0c53c6"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-161",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-161",
+          "digest": {
+            "gitCommit": "cb77f014d2777ecbbd2235ae30f17dae98b07c47"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/47685362478/attempts/1"
+      },
+      "tagCommit": "cb77f014d2777ecbbd2235ae30f17dae98b07c47",
+      "releaseCommit": "cb77f014d2777ecbbd2235ae30f17dae98b07c47"
+    },
+    {
+      "version": "0.119.0-162",
+      "publishedAt": "2026-12-06T19:38:33.954Z",
+      "predecessor": "0.119.0-161",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-162",
+      "integrity": "sha512-U9Hqbd7JCNU6SpynooHr0w35Tgnx9ALTlsYoqsJ6lLlZ9jHEADHxFwldrBBLDqydRrM7AAoCQVNeYJxazoDPhQ==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-162",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-162",
+          "digest": {
+            "sha512": "53d1ea6ddec908d53a4a9ca7a281ebd30df94e09f1f402d396c628aac27a94b959f631c40031f117095dac104b0eac9d46b33b000a0241535e609c5ace80cf85"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-162",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-162",
+          "digest": {
+            "gitCommit": "b92e4104065b81e7ac549c4bd4008bfbf3a77c10"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/47690773876/attempts/1"
+      },
+      "tagCommit": "b92e4104065b81e7ac549c4bd4008bfbf3a77c10",
+      "releaseCommit": "b92e4104065b81e7ac549c4bd4008bfbf3a77c10"
+    },
+    {
+      "version": "0.119.0-163",
+      "publishedAt": "2026-12-06T20:45:47.114Z",
+      "predecessor": "0.119.0-162",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-163",
+      "integrity": "sha512-xN4Syy7quVtbD9dansfTYRBt1bsvL+Orkja1yGKSIoaqPIN7RGQCH19WTBVodOXOifmUztxuRdnwj9uknib50Q==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-163",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-163",
+          "digest": {
+            "sha512": "c4de12cb2eeab95b5b0fd75a9ec7d361106dd5bb2f2fe3ab9236b5c862922286aa3c837b4464021f5f564c156874e5ce89f994cedc6e45d9f08fdba49e26f9d1"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-163",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-163",
+          "digest": {
+            "gitCommit": "480b6caeae89557360e4aa648682fee4b56d41e4"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/47697724970/attempts/1"
+      },
+      "tagCommit": "480b6caeae89557360e4aa648682fee4b56d41e4",
+      "releaseCommit": "480b6caeae89557360e4aa648682fee4b56d41e4"
+    },
+    {
+      "version": "0.119.0-164",
+      "publishedAt": "2026-12-06T21:11:27.016Z",
+      "predecessor": "0.119.0-163",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-164",
+      "integrity": "sha512-G8rjXSElGGQyf+suIP5O3p3nTUekL4FFaEoOfaIa//6m4FXfi+/Yg9v7mhMiKUTFowoFiT1L7EqNPajKkH2c4g==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-164",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-164",
+          "digest": {
+            "sha512": "1bcae35d21251864327feb2e20fe4ede9de74d47a42f8145684a0e7da21afffea6e055df8befd883dbfb9a13222944c5a30a05893d4bec4a8d3da8ca907d9ce2"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-164",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-164",
+          "digest": {
+            "gitCommit": "f6dd592c099c081e9c8d990fdf9a43e5b055d130"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/47700102769/attempts/1"
+      },
+      "tagCommit": "f6dd592c099c081e9c8d990fdf9a43e5b055d130",
+      "releaseCommit": "f6dd592c099c081e9c8d990fdf9a43e5b055d130"
+    },
+    {
+      "version": "0.119.0-165",
+      "publishedAt": "2026-12-06T21:35:34.006Z",
+      "predecessor": "0.119.0-164",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-165",
+      "integrity": "sha512-E9hUnJUgjCLad79iSGJkwxDC+fvh5D0KMvR6PPhyiZJUoJhTBvr4bmzpB7ehTHmWf6cfX5JylVO1BhvRPrKBKQ==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-165",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-165",
+          "digest": {
+            "sha512": "13d8549c95208c22da77bf62486264c310c2f9fbe1e43d0a32f47a3cf872899254a0985306faf86e6ce907b7a14c79967fa71f5f92729553b5061bd13eb28129"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-165",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-165",
+          "digest": {
+            "gitCommit": "4c45eb7e0eeaa5309bf80d01ab48a23260446a32"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/47702960330/attempts/1"
+      },
+      "tagCommit": "4c45eb7e0eeaa5309bf80d01ab48a23260446a32",
+      "releaseCommit": "4c45eb7e0eeaa5309bf80d01ab48a23260446a32"
+    },
+    {
+      "version": "0.119.0-166",
+      "publishedAt": "2026-12-06T21:50:29.076Z",
+      "predecessor": "0.119.0-165",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-166",
+      "integrity": "sha512-/sS66X6GV96rr6OxtzLjr8b34X0L9zDLii/PZ9Ls3Rh6geu+yg9YFNn2XxpBlVyugBS0flxbRa9nn5TzJiDezA==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-166",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-166",
+          "digest": {
+            "sha512": "fec4bae97e8657deabafa3b1b732e3afc6f7e17d0bf730cb8a2fcf67d2ecdd187a81ebbeca0f5814d9f65f1a41955cae8014b47e5c5b45af679f94f32620decc"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-166",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-166",
+          "digest": {
+            "gitCommit": "3c755cc9179d018c124a854d9a85a3766ccf0a92"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/47704262368/attempts/1"
+      },
+      "tagCommit": "3c755cc9179d018c124a854d9a85a3766ccf0a92",
+      "releaseCommit": "3c755cc9179d018c124a854d9a85a3766ccf0a92"
+    },
+    {
+      "version": "0.119.0-167",
+      "publishedAt": "2026-12-07T01:08:02.851Z",
+      "predecessor": "0.119.0-166",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-167",
+      "integrity": "sha512-K0gHp3lvkzMeJ1920NX6kxiuXzd/PG0ZNv6sGvdGH1Axd9Na4va5yiw7vhwfgdCe91a7LPOKL9GNbbTn7XieQg==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-167",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-167",
+          "digest": {
+            "sha512": "2b4807a7796f93331e275f76d0d5fa9318ae5f377f3c6d1936feac1af7461f503177d35ae2f6b9ca2c3bbe1c1f81d09ef756bb2cf38a2fd18d6db4e7ed789e42"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-167",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-167",
+          "digest": {
+            "gitCommit": "9a18ffeef6945b9ca159aac390635617eca8ffd5"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/47725001968/attempts/1"
+      },
+      "tagCommit": "9a18ffeef6945b9ca159aac390635617eca8ffd5",
+      "releaseCommit": "9a18ffeef6945b9ca159aac390635617eca8ffd5"
+    },
+    {
+      "version": "0.119.0-168",
+      "publishedAt": "2026-12-07T01:33:01.100Z",
+      "predecessor": "0.119.0-167",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-168",
+      "integrity": "sha512-FmQmuVlf7+gwNgX8V+n4gFkDnggbto4z7OpJpv15fXLs78tANBJ/AMn6X9TbVWjsvWOCpatbaYHsZsh5dVmv5A==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-168",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-168",
+          "digest": {
+            "sha512": "166426b9595fefe8303605fc57e9f88059039e081bb68e33ecea49a6fd797d72ecefcb4034127f00c9fa5fd4db5568ecbd6382a5ab5b6981ec66c8797559afe4"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-168",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-168",
+          "digest": {
+            "gitCommit": "c79fbd2b93cc438f2007bb76875f7a4cbe200423"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/47727007928/attempts/1"
+      },
+      "tagCommit": "c79fbd2b93cc438f2007bb76875f7a4cbe200423",
+      "releaseCommit": "c79fbd2b93cc438f2007bb76875f7a4cbe200423"
+    },
+    {
+      "version": "0.119.0-169",
+      "publishedAt": "2026-12-07T02:30:49.247Z",
+      "predecessor": "0.119.0-168",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-169",
+      "integrity": "sha512-rnbwp0Br7nDLPLTI/47ReZZFRQvflEXsnFCnhU8q9ioEB09u0Drntv1IJGECGyw/nl2kvPYi1jXZYkCRkzB+3w==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-169",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-169",
+          "digest": {
+            "sha512": "ae76f0a7406bee70cb3cb4c8ff8ed1799645450bdf9445ec9c50a7854f2af62a04074f6ed03ae7b6fd482461021b2c3f9e5da4bcf622d635d962409193307edf"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-169",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-169",
+          "digest": {
+            "gitCommit": "bc430803f78b879dfdf7fb653139746451b0e99e"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/47733759321/attempts/1"
+      },
+      "tagCommit": "bc430803f78b879dfdf7fb653139746451b0e99e",
+      "releaseCommit": "bc430803f78b879dfdf7fb653139746451b0e99e"
+    },
+    {
+      "version": "0.119.0-170",
+      "publishedAt": "2026-12-07T11:09:07.348Z",
+      "predecessor": "0.119.0-169",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-170",
+      "integrity": "sha512-8YjZGijSBgZGU6ZK6HBN9RIypeMFDiMCCnoFUAkJjwoXPHRFa3ERklKAVXL9cw8XKdsxtwQ0jW2JY9k+ByCVVQ==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-170",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-170",
+          "digest": {
+            "sha512": "f188d91a28d206064653a64ae8704df51232a5e3050e23020a7a055009098f0a173c74456b71119252805572fd730f1729db31b704348d6d8963d93e07209555"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-170",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-170",
+          "digest": {
+            "gitCommit": "746a9cdf5155f4464f656eb83507a5ee26010781"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/47803499318/attempts/1"
+      },
+      "tagCommit": "746a9cdf5155f4464f656eb83507a5ee26010781",
+      "releaseCommit": "746a9cdf5155f4464f656eb83507a5ee26010781"
+    },
+    {
+      "version": "0.119.0-171",
+      "publishedAt": "2026-12-07T21:15:55.538Z",
+      "predecessor": "0.119.0-170",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-171",
+      "integrity": "sha512-k5B1RwyzgaHGGZy/RzjOpjjL3mwkCp0VK7SBgmTcAqkzvLIsmN+QaL+PBxlA2bX0vOsgB7sy2+GYucz5b5d+nA==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-171",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-171",
+          "digest": {
+            "sha512": "939075470cb381a1c6199cbf4738cea638cbde6c240a9d152bb4818264dc02a933bcb22c98df9068bf8f071940d9b5f4bceb2007bb32dbe198b9ccf96f977e9c"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-171",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-171",
+          "digest": {
+            "gitCommit": "36875402290f1a8f5763d7583f95b2a597ae84ea"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/47917489961/attempts/1"
+      },
+      "tagCommit": "36875402290f1a8f5763d7583f95b2a597ae84ea",
+      "releaseCommit": "36875402290f1a8f5763d7583f95b2a597ae84ea"
+    },
+    {
+      "version": "0.119.0-172",
+      "publishedAt": "2026-12-08T09:29:36.855Z",
+      "predecessor": "0.119.0-171",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-172",
+      "integrity": "sha512-vfe6qa8ioFLhbTvwTzBkReVzn1083uzHge8d1mwbDnDnXHnkHQTrus80uXbodSrwLib79xasyF/pXs11ri05Jg==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-172",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-172",
+          "digest": {
+            "sha512": "bdf7baa9af22a052e16d3bf04f306445e5739f5d3cdeecc781ef1dd66c1b0e70e75c79e41d04ebbacf34b976e8752af02e26fbf716acc85fe95ecd75ae2d3926"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-172",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-172",
+          "digest": {
+            "gitCommit": "58db03d78afeb5939a41e584b184fdc93f68d2ed"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/48026131834/attempts/1"
+      },
+      "tagCommit": "58db03d78afeb5939a41e584b184fdc93f68d2ed",
+      "releaseCommit": "58db03d78afeb5939a41e584b184fdc93f68d2ed"
+    },
+    {
+      "version": "0.119.0-173",
+      "publishedAt": "2026-12-08T23:34:39.733Z",
+      "predecessor": "0.119.0-172",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-173",
+      "integrity": "sha512-nXNS/xA6PJyGa82/BB4D3oPfGvKLlVRXYbuK9pdTnHMHQ5qllheEJPnx/KJ+dz82nLnUByb+CYBtA3YZS1YITg==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-173",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-173",
+          "digest": {
+            "sha512": "9d7352ff103a3c9c866bcdbf041e03de83df1af28b95545761bb8af697539c7307439aa596178424f9f1fca27e773f369cb9d40726fe09806d0376194b56084e"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-173",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-173",
+          "digest": {
+            "gitCommit": "418a36d6151029f5a0c1c9d16ddff15dd9fdcb6b"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/48095018406/attempts/2"
+      },
+      "tagCommit": "418a36d6151029f5a0c1c9d16ddff15dd9fdcb6b",
+      "releaseCommit": "418a36d6151029f5a0c1c9d16ddff15dd9fdcb6b"
+    },
+    {
+      "version": "0.119.0-174",
+      "publishedAt": "2026-12-08T23:50:56.194Z",
+      "predecessor": "0.119.0-173",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-174",
+      "integrity": "sha512-BX+7JX6rWowQz/Elt0uV92XjgD8XqSs3sQv5nbKzdVRwgUf8M1bMyZzaPzXPQTBvk0384VQfyksDvgIxgHjyRw==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-174",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-174",
+          "digest": {
+            "sha512": "057fbb257eab5a8c10cff125b74b95f765e3803f17a92b37b10bf99db2b37554708147fc3356ccc99cda3f35cf41306f934dfce1541fca4b03be02318078f247"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-174",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-174",
+          "digest": {
+            "gitCommit": "ef4529013406426656986b6d0992c61def5532d8"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/48187256322/attempts/1"
+      },
+      "tagCommit": "ef4529013406426656986b6d0992c61def5532d8",
+      "releaseCommit": "ef4529013406426656986b6d0992c61def5532d8"
+    },
+    {
+      "version": "0.119.0-175",
+      "publishedAt": "2026-12-09T18:42:52.672Z",
+      "predecessor": "0.119.0-174",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-175",
+      "integrity": "sha512-I96/KvhhzxOSaD1qW2GONAO/Pfpp3escgiA/TlS5wdEyPnOkr8kzIU9K96L0lUWj3mFJPIwCdB+FkSDRsB0h3Q==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-175",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-175",
+          "digest": {
+            "sha512": "23debf2af861cf1392683d6a5b618e3403bf3dfa69ddeb1c82203f4e54b9c1d1323e73a4afc933214f4af7a2f49545a3de61493c8c02741f859120d1b01d21dd"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-175",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-175",
+          "digest": {
+            "gitCommit": "220e960ea61be5cd469e90a4e1e700be63801660"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/48367697622/attempts/1"
+      },
+      "tagCommit": "220e960ea61be5cd469e90a4e1e700be63801660",
+      "releaseCommit": "220e960ea61be5cd469e90a4e1e700be63801660"
+    },
+    {
+      "version": "0.119.0-176",
+      "publishedAt": "2026-12-09T19:56:05.269Z",
+      "predecessor": "0.119.0-175",
+      "registryUrl": "https://registry.npmjs.org/ptbk/0.119.0-176",
+      "integrity": "sha512-z02bZ1SFrtctzh70tePs4osBRhsBTsr/1yAoYN8+FXN761lFp8qeA9UZZI3t3iPkuNvgNzWgES2kb4sKuckopQ==",
+      "gitHead": null,
+      "attestationUrl": "https://registry.npmjs.org/-/npm/v1/attestations/ptbk@0.119.0-176",
+      "provenance": {
+        "subject": {
+          "name": "pkg:npm/ptbk@0.119.0-176",
+          "digest": {
+            "sha512": "cf4d9b675485aed72dce1ef4b5e3ece28b01461b014ecaffd7202860df3e15737beb5945a7ca9e03d519648dedde23e4b8dbe03735a0112da46f8b0ab9c928a5"
+          }
+        },
+        "workflow": {
+          "ref": "refs/tags/v0.119.0-176",
+          "repository": "https://github.com/webgptorg/promptbook",
+          "path": ".github/workflows/publish.yml"
+        },
+        "dependency": {
+          "uri": "git+https://github.com/webgptorg/promptbook@refs/tags/v0.119.0-176",
+          "digest": {
+            "gitCommit": "d8b4efb4a8cd08a72076ed8365593bc5032c0463"
+          }
+        },
+        "invocationId": "https://github.com/webgptorg/promptbook/actions/runs/48387979074/attempts/1"
+      },
+      "tagCommit": "d8b4efb4a8cd08a72076ed8365593bc5032c0463",
+      "releaseCommit": "d8b4efb4a8cd08a72076ed8365593bc5032c0463"
+    }
+  ],
+  "audit": {
+    "scanned": 295,
+    "owners": [
+      {
+        "path": "tasks\\2026-11-01-release-video-0-119-0-47.book",
+        "name": "Publish the Promptbook 0.119.0-47 release video - 2026-11-01 21:04:12",
+        "states": [
+          "TASK AGENT {Release Video}",
+          "TASK DONE 2026-11-01T21:10:03+01:00"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-01-0225-create-a-release-video-agent-and-publish-youtube.book",
+        "name": "Create a release video agent and publish YouTube videos from version 0.119.0-45 — 2026-11-01 02:25:03",
+        "states": [
+          "TASK AGENT @Expert",
+          "TASK DONE 2026-11-01T21:01:53+01:00"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-122.book",
+        "name": "Publish the Promptbook 0.119.0-122 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-121.book",
+        "name": "Publish the Promptbook 0.119.0-121 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-118.book",
+        "name": "Publish the Promptbook 0.119.0-118 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-117.book",
+        "name": "Publish the Promptbook 0.119.0-117 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-116.book",
+        "name": "Publish the Promptbook 0.119.0-116 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-114.book",
+        "name": "Publish the Promptbook 0.119.0-114 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-112.book",
+        "name": "Publish the Promptbook 0.119.0-112 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-111.book",
+        "name": "Publish the Promptbook 0.119.0-111 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-110.book",
+        "name": "Publish the Promptbook 0.119.0-110 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-103.book",
+        "name": "Publish the Promptbook 0.119.0-103 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-102.book",
+        "name": "Publish the Promptbook 0.119.0-102 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-101.book",
+        "name": "Publish the Promptbook 0.119.0-101 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-75.book",
+        "name": "Publish the Promptbook 0.119.0-75 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-74.book",
+        "name": "Publish the Promptbook 0.119.0-74 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-72.book",
+        "name": "Publish the Promptbook 0.119.0-72 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-71.book",
+        "name": "Publish the Promptbook 0.119.0-71 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-70.book",
+        "name": "Publish the Promptbook 0.119.0-70 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-67.book",
+        "name": "Publish the Promptbook 0.119.0-67 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-66.book",
+        "name": "Publish the Promptbook 0.119.0-66 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-62.book",
+        "name": "Publish the Promptbook 0.119.0-62 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-56.book",
+        "name": "Publish the Promptbook 0.119.0-56 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-54.book",
+        "name": "Publish the Promptbook 0.119.0-54 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-132.book",
+        "name": "Publish the Promptbook 0.119.0-132 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-131.book",
+        "name": "Publish the Promptbook 0.119.0-131 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-130.book",
+        "name": "Publish the Promptbook 0.119.0-130 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-129.book",
+        "name": "Publish the Promptbook 0.119.0-129 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-127.book",
+        "name": "Publish the Promptbook 0.119.0-127 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-125.book",
+        "name": "Publish the Promptbook 0.119.0-125 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-124.book",
+        "name": "Publish the Promptbook 0.119.0-124 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-123.book",
+        "name": "Publish the Promptbook 0.119.0-123 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-98.book",
+        "name": "Publish the Promptbook 0.119.0-98 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-93.book",
+        "name": "Publish the Promptbook 0.119.0-93 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-85.book",
+        "name": "Publish the Promptbook 0.119.0-85 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-84.book",
+        "name": "Publish the Promptbook 0.119.0-84 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-80.book",
+        "name": "Publish the Promptbook 0.119.0-80 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-79.book",
+        "name": "Publish the Promptbook 0.119.0-79 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-78.book",
+        "name": "Publish the Promptbook 0.119.0-78 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      },
+      {
+        "path": "tasks\\2026-11-23-release-video-0-119-0-77.book",
+        "name": "Publish the Promptbook 0.119.0-77 release video — 2026-11-23 14:23:52",
+        "states": [
+          "TASK AGENT {Release Video}"
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "path": "actions\\2026-11-23-release-video-0-119-0-101\\2026-11-23-1651-sign-in-with-saved-wallet-login-elevenlabs.md",
+        "outcome": "failed",
+        "reference": "Wallet request bd226af120",
+        "versions": [
+          "0.119.0-101"
+        ]
+      },
+      {
+        "path": "actions\\2026-11-02-1623-video-k-posledni-verzi-prakticke-pouziti-ptbk-v\\2026-11-23-1651-sign-in-to-elevenlabs-with-updated-wallet-login-elevenlabs.md",
+        "outcome": "failed",
+        "versions": []
+      },
+      {
+        "path": "actions\\2026-11-02-1623-video-k-posledni-verzi-prakticke-pouziti-ptbk-v\\2026-11-02-1625-sign-in-to-elevenlabs-elevenlabs.md",
+        "outcome": "failed",
+        "versions": []
+      },
+      {
+        "path": "actions\\2026-11-01-release-video-0-119-0-47\\2026-11-01-2108-upload-and-publicly-publish-release-video-youtube.md",
+        "outcome": "success",
+        "reference": "https://www.youtube.com/watch?v=jdSEZ5OJEho",
+        "versions": [
+          "0.119.0-47",
+          "0.119.0-45"
+        ]
+      },
+      {
+        "path": "actions\\2026-11-01-0225-create-a-release-video-agent-and-publish-youtube\\2026-11-01-2100-upload-and-publicly-publish-release-video-youtube.md",
+        "outcome": "success",
+        "reference": "https://www.youtube.com/watch?v=lMl8T_zR2hs",
+        "versions": [
+          "0.119.0-45"
+        ]
+      },
+      {
+        "path": "actions\\2026-11-01-0225-create-a-release-video-agent-and-publish-youtube\\2026-11-01-0256-defer-optional-google-service-linking-choice-for-one-week-yo.md",
+        "outcome": "confirmed",
+        "versions": [
+          "0.119.0-45"
+        ]
+      }
+    ],
+    "otherNew": []
+  },
+  "existingStatuses": [
+    {
+      "path": "releases/videos/0.119.0-101/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-102/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-103/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-110/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-111/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-112/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-114/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-116/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-117/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-118/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-121/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-122/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-123/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-124/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-125/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-127/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-129/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-130/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-131/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-132/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-45/status.md",
+      "state": "State: publicly published and verified on 2026-11-01T21:01:22+01:00. Do not upload this version again."
+    },
+    {
+      "path": "releases/videos/0.119.0-47/status.md",
+      "state": "State: publicly published and verified at 2026-11-01T20:09:30.131Z. Do not upload this version again."
+    },
+    {
+      "path": "releases/videos/0.119.0-47-cli/status.md",
+      "state": "State: waiting for the owner's protected Wallet login update on 2026-11-02. No new video, narration or upload has been created."
+    },
+    {
+      "path": "releases/videos/0.119.0-54/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-56/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-62/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-66/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-67/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-70/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-71/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-72/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-74/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-75/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-77/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-78/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-79/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-80/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-84/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-85/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-93/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    },
+    {
+      "path": "releases/videos/0.119.0-98/status.md",
+      "state": "State: queued for production. No upload or publication performed by discovery."
+    }
+  ],
+  "createdVersions": [
+    "0.119.0-135",
+    "0.119.0-137",
+    "0.119.0-138",
+    "0.119.0-139",
+    "0.119.0-140",
+    "0.119.0-141",
+    "0.119.0-142",
+    "0.119.0-143",
+    "0.119.0-147",
+    "0.119.0-148",
+    "0.119.0-149",
+    "0.119.0-150",
+    "0.119.0-151",
+    "0.119.0-156",
+    "0.119.0-157",
+    "0.119.0-159",
+    "0.119.0-160",
+    "0.119.0-161",
+    "0.119.0-162",
+    "0.119.0-163",
+    "0.119.0-164",
+    "0.119.0-165",
+    "0.119.0-166",
+    "0.119.0-167",
+    "0.119.0-168",
+    "0.119.0-169",
+    "0.119.0-170",
+    "0.119.0-171",
+    "0.119.0-172",
+    "0.119.0-173",
+    "0.119.0-174",
+    "0.119.0-175",
+    "0.119.0-176"
+  ],
+  "createdAt": "2026-12-10T15:09:25Z",
+  "notes": [
+    "No upload or remote mutation in this discovery occurrence. Studio not inspected; each production task must reconcile complete Studio content before uploading.",
+    "Existing published videos 0.119.0-45 (lMl8T_zR2hs) and 0.119.0-47 (jdSEZ5OJEho) preserved; initial -45 remains owned by Expert.",
+    "Existing ElevenLabs failure and protected Wallet correction request bd226af120 retained; new tasks must coordinate with existing Community work, never bypass it.",
+    "For missing gitHead, npm registry SLSA provenance statement source, subject digest and workflow are matched to exact version/integrity and local peeled tag. These are registry observations, not an independent cryptographic signature verification."
+  ]
+}

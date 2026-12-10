@@ -12,6 +12,8 @@
 
 # Unreleased
 
+- Discover all 960 npm ptbk versions and queue 33 missing release-video tasks, from published 0.119.0-135 through 0.119.0-176, with exact publication metadata, preceding published versions, matching tag commits and per-version status files. Preserve existing tasks, publication receipts and protected voice-access work. For releases without npm gitHead, record registry provenance matching the release commit and package digest. Discovery performs no uploads.
+
 - Build the private App UI for each tagged desktop release. GitHub Actions was treating the release tag as the selector value, sending Windows and macOS installer builds to a base-branch artifact that did not exist.
 
 - Publish the Book VS Code extension to the Marketplace again. `npm audit fix --force` had downgraded `@vscode/vsce` to 3.9.1, which has no trusted publishing (`--oidc`), so the `vscode-extension` job of every release from 0.119.0-171 to 0.119.0-174 failed. vsce is back on 4.x, its vulnerable `minimatch` is overridden to a fixed version, and a release test keeps vsce at 4 or newer.
