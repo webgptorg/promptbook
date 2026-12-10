@@ -12,6 +12,8 @@
 
 # Unreleased
 
+- Try authorized provider sessions and project Wallet logins without opening an owner request on a dead-end sign-in route. Ask for the missing protected step from the original service after checking alternatives. Use a uniquely matched, fresh email verification code from an already signed-in Gmail session in the project browser when the Wallet can verify the match.
+
 - Build the private App UI for each tagged desktop release. GitHub Actions was treating the release tag as the selector value, sending Windows and macOS installer builds to a base-branch artifact that did not exist.
 
 - Publish the Book VS Code extension to the Marketplace again. `npm audit fix --force` had downgraded `@vscode/vsce` to 3.9.1, which has no trusted publishing (`--oidc`), so the `vscode-extension` job of every release from 0.119.0-171 to 0.119.0-174 failed. vsce is back on 4.x, its vulnerable `minimatch` is overridden to a fixed version, and a release test keeps vsce at 4 or newer.

@@ -8,8 +8,8 @@ import { isProcessAlive } from '../common/process.js';
 import { desktopExclusive, walletDesktopBlocked } from '../computer/protection.js';
 
 /**
- * One user-controlled tab of a shared browser profile: while it exists, no engine connected to that profile lets
- * automation act on, inspect or record the tab.
+ * One protected tab of a shared browser profile. An internal Wallet reservation may also be a marker that blocks
+ * raw DevTools grants during protected input without removing a task's sign-in tab from its own session.
  *
  * @private browser tab control
  */
@@ -23,7 +23,7 @@ export type TabReservation = {
     readonly pid: number;
     readonly project: string;
     readonly since: string;
-    readonly purpose: 'wallet' | 'browse';
+    readonly purpose: 'wallet' | 'browse' | 'internal-wallet';
 };
 
 /**
