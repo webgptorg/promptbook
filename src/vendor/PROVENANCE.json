@@ -9,7 +9,19 @@
     "contractExtensions": [
         {
             "commit": "0da0da7840b7d0753cce1e8d153644dc2cdd0528",
-            "fields": ["Task.waitingFor", "WalletRequest.linkedTasks"]
+            "fields": [
+                "Task.waitingFor",
+                "WalletRequest.linkedTasks"
+            ]
+        },
+        {
+            "commit": "c46a8e262081353c715d9e90974a2b56b0e60549",
+            "fields": [
+                "chat-attachments@1",
+                "SendMessageBody.fileIds",
+                "Message.attachments",
+                "chat attachment file route alternate capabilities"
+            ]
         }
     ],
     "generatedBy": "scripts/vendor-app-platform.mjs",

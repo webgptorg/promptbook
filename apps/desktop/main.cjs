@@ -1,9 +1,9 @@
 'use strict';
-const { app, clipboard, BrowserWindow, WebContentsView, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, session, shell } = require('electron');
+const { app, BrowserWindow, WebContentsView, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, session, shell } = require('electron');
 const { fork } = require('node:child_process');
-const { readFile, access, mkdtemp, writeFile, rm } = require('node:fs/promises');
+const { readFile, access, mkdtemp, writeFile, rm, stat } = require('node:fs/promises');
 const { createHash, randomUUID } = require('node:crypto');
-const { join, resolve, basename, delimiter } = require('node:path');
+const { join, resolve, basename, delimiter, isAbsolute } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { terminalArguments, terminalSize } = require('./model.cjs');
 const { createPromptServer } = require('./prompt-server.cjs');
@@ -23,7 +23,7 @@ const liveBrowserPreload = join(__dirname, 'live-browser-preload.cjs');
 const shellUrl = pathToFileURL(join(__dirname, 'renderer', 'index.html')).href;
 const desktopUpdates = new DesktopUpdates({ current: app.getVersion(), platform: process.platform, arch: process.arch, packaged: app.isPackaged,
     changed: (update) => { for (const entry of windows.values()) emit(entry, { type: 'update', update }); } });
-let tray, bridge, runtime, clipboardDirectory, bundle;
+let tray, bridge, runtime, attachmentDirectory, bundle;
 let requestId = 0;
 let refreshingTray = false;
 let checkingFromMenu = false;
@@ -413,16 +413,24 @@ ipcMain.handle('desktop:attachments', async (event) => {
     const result = await dialog.showOpenDialog(entry.window, { properties: ['openFile', 'multiSelections'] });
     return result.canceled ? [] : result.filePaths.map((path) => ({ type: 'attachment', kind: /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(path) ? 'image' : 'file', path, name: basename(path) }));
 });
-ipcMain.handle('desktop:clipboard-image', async (event) => {
+ipcMain.handle('desktop:stage-attachment', async (event, file) => {
     owner(event);
-    const image = clipboard.readImage();
-    if (image.isEmpty()) return [];
-    const bytes = image.toPNG();
-    if (bytes.length > 32 * 1024 * 1024) throw new Error('The clipboard image is too large. Save it as a file and attach it.');
-    clipboardDirectory ||= mkdtemp(join(app.getPath('temp'), 'ptbk-desktop-paste-'));
-    const path = join(await clipboardDirectory, `${randomUUID()}.png`);
-    await writeFile(path, bytes, { mode: 0o600 });
-    return [{ type: 'attachment', kind: 'image', path, name: 'clipboard-image.png' }];
+    if (!file || !['image', 'file'].includes(file.kind) || typeof file.name !== 'string') throw new Error('Invalid attachment.');
+    const name = file.name.split(/[\\/]/).at(-1).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 255) || 'attachment';
+    const attachment = { type: 'attachment', kind: file.kind, name };
+    if (typeof file.path === 'string' && isAbsolute(file.path)) {
+        const info = await stat(file.path).catch(() => undefined);
+        if (!info?.isFile()) throw new Error(`${name} is not a readable file.`);
+        if (info.size > 50 * 1024 * 1024) throw new Error(`${name} exceeds the 50 MB attachment limit.`);
+        return { ...attachment, path: file.path };
+    }
+    if (!(file.bytes instanceof ArrayBuffer)) throw new Error('Invalid attachment.');
+    if (file.bytes.byteLength > 50 * 1024 * 1024) throw new Error(`${name} exceeds the 50 MB attachment limit.`);
+    // Screenshots and other in-memory browser File objects have no local path. Give the CLI writer a private copy.
+    attachmentDirectory ||= mkdtemp(join(app.getPath('temp'), 'ptbk-desktop-paste-'));
+    const path = join(await attachmentDirectory, randomUUID());
+    await writeFile(path, Buffer.from(file.bytes), { mode: 0o600, flag: 'wx' });
+    return { ...attachment, path };
 });
 ipcMain.handle('desktop:terminal', async (event, options) => {
     const entry = owner(event);
@@ -488,7 +496,7 @@ app.on('before-quit', () => {
     quitting = true;
     desktopUpdates.stop();
     if (bridge?.connected) bridge.disconnect();
-    if (clipboardDirectory) void clipboardDirectory.then((directory) => rm(directory, { recursive: true, force: true })).catch(() => {});
+    if (attachmentDirectory) void attachmentDirectory.then((directory) => rm(directory, { recursive: true, force: true })).catch(() => {});
 });
 const ready = app.whenReady().then(startBridge);
 void ready.catch(() => {});

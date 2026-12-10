@@ -30,6 +30,43 @@ async function upload(files: FileList | null): Promise<string[]> {
     return ids;
 }
 
+/** Takes the clipboard file list, falling back to items for browsers that only expose images there. */
+function transferredFiles(transfer: DataTransfer): File[] {
+    const files = Array.from(transfer.files);
+    if (files.length > 0) return files;
+    return Array.from(transfer.items).flatMap(item => {
+        const file = item.kind === 'file' ? item.getAsFile() : null;
+        return file === null ? [] : [file];
+    });
+}
+
+/** Lets the brief collect files with paste and drop through its existing native file picker. */
+function enableBriefAttachments(brief: HTMLInputElement | HTMLTextAreaElement, input: HTMLInputElement): void {
+    const add = (files: readonly File[]): void => {
+        const selection = new DataTransfer();
+        for (const file of [...Array.from(input.files ?? []), ...files]) selection.items.add(file);
+        input.files = selection.files;
+    };
+    brief.addEventListener('paste', (event) => {
+        const files = event.clipboardData ? transferredFiles(event.clipboardData) : [];
+        if (files.length === 0) return;
+        event.preventDefault();
+        add(files);
+    });
+    brief.addEventListener('dragover', (event) => {
+        if (!event.dataTransfer?.types.includes('Files')) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+    });
+    brief.addEventListener('drop', (event) => {
+        if (!event.dataTransfer) return;
+        const files = transferredFiles(event.dataTransfer);
+        if (files.length === 0 && !event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        if (files.length > 0) add(files);
+    });
+}
+
 /** Onboarding remains usable through a service restart or the transition to the real project. */
 const main = document.querySelector('main')!;
 const signInPath = '/_ptbk/harness-terminal';
@@ -109,6 +146,7 @@ function controls(prompt: OnboardingPrompt): HTMLElement[] {
             files.type = 'file';
             files.multiple = true;
             files.setAttribute('aria-label', 'Attach files');
+            if (prompt.attachments) enableBriefAttachments(input, files);
             return [input, ...(prompt.attachments ? [files] : []), button('Continue', async () => answer({ kind: 'text', text: input.value, fileIds: await upload(files.files) }))];
         }
         case 'choice': {

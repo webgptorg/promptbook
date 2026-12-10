@@ -2,7 +2,7 @@ import { legacyReplySteps, replyStep } from '../../chats/reply-steps.js';
 import { AccessDenied, DESKTOP_OWNER } from '../web/access.js';
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { commitmentKeywords, matchCommitmentKeyword } from '../../book/commitments.js';
 import { MODEL_FIELDS } from '../../book/model.js';
 import { commitmentsOf, parseBook, type BookDiagnostic } from '../../book/parse.js';
@@ -10,6 +10,8 @@ import { normalizeAgentName, referenceName } from '../../book/references.js';
 import type { ChatActivity, ChatDetail } from '../../chats/service.js';
 import type { ChatSummary } from '../../chats/store.js';
 import { PtbkError, errorMessage } from '../../common/errors.js';
+import { toProjectRelative } from '../../common/fs.js';
+import { Mutex } from '../../common/mutex.js';
 import { ENGINE_VERSION } from '../../common/version.js';
 import type { ProjectHarnessRecovery } from '../../onboarding/recovery.js';
 import { completedOnboarding } from '../../onboarding/contract.js';
@@ -33,6 +35,9 @@ import { tasksByWalletRequest } from '../../engine/task-waits.js';
 import type { UiLoader } from '../web/ui-loader.js';
 import type { ProjectAiTools } from '../ai-tools.js';
 import { HARNESS_VARIANTS, THINKING_LEVELS } from '../../tools/model.js';
+import { isImagePath } from '../../ui/attachments.js';
+import type { ComposedSegment } from '../../ui/composer.js';
+import { ChatUploads, MAX_CHAT_UPLOAD_BYTES, publishedChatFilePath, readChatFile, type ChatFile, type PublishedChatFile } from './chat-uploads.js';
 
 /**
  * Capabilities this engine advertises in `GET /engine` (every route of each works). The core API needs none.
@@ -188,7 +193,7 @@ async function boundBody(request: Request, maximum: number): Promise<Request | u
     return new Request(request.url, { method: request.method, headers: request.headers, signal: request.signal, body: new Blob(parts) });
 }
 
-/** Compares two temporary uploads by the contract's requested sort key. */
+/** Compares two files by the contract's requested sort key. */
 function compareFiles(a: OnboardingFile, b: OnboardingFile, key: 'createdAt' | 'name' | 'sizeBytes'): number {
     return key === 'sizeBytes' ? a.sizeBytes - b.sizeBytes : a[key].localeCompare(b[key]);
 }
@@ -314,7 +319,15 @@ export class EngineApi {
     private readonly agentNames = new Map<string, string>();
     private stateOpening?: Promise<EngineApiState>;
 
-    public constructor(private readonly deps: EngineApiDeps) {}
+    /** Serializes sends (including requestKey lookup) with draft mutation and attachment publication. */
+    private readonly chatWrites = new Mutex();
+    private readonly chatUploads: ChatUploads;
+    private readonly chatProject: string;
+
+    public constructor(private readonly deps: EngineApiDeps) {
+        this.chatProject = textDigest(resolve(deps.projectRoot));
+        this.chatUploads = new ChatUploads(join(deps.stateDirectory, 'chat-uploads', this.chatProject));
+    }
 
     /** Project operations exist only after the regular service takes ownership. */
     private get agenda(): Agenda {
@@ -325,7 +338,7 @@ export class EngineApi {
     /** The capabilities available at this stage of the engine's lifecycle. */
     private get capabilities(): readonly { readonly id: string; readonly version: number }[] {
         const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : [])];
-        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 },
+        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'chat-attachments', version: 1 },
             ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }, ...(this.deps.walletLive.hasDesktop ? [{ id: 'wallet-desktop', version: 1 }] : [])] : [])];
         return this.deps.onboarding ? [...base, { id: 'files', version: 1 }] : base;
     }
@@ -352,11 +365,17 @@ export class EngineApi {
             return bounded ? await handler(bounded) : problemResponse('payload-too-large');
         }
         if (uploads || answer) {
-            if (!actor.permissions.includes('settings.manage')) return problemResponse('forbidden', { requiredPermission: 'settings.manage' });
-            if (uploads && !this.deps.onboarding) return problemResponse('capability-not-supported');
-            const bounded = await boundBody(request, uploads ? MAX_ONBOARDING_UPLOAD_BYTES + 64 * 1024 : 512 * 1024);
-            if (!bounded) return problemResponse('payload-too-large');
-            return await handler(bounded);
+            const permissions = uploads && this.deps.agenda ? ['files.write', 'chats.write'] as const : ['settings.manage'] as const;
+            const missing = permissions.find((permission) => !actor.permissions.includes(permission));
+            if (missing) return problemResponse('forbidden', { requiredPermission: missing });
+            if (uploads && !this.deps.onboarding && !this.deps.agenda) return problemResponse('capability-not-supported');
+            const uploadLimit = this.deps.agenda ? MAX_CHAT_UPLOAD_BYTES : MAX_ONBOARDING_UPLOAD_BYTES;
+            const bounded = await boundBody(request, uploads ? uploadLimit + 64 * 1024 : 512 * 1024);
+            return bounded ? await handler(bounded) : problemResponse('payload-too-large');
+        }
+        if (request.method === 'POST' && routePath.startsWith(api.ENGINE_API_PREFIX) && /^\/chats\/[^/]+\/messages$/.test(routePath.slice(api.ENGINE_API_PREFIX.length))) {
+            const bounded = await boundBody(request, 512 * 1024);
+            return bounded ? await handler(bounded) : problemResponse('payload-too-large');
         }
         return await handler(request);
     }
@@ -373,7 +392,8 @@ export class EngineApi {
     /** Validates, authorizes and runs one operation. */
     private async dispatch(route: ContractRoute, request: ContractTransportRequest, signal: AbortSignal, actor: Actor, access: AccessStore): Promise<Outcome> {
         const live = (walletLiveRoutes.has(route.id) || walletDesktopRoutes.has(route.id)) && this.deps.hasBrowser?.() ? this.deps.walletLive : undefined;
-        if (!live && route.capability && !this.capabilities.some((capability) => capability.id === route.capability?.id && capability.version === route.capability.version)) return fail('capability-not-supported');
+        const supported = (ref: ContractRoute['capability']): boolean => Boolean(ref && this.capabilities.some(({ id, version }) => id === ref.id && version === ref.version));
+        if (!live && route.capability && !supported(route.capability) && !supported(route.alternateCapability)) return fail('capability-not-supported');
         const handler = live ? async (ctx:Context) => live.route(route.id,ctx.actor,ctx.params,ctx.body,ctx.signal) : this.handlers[route.id];
         if (!handler || (route.draft && !live)) return fail('not-found');
         const errors: { path: string; message: string }[] = [];
@@ -394,7 +414,7 @@ export class EngineApi {
             return fail(code, code === 'forbidden' && route.permission ? { requiredPermission: route.permission } : {});
         };
         if (route.permission && !actor.permissions.includes(route.permission as never)) return await deny('forbidden');
-        if (route.capability?.id === 'files' && !actor.permissions.includes('settings.manage')) return fail('forbidden', { requiredPermission: 'settings.manage' });
+        if (!this.deps.agenda && route.capability?.id === 'files' && !actor.permissions.includes('settings.manage')) return fail('forbidden', { requiredPermission: 'settings.manage' });
         if (route.stepUp && !actor.stepUpFresh) return await deny('step-up-required');
         let outcome: Outcome;
         try {
@@ -561,15 +581,82 @@ export class EngineApi {
         return { summary, detail: await this.agenda.chatGet(name) };
     }
 
+    /** Drafts are visible only to their uploader. Sent files have the same read scope as their chat. */
+    private async visibleFile(id: string, actor: Actor, state: EngineApiState): Promise<OnboardingFile | ChatFile | undefined> {
+        if (!this.deps.agenda) return await this.deps.onboarding!.uploads.get(id);
+        const published = state.chatFile(id, this.chatProject);
+        if (published) return actor.permissions.includes('chats.read') ? published.file : undefined;
+        const draft = await this.chatUploads.get(id);
+        return draft?.createdBy === actor.memberId ? draft : undefined;
+    }
+
+    /** Accepts a message and its own staged files in one chat write, using the same project assets as the Console. */
+    private async sendMessage({ actor, params, body, state }: Context): Promise<Outcome> {
+        const input = body as { content: string; requestKey?: string; fileIds?: string[] };
+        const fileIds = input.fileIds ?? [];
+        if (fileIds.length && !this.deps.agenda) return fail('capability-not-supported');
+        if (fileIds.length && !actor.permissions.includes('files.write')) return fail('forbidden', { requiredPermission: 'files.write' });
+        const name = String(params.chatId);
+        const found = await this.chatByName(name);
+        if (!found) return fail('not-found');
+        const digest = textDigest(fileIds.length ? JSON.stringify([input.content, fileIds]) : input.content);
+        if (input.requestKey) {
+            const sent = state.sentKey(input.requestKey);
+            if (sent) {
+                const position = this.position(sent.chatId, sent.messageId);
+                const stored = position ? found.detail.messages[position - 1] : undefined;
+                if (sent.chatId !== name || sent.digest !== digest || !stored || !position || (fileIds.length > 0 && state.messageAuthor(sent.messageId) !== actor.memberId)) return fail('request-key-reused');
+                return ok({ message: this.message(name, position, stored, state, (await this.chatTimes(found.summary)).createdAt) });
+            }
+        }
+        const segments: ComposedSegment[] = [{ type: 'text', text: input.content }];
+        const staged: Array<{ index: number; file: ChatFile }> = [];
+        for (const [index, id] of fileIds.entries()) {
+            const published = state.chatFile(id, this.chatProject);
+            const file = published?.file ?? await this.chatUploads.get(id);
+            if (!file || file.createdBy !== actor.memberId || (published && file.chatId !== name)) return fail('not-found');
+            if (file.scan?.status === 'infected') return fail('file-infected');
+            const path = published ? await publishedChatFilePath(this.deps.projectRoot, published) : await this.chatUploads.path(file).catch(() => undefined);
+            if (!path || (published && !await readChatFile(path, file))) return fail('not-found');
+            if (!published) staged.push({ index, file });
+            segments.push({ type: 'text', text: '\n\n' }, { type: 'attachment', kind: isImagePath(file.name) ? 'image' : 'file', name: file.name, path });
+        }
+        const written = await this.agenda.chatSend(name, input.content, { via: 'the App', ...(fileIds.length ? { segments } : {}) });
+        const position = written.chat.messages.length;
+        const messageId = `${name}#${String(position)}`;
+        const stored = written.chat.messages[position - 1]!;
+        const sent = input.requestKey ? { key: input.requestKey, value: { chatId: name, digest, messageId, at: new Date().toISOString() } } : undefined;
+        if (fileIds.length) {
+            const attachmentPaths = written.attachmentPaths;
+            if (attachmentPaths?.length !== fileIds.length) throw new Error('The chat writer did not materialize its attachments.');
+            const bindings: PublishedChatFile[] = staged.map(({ index, file }) => ({
+                file: { ...file, chatId: name },
+                path: toProjectRelative(this.deps.projectRoot, attachmentPaths[index]!),
+                project: this.chatProject,
+            }));
+            await state.recordChatAttachments({ messageId, memberId: actor.memberId, sent, message: { ids: fileIds, project: this.chatProject, bookTextDigest: textDigest(stored.text), contentLength: input.content.replace(/\r\n?/g, '\n').length }, published: bindings });
+            for (const { file } of staged) await this.chatUploads.remove(file.id).catch(() => undefined);
+        } else {
+            await state.recordMessageAuthor(messageId, actor.memberId);
+            if (sent) await state.recordSentKey(sent.key, sent.value);
+        }
+        return ok({ message: this.message(name, position, stored, state, new Date().toISOString()) });
+    }
+
     /** One stored message as the contract's `Message`. */
     private message(chatId: string, position: number, message: ChatDetail['messages'][number], state: EngineApiState, fallbackAt: string): Record<string, unknown> {
         const id = `${chatId}#${String(position)}`;
         const author = this.authorRef(message.sender);
+        const attached = author.kind === 'user' ? state.chatAttachmentMessage(id, message.text, this.chatProject) : undefined;
         return {
             type: 'message',
             id,
             chatId,
-            content: message.text,
+            content: attached ? message.text.slice(0, attached.contentLength) : message.text,
+            ...(attached ? { attachments: attached.ids.flatMap((id) => {
+                const file = state.chatFile(id, this.chatProject)?.file;
+                return file ? [{ id, name: file.name }] : [];
+            }) } : {}),
             phase: message.phase ?? null,
             steps: message.phase === 'progress' ? (message.steps ?? legacyReplySteps(message.text)).slice(-200).map(step => replyStep(step)) : [],
             status: 'completed',
@@ -861,13 +948,22 @@ export class EngineApi {
             if (this.deps.onboarding && !this.deps.onboarding.state().canDefer) return fail('onboarding-not-deferrable');
             return ok(await this.deps.onboarding?.defer() ?? this.deps.recovery?.defer() ?? completedOnboarding);
         },
-        getFileUploadPolicy: async ({ query }) => query.purpose === 'upload'
-            ? ok({ purpose: 'upload', maxBytes: MAX_ONBOARDING_UPLOAD_BYTES, accept: [] })
-            : fail('unsupported-media-type'),
+        getFileUploadPolicy: async ({ query, actor }) => {
+            if (!this.deps.agenda) return query.purpose === 'upload'
+                ? ok({ purpose: 'upload', maxBytes: MAX_ONBOARDING_UPLOAD_BYTES, accept: [] })
+                : fail('unsupported-media-type');
+            if (!actor.permissions.includes('chats.write')) return fail('forbidden', { requiredPermission: 'chats.write' });
+            return query.purpose === 'attachment'
+                ? ok({ purpose: 'attachment', maxBytes: MAX_CHAT_UPLOAD_BYTES, accept: [] })
+                : fail('unsupported-media-type');
+        },
         uploadFile: async ({ body, actor }) => {
             const input = body as { file: Blob; name: string; purpose: string; agentId?: string };
-            if (input.purpose !== 'upload' || input.agentId) return fail('validation-failed', { errors: [{ path: 'body.purpose', message: 'Onboarding accepts only engine-wide uploads.' }] });
-            const file = await this.deps.onboarding!.upload(input.file, input.name, actor.memberId);
+            const purpose = this.deps.agenda ? 'attachment' : 'upload';
+            if (input.purpose !== purpose || input.agentId) return fail('validation-failed', { errors: [{ path: 'body.purpose', message: `This engine accepts only engine-wide ${purpose} uploads.` }] });
+            const file = this.deps.agenda
+                ? await this.chatWrites.run(() => this.chatUploads.put(input.file, input.name, actor.memberId))
+                : await this.deps.onboarding!.upload(input.file, input.name, actor.memberId);
             return file ? ok(file) : fail('payload-too-large');
         },
         listFiles: async ({ query }) => {
@@ -884,22 +980,43 @@ export class EngineApi {
             byPurpose: { knowledge: 0, attachment: 0, output: 0, upload: query.agentId ? 0 : (await this.deps.onboarding!.uploads.list()).length },
             byScan: { pending: 0, clean: 0, infected: 0, failed: 0 },
         }),
-        getFile: async ({ params }) => {
-            const file = await this.deps.onboarding!.uploads.get(String(params.fileId));
+        getFile: async ({ params, actor, state }) => {
+            const file = await this.visibleFile(String(params.fileId), actor, state);
             return file ? ok(file) : fail('not-found');
         },
         listFileVersions: async ({ params, query }) => {
             const file = await this.deps.onboarding!.uploads.get(String(params.fileId));
             return file ? page([{ id: file.id, sizeBytes: file.sizeBytes, createdAt: file.createdAt, sha256: file.sha256, commitHash: null, runId: null }], query) : fail('not-found');
         },
-        downloadFile: async ({ params, query }) => {
+        downloadFile: async ({ params, query, actor, state }) => {
             if (query.version && query.version !== params.fileId) return fail('not-found');
-            const bytes = await this.deps.onboarding!.uploads.download(String(params.fileId));
+            const id = String(params.fileId);
+            if (!this.deps.agenda) {
+                const bytes = await this.deps.onboarding!.uploads.download(id);
+                return bytes ? ok(bytes) : fail('not-found');
+            }
+            const file = await this.visibleFile(id, actor, state);
+            if (file?.purpose !== 'attachment') return fail('not-found');
+            if (file.scan?.status === 'infected') return fail('file-infected');
+            const published = state.chatFile(id, this.chatProject);
+            const path = published ? await publishedChatFilePath(this.deps.projectRoot, published) : await this.chatUploads.path(file).catch(() => undefined);
+            const bytes = path ? await readChatFile(path, file) : undefined;
             return bytes ? ok(bytes) : fail('not-found');
         },
-        deleteFile: async ({ params }) => {
-            const result = await this.deps.onboarding!.deleteUpload(String(params.fileId));
-            return result === 'deleted' ? ok(null) : result === 'in-use' ? fail('forbidden') : fail('not-found');
+        deleteFile: async ({ params, actor, state }) => {
+            const id = String(params.fileId);
+            if (!this.deps.agenda) {
+                const result = await this.deps.onboarding!.deleteUpload(id);
+                return result === 'deleted' ? ok(null) : result === 'in-use' ? fail('forbidden') : fail('not-found');
+            }
+            return await this.chatWrites.run(async () => {
+                const file = await this.visibleFile(id, actor, state);
+                if (!file) return fail('not-found');
+                // A sent attachment is part of the chat record. A draft can be discarded by its uploader only.
+                if (state.chatFile(id, this.chatProject)) return fail('forbidden');
+                await this.chatUploads.remove(id);
+                return ok(null);
+            });
         },
         getMe: async ({ actor, access }) => ok({ memberId: actor.memberId, orgId: access.orgId, displayName: actor.displayName, role: actor.role, permissions: permissionsForUi(actor.permissions, this.deps.updates?.servedVersion) }),
         getMyProfile: async ({ actor, access }) => ok(access.memberProfile(actor)),
@@ -1053,29 +1170,7 @@ export class EngineApi {
             const found = await this.chatByName(name);
             return found ? ok(await this.chat(found.summary, found.detail)) : fail('internal-error');
         },
-        sendChatMessage: async ({ actor, params, body, state }) => {
-            const input = body as { content: string; requestKey?: string };
-            const name = String(params.chatId);
-            const found = await this.chatByName(name);
-            if (!found) return fail('not-found');
-            const digest = textDigest(input.content);
-            if (input.requestKey) {
-                const sent = state.sentKey(input.requestKey);
-                if (sent) {
-                    const position = this.position(sent.chatId, sent.messageId);
-                    const stored = position ? found.detail.messages[position - 1] : undefined;
-                    if (sent.chatId !== name || sent.digest !== digest || !stored || !position) return fail('request-key-reused');
-                    return ok({ message: this.message(name, position, stored, state, (await this.chatTimes(found.summary)).createdAt) });
-                }
-            }
-            const written = await this.agenda.chatSend(name, input.content, { via: 'the App' });
-            const position = written.chat.messages.length;
-            const messageId = `${name}#${String(position)}`;
-            await state.recordMessageAuthor(messageId, actor.memberId);
-            if (input.requestKey) await state.recordSentKey(input.requestKey, { chatId: name, digest, messageId, at: new Date().toISOString() });
-            const stored = written.chat.messages[position - 1]!;
-            return ok({ message: this.message(name, position, stored, state, new Date().toISOString()) });
-        },
+        sendChatMessage: async (context) => await this.chatWrites.run(() => this.sendMessage(context)),
         markChatRead: async ({ params }) => {
             const name = String(params.chatId);
             if (!(await this.chatByName(name))) return fail('not-found');
