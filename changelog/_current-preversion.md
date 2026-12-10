@@ -12,6 +12,8 @@
 
 # Unreleased
 
+- Watch or take over a task’s browser tab from its chat or task. The engine can keep an unfinished draft open in the very same tab while the user reviews it. Closing the viewer does not return control, and continuing never treats a handoff as permission to submit.
+
 - Build the private App UI for each tagged desktop release. GitHub Actions was treating the release tag as the selector value, sending Windows and macOS installer builds to a base-branch artifact that did not exist.
 
 - Publish the Book VS Code extension to the Marketplace again. `npm audit fix --force` had downgraded `@vscode/vsce` to 3.9.1, which has no trusted publishing (`--oidc`), so the `vscode-extension` job of every release from 0.119.0-171 to 0.119.0-174 failed. vsce is back on 4.x, its vulnerable `minimatch` is overridden to a fixed version, and a release test keeps vsce at 4 or newer.

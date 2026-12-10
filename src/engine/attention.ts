@@ -35,8 +35,9 @@ function attentionOf(snapshot: Omit<ServiceSnapshot, 'attention'>, domain: Dashb
             // Unseen explicit User pings; a seen question keeps waiting without attention (an older engine has no
             // seen state: its waiting chats are the attention).
             const pings = snapshot.chats.pings;
-            if (!pings) return snapshot.chats.waiting.length ? { key: snapshot.chats.waiting.map((chat) => `${chat.name}:${chat.messages}`).join('|'), tone: 'warning' } : undefined;
-            return pings.length ? { key: pings.map((ping) => ping.id).join('|'), tone: 'warning' } : undefined;
+            const chatKeys = pings ? pings.map((ping) => ping.id) : snapshot.chats.waiting.map((chat) => [chat.name, chat.messages].join(':'));
+            const handoffs = (snapshot.browserHandoffs ?? []).filter((item) => item.chatId && item.requested && item.state === 'offered').map((item) => 'browser:' + item.id);
+            return chatKeys.length || handoffs.length ? { key: [...chatKeys, ...handoffs].join('|'), tone: 'warning' } : undefined;
         }
         case 'tasks': {
             // A standalone task wait needs attention. A linked wait is already counted by its actionable owner.
@@ -95,7 +96,10 @@ function ownersOf(snapshot: Omit<ServiceSnapshot, 'attention'>, domain: Dashboar
     const unique = (names: readonly string[]): string[] => [...new Set(names.filter(Boolean))];
     switch (domain) {
         case 'chats':
-            return unique((snapshot.chats.pings ?? []).map((ping) => ping.owner ?? name(ping.sender)));
+            return unique([
+                ...(snapshot.chats.pings ?? []).map((ping) => ping.owner ?? name(ping.sender)),
+                ...(snapshot.browserHandoffs ?? []).filter((item) => item.chatId && item.requested && item.state === 'offered').map((item) => item.agent ? name(item.agent) : SYSTEM_ATTENTION_OWNER),
+            ]);
         case 'wallet': {
             const pending = snapshot.wallet?.pending.filter((action) => !action.seenAt) ?? [];
             return unique(pending.length ? pending.map((action) => action.agents?.[0] ?? SYSTEM_ATTENTION_OWNER) : [SYSTEM_ATTENTION_OWNER]);
