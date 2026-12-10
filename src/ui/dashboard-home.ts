@@ -11,6 +11,7 @@ import { renderPanel, sideBySide, type PanelTone } from './panels.js';
 import type { HitBox, PointerLegendPainter } from './pointer-targets.js';
 import { symbols, type TerminalProfile } from './terminal.js';
 import { appTileLines } from './app-connection.js';
+import { renderBriefMarkdown } from './brief-markdown.js';
 
 /**
  * Tiles of the dashboard home screen; each opens the dashboard page of its domain.
@@ -502,7 +503,7 @@ export function renderHome(
 }
 
 /**
- * The brief wrapped to the home width: its original time, the paragraph and its generation state (or an honest
+ * The brief wrapped to the home width: its original time, Markdown and its generation state (or an honest
  * explanation of its absence).
  *
  * @private terminal dashboard home
@@ -512,14 +513,24 @@ export function briefText(snapshot: Pick<ServiceSnapshot, 'report'>, terminal: T
     const report = snapshot.report;
     const brief = report?.brief;
     const state = report?.generating ? 'updating…' : [report?.requestedAt ? 'refresh requested' : '', ...(report ? briefRecoveryParts(report, false) : [])].filter(Boolean).join(' · ');
-    const text = brief
-        ? `${style.muted(formatShortTime(Date.parse(brief.at)))} ${brief.text.replace(/\s+/g, ' ')}${state ? style.muted(` · ${state}`) : ''}`
-        : style.muted(report ? (report.state === 'unreadable' ? `The project brief cannot be read (${report.problem ?? 'report.book'}).` : `No project brief yet${state ? ` (${state})` : ''} · J R asks Chatter for one.`) : 'This engine does not report a project brief.');
-    return wrap(text, width - 2);
+    if (!brief) {
+        const text = report ? (report.state === 'unreadable' ? `The project brief cannot be read (${report.problem ?? 'report.book'}).` : `No project brief yet${state ? ` (${state})` : ''} · J R asks Chatter for one.`) : 'This engine does not report a project brief.';
+        return wrap(style.muted(text), width - 2);
+    }
+    const prefix = style.muted(formatShortTime(Date.parse(brief.at))) + ' ';
+    const lines = renderBriefMarkdown(brief.text, style, terminal.unicode, width - 2 - stringWidth(prefix));
+    lines[0] = prefix + lines[0];
+    if (state) {
+        const stateText = style.muted(` · ${state}`);
+        const last = lines.length - 1;
+        if (stringWidth(lines[last]! + stateText) <= width - 2) lines[last] += stateText;
+        else lines.push(...wrap(style.muted(state), width - 2));
+    }
+    return lines;
 }
 
 /**
- * The saved project brief beneath the identity: Chatter's last complete paragraph with its original time, wrapped to
+ * The saved project brief beneath the identity: Chatter's last complete message with its original time, wrapped to
  * the reserved rows; clipping is labelled with how to read it whole. A missing brief is said honestly.
  *
  * @private terminal dashboard home

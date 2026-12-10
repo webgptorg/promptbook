@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { appendBrief, latestBriefOf, newReportBook, readLatestBrief } from '../dist/engine/report.js';
 import { appendChatMessage } from '../dist/chats/chat-book.js';
+import { Agenda } from '../dist/engine/agenda.js';
 import { projectAt } from '../dist/project/workspace.js';
 import { ChatStore } from '../dist/chats/store.js';
 import { findGenerated, git, initializedProject, messages, ptbk, rawSubjects, subjects, temporaryDirectory, waitFor } from './helpers.mjs';
@@ -22,20 +23,41 @@ async function status(project, env) {
 
 test('report feed: briefs are appended in order; only the last complete Chatter message is current, also in a very long feed', async (t) => {
     const directory = await temporaryDirectory(t, 'ptbk report');
+    const markdown = '**Second brief.**\n\n- @Chatter\n- {Relevant task}\n\n| Done | Next |\n| --- | --- |\n| Yes | Review |\n\nCHAT MESSAGE @User looks like a commitment but is text.';
     assert.deepEqual(await readLatestBrief(directory), { path: 'report.book', state: 'missing' });
     await appendBrief(directory, { text: 'First brief.', at: '2026-10-29T10:00:00+01:00' });
-    await appendBrief(directory, { text: 'Second brief.\nCHAT MESSAGE @User looks like a commitment but is text.', at: '2026-10-29T10:15:00+01:00' });
+    await appendBrief(directory, { text: markdown, at: '2026-10-29T10:15:00+01:00' });
     const source = await readFile(join(directory, 'report.book'), 'utf8');
     assert.match(source, /^CHAT Report\nCHAT MEMBER @Chatter\n/, 'a stable undated CHAT Report with Chatter alone');
     assert.doesNotMatch(source, /CHAT STATUS|@User\n/, 'no status line and no User member');
-    assert.equal((await readLatestBrief(directory)).brief.text, 'Second brief.\nCHAT MESSAGE @User looks like a commitment but is text.', 'literal text stays text');
-    assert.equal(latestBriefOf(appendChatMessage(source, { sender: '@Chatter', at: '2026-10-29T10:20:00+01:00', text: 'Half written', phase: 'progress' })).text, 'Second brief.\nCHAT MESSAGE @User looks like a commitment but is text.', 'progress never replaces the last good brief');
+    assert.equal((await readLatestBrief(directory)).brief.text, markdown, 'literal text and Markdown structure both survive storage');
+    assert.equal(latestBriefOf(appendChatMessage(source, { sender: '@Chatter', at: '2026-10-29T10:20:00+01:00', text: 'Half written', phase: 'progress' })).text, markdown, 'progress never replaces the last good brief');
     // A feed far larger than the tail that is read: the last brief is found without parsing the whole history.
     let long = newReportBook();
     for (let index = 0; index < 4000; index++) long = appendChatMessage(long, { sender: '@Chatter', at: `2026-01-01T00:00:${String(index % 60).padStart(2, '0')}+01:00`, text: `Brief ${index}: ${'filler '.repeat(20)}` });
     await writeFile(join(directory, 'report.book'), long);
     assert.ok(long.length > 512 * 1024);
     assert.match((await readLatestBrief(directory)).brief.text, /^Brief 3999: /);
+});
+
+test('discussing a displayed brief seeds a normal chat with the exact earlier Markdown and time', async (t) => {
+    const root = await temporaryDirectory(t, 'ptbk report discussion');
+    const project = projectAt(root);
+    const at = '2026-10-29T10:00:00+01:00';
+    const text = '**V plánu**\n\n- @Chatter\n- {Další krok}';
+    const latest = { at: '2026-10-29T10:15:00+01:00', text: 'A later update.' };
+    await appendBrief(root, { at, text });
+    await appendBrief(root, latest);
+    const chats = new ChatStore(project, { timeZone: 'UTC' });
+    const engine = { options: { project }, reportView: { brief: latest }, catalog: { resolve: async () => ({ kind: 'agent', definition: { name: 'Chatter' } }) }, settings: { projectLanguage: { tag: 'cs' } }, chats, refreshChats: async () => undefined };
+    const discussion = await Agenda.prototype.discussReport.call(engine, { at });
+    const stored = await chats.find(discussion.chat);
+    assert.match(stored.relativePath, /^chats\/\d{4}-\d{2}-/);
+    assert.deepEqual(stored.chat.links, ['@Report']);
+    assert.equal(stored.chat.messages.length, 1);
+    assert.equal(stored.chat.messages[0].text, text);
+    assert.equal(stored.chat.messages[0].at, at);
+    assert.deepEqual((await readLatestBrief(root)).brief, latest);
 });
 
 test('project brief: Chatter appends briefs independently of viewers; status reads the saved one; refresh waits for pause; Discuss seeds a new chat', async (t) => {
@@ -46,7 +68,8 @@ test('project brief: Chatter appends briefs independently of viewers; status rea
     assert.equal(before.code, 0, before.output);
     assert.match(before.stdout, /^Brief: no brief yet/m, 'a stopped project without a brief says so honestly');
 
-    assert.equal((await ptbk(['start', '--no-persist', '--raw'], { cwd: project, env })).code, 0);
+    const started = await ptbk(['start', '--no-persist', '--raw'], { cwd: project, env });
+    assert.equal(started.code, 0, started.output);
     await waitFor(async () => findGenerated(await subjects(project), 'Review the initialized project', 'ptbk: '), { message: 'the Expert bootstrap result' });
     const first = await waitFor(async () => (await status(project, env)).report?.brief, { message: 'the first brief', timeoutMs: 90_000 });
     assert.match(first.text, /^Fixture brief number 1: [1-9]\d* recent result\(s\) are done/, 'Chatter wrote it from the engine digest');
@@ -111,7 +134,8 @@ test('project brief: a failed brief gets cause-aware automatic rechecks instead 
     await writeFile(join(project, '.git', 'hooks', 'pre-commit'), `#!/bin/sh\nif git diff --cached --name-only | grep -qx report.book && [ -f "${marker}" ]; then rm -f "${marker}"; echo 'Fixture hook rejects the brief once.' >&2; exit 1; fi\n`, { mode: 0o755 });
     const briefTurns = async () => (await readFile(log, 'utf8')).split('\n').filter((line) => line.includes('"brief":true')).length;
 
-    assert.equal((await ptbk(['start', '--no-persist', '--raw'], { cwd: project, env })).code, 0);
+    const started = await ptbk(['start', '--no-persist', '--raw'], { cwd: project, env });
+    assert.equal(started.code, 0, started.output);
     const first = await waitFor(async () => (await status(project, env)).report?.recheck, { message: 'the recheck of the failed first brief', timeoutMs: 90_000 });
     assert.match(first.cause, /Fixture outage/, 'the actual cause is shown');
     // The recheck runs by itself; the same failure under unchanged tools backs off instead of repeating at once.

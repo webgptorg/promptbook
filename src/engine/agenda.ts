@@ -24,7 +24,7 @@ import type { TaskInventoryItem } from '../tasks/views.js';
 import { agentSubject, anyPathChanged, commitPaths, git, inspectGit, prefixedSubject, stageableFiles } from '../project/git.js';
 import { ActionLog } from './action-log.js';
 import type { MethodologyEvidence } from './knowledge.js';
-import { appendBrief, findBrief, readLatestBrief, REPORT_AUTHOR, REPORT_FILE, REPORT_NAME, type ReportView } from './report.js';
+import { appendBrief, findBrief, readLatestBrief, REPORT_AUTHOR, REPORT_FILE, REPORT_NAME, REPORT_REFERENCE, type ReportView } from './report.js';
 import { DesktopFiles, type DesktopFilesView, type FileOperationResult, type FileOperationReview, type TextSaveOutcome, type TextSource } from './desktop-files.js';
 import { classifySubject, readCommit, readCurrentChanges, readHistory, type CurrentChangesView, type HistoryDetail, type HistoryOptions, type HistoryView } from '../project/history.js';
 import { listFolder, readProjectFile, type FileView, type FolderView } from '../project/files.js';
@@ -4980,7 +4980,7 @@ export class Agenda {
 
     /**
      * Generates and appends one brief as ordinary background Chatter work (shared harness, usage and Git):
-     * Chatter's paragraph becomes a new timestamped message of root `report.book` with its own scoped commit. Requests
+     * Chatter's Markdown becomes a new timestamped message of root `report.book` with its own scoped commit. Requests
      * made before or during it are covered by this one generation; the previous brief stays readable meanwhile.
      */
     private async runReport(unit: WorkUnit): Promise<void> {
@@ -5099,7 +5099,7 @@ export class Agenda {
         if (!brief) throw new PtbkError('No such project brief to discuss.', { kind: 'not-found', next: ['Refresh the report first, or open report.book through Files.'] });
         const author = await this.catalog.resolve(REPORT_AUTHOR);
         const chatter = author.kind === 'agent' ? formatAgentReference(author.definition.name) : REPORT_AUTHOR;
-        const created = await this.chats.create({ name: projectText(this.settings.projectLanguage, 'discussBrief'), members: ['@User', chatter], status: 'open', links: [formatAgentReference(REPORT_NAME)], messages: [{ sender: chatter, text: brief.text, at: brief.at }] });
+        const created = await this.chats.create({ name: projectText(this.settings.projectLanguage, 'discussBrief'), members: ['@User', chatter], status: 'open', links: [REPORT_REFERENCE], messages: [{ sender: chatter, text: brief.text, at: brief.at }] });
         await this.refreshChats();
         return { chat: created.chat.name, outcome: `Started {${created.chat.name}} with the brief of ${brief.at}.` };
     }

@@ -1,3 +1,5 @@
+- Share Chatter's latest project brief and its Discuss and Refresh actions with the signed Promptbook App UI. Support concise Markdown and Book references without opening a second report feed.
+
 - Reorganize the README: one Install table for npm, the Ubuntu one-liner, Windows, macOS and Android; everyday commands in Quickstart; persistence, attention and updates under Running in the background; the project folder layout and a documentation map. The README now shows real screenshots of the Promptbook App: the home, a chat, tasks and agents of a demo project the agents worked on.
 
 - Ask what Promptbook should help with during project setup, show an example and make it clear that a description is optional. The App and Console review show what will happen on confirmation without repeating the project name and folder.
