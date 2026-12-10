@@ -1840,6 +1840,7 @@ export class TaskBrowser {
                 if (after.otp) return { result: 'challenge', note: 'the site asks for a one-time code' };
                 if (after.approval) return APPROVAL_ASKED;
             }
+            if (after.blank || !/^https?:\/\//.test(after.origin)) return { result: 'no-form', note: 'the browser did not return a page where sign-in could be checked' };
             return { result: 'signed-in' };
         } finally {
             const cleared = await this.evaluate<boolean>(clearLoginFieldsScript()).catch(() => false);
@@ -1927,6 +1928,7 @@ export class TaskBrowser {
             }
             const after = await this.scanSubmitted();
             if (after.captcha) return CAPTCHA_ASKED;
+            if (after.blank || !/^https?:\/\//.test(after.origin) || (target && this.targetId !== target)) return { result: 'no-form', note: 'the browser did not return a page where the code result could be checked' };
             if (after.otp && originMatches(origin, after.origin)) return { result: 'rejected', note: 'the site asks for a code again' };
             if (after.password && originMatches(origin, after.origin)) return { result: 'rejected', note: 'the site returned to its login form' };
             if (after.approval) return APPROVAL_ASKED;

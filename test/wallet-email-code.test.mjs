@@ -204,6 +204,7 @@ test('browser inserts email OTP only in its exact same-origin POST challenge', {
     const server = createServer((request, response) => {
         response.setHeader('content-type', 'text/html');
         const path = new URL(request.url, 'http://fixture').pathname;
+        if (request.method === 'POST' && path === '/verify-blank') return response.end('');
         if (request.method === 'POST' && path === '/verify') {
             let body = '';
             request.on('data', (chunk) => (body += chunk));
@@ -214,7 +215,7 @@ test('browser inserts email OTP only in its exact same-origin POST challenge', {
             return;
         }
         const method = path === '/get' ? 'GET' : 'POST';
-        const action = path === '/external' ? 'https://other.invalid/verify' : '/verify';
+        const action = path === '/external' ? 'https://other.invalid/verify' : path === '/blank-after' ? '/verify-blank' : '/verify';
         response.end(`<!doctype html><title>Sign-in challenge</title><p>Check your email. We sent a verification code to ${ACCOUNT}.</p><form method="${method}" action="${action}"><input name="otp" autocomplete="one-time-code" required><button>Verify</button></form>`);
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -243,4 +244,10 @@ test('browser inserts email OTP only in its exact same-origin POST challenge', {
     assert.equal((await currentPage.enterCode(origin, '482913', current)).result, 'signed-in');
     assert.deepEqual(submitted, ['482913']);
     assert.doesNotMatch(await tab.read(), /482913/);
+
+    await tab.open(`${origin}/blank-after`);
+    const blankResultPage = tab.walletPage();
+    const blankChallenge = (await blankResultPage.inspect()).emailChallenge;
+    assert.ok(blankChallenge);
+    assert.equal((await blankResultPage.enterCode(origin, '482913', blankChallenge)).result, 'no-form', 'a blank page is not evidence that the site accepted the code');
 });
