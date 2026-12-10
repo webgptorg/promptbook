@@ -41,7 +41,7 @@ function transferredFiles(transfer: DataTransfer): File[] {
 }
 
 /** Lets the brief collect files with paste and drop through its existing native file picker. */
-function enableBriefAttachments(brief: HTMLInputElement | HTMLTextAreaElement, input: HTMLInputElement): void {
+function enableBriefAttachments(brief: HTMLElement, input: HTMLInputElement): void {
     const add = (files: readonly File[]): void => {
         const selection = new DataTransfer();
         for (const file of [...Array.from(input.files ?? []), ...files]) selection.items.add(file);
