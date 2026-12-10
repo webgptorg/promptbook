@@ -1,0 +1,483 @@
+name: Check ptbk
+on:
+  workflow_call:
+    secrets:
+      PROMPTBOOK_APP_READ_TOKEN:
+        required: false
+      MAC_CSC_LINK:
+        required: false
+      MAC_CSC_KEY_PASSWORD:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_APP_SPECIFIC_PASSWORD:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
+    inputs:
+      ref:
+        description: Immutable release commit to validate
+        required: true
+        type: string
+      scope:
+        description: Engine or desktop portion of the full tag check
+        required: true
+        type: string
+      release-tag:
+        description: Use the final release packaging and signing for the macOS candidates
+        required: false
+        type: string
+        default: ''
+  # A full check of any branch on demand (Actions > Check ptbk > Run workflow).
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: ['**']
+    # Promptbook runs in this repository too. Project activity alone does not change the engine or installers.
+    # PRs still get check runs. Each publication validates its exact tag independently.
+    paths-ignore:
+      - 'report.book'
+      - 'tasks/*.book'
+      - 'chats/*.book'
+concurrency:
+  # Push and PR checks of a branch share a slot. The two full checks embedded in each tag
+  # workflow use distinct groups and cannot be cancelled by pushes or by one another.
+  group: check-${{ inputs.ref && format('{0}:{1}', github.run_id, inputs.scope) || format('{0}:{1}', github.event.pull_request.head.repo.full_name || github.repository, github.head_ref || github.ref_name) }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  tagged-version:
+    # npm version pushes the branch and tag atomically. Confirm the tag owns the *exact*
+    # commit before skipping the redundant branch check; an ordinary one-word push still runs.
+    if: ${{ !inputs.ref && github.repository == 'webgptorg/promptbook' && github.event_name == 'push' && !contains(github.event.head_commit.message, ' ') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      matched: ${{ steps.tag.outputs.matched }}
+    steps:
+      - id: tag
+        name: Find the exact tag that owns the full release check
+        shell: bash
+        env:
+          PUSH_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          version='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          [[ "$PUSH_MESSAGE" =~ $version ]] || exit 0
+          tag="refs/tags/v$PUSH_MESSAGE"
+          for delay in 0 1 4; do
+            sleep "$delay"
+            if refs=$(git ls-remote --tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$tag" "$tag^{}") &&
+               awk -v sha="$GITHUB_SHA" '$1 == sha { found=1 } END { exit !found }' <<< "$refs"; then
+              echo 'matched=true' >> "$GITHUB_OUTPUT"
+              echo "The workflow for $tag validates this exact commit."
+              exit 0
+            fi
+          done
+  check:
+    needs: tagged-version
+    if: ${{ !cancelled() && needs.tagged-version.outputs.matched != 'true' && inputs.scope != 'desktop' }}
+    name: check (${{ matrix.os }}, ${{ matrix.node }}${{ matrix.shard && format(', {0}', matrix.shard) || '' }})
+    strategy:
+      fail-fast: false
+      # The organization is on GitHub's free plan: 20 concurrent jobs, 5 of them macOS, for every repository and branch.
+      # The full matrix below is ~22 jobs with the desktop ones, so running it for every push and pull request queued
+      # release checks for hours behind feature branches (0.119.0-146 waited 83 minutes for one Windows runner). The
+      # full matrix belongs to the release workflow (inputs.ref) and to manual checks. Other pushes and pull requests get
+      # the light matrix: Linux on Node 22 and 24 and Windows on Node 24, which catch nearly every regression quickly.
+      # The test suite is split into shards of similar measured duration (scripts/test-durations.json) where it is
+      # slowest: unsplit, Windows took 25-40 minutes. The first shard also runs the rest of check:full (type checks,
+      # VS Code and package tests) and the real-browser tests; `head-start` is that work in seconds, so the first shard
+      # gets fewer test files. Linux on Node.js 24 is split in two for releases: unsplit it took 12.5 minutes, the longest
+      # job of 0.119.0-162. On macOS the first shard's other work (type checks, builds, package and browser tests) took
+      # ~3.4 minutes, ~840 test-seconds at macOS speed; with a 60-second head start it was 3 minutes behind (0.119.0-163).
+      # macOS and Windows are checked on Node.js 24 only; Node.js 22 runs on Linux. The full matrix
+      # had a second set of five Windows shards for Node.js 22: no release ever failed on them alone, and those five jobs
+      # are what kept a release (~26 jobs at once) queued behind pull-request checks for 30+ minutes (0.119.0-161).
+      matrix:
+        include: ${{ fromJSON((inputs.ref || github.event_name == 'workflow_dispatch') && '[{"os":"ubuntu-latest","node":"22","shard":""},{"os":"ubuntu-latest","node":"24","shard":"1/2","head-start":120},{"os":"ubuntu-latest","node":"24","shard":"2/2","head-start":120},{"os":"macos-latest","node":"24","shard":"1/2","head-start":840},{"os":"macos-latest","node":"24","shard":"2/2","head-start":840},{"os":"windows-latest","node":"24","shard":"1/5","head-start":340},{"os":"windows-latest","node":"24","shard":"2/5","head-start":340},{"os":"windows-latest","node":"24","shard":"3/5","head-start":340},{"os":"windows-latest","node":"24","shard":"4/5","head-start":340},{"os":"windows-latest","node":"24","shard":"5/5","head-start":340}]' || '[{"os":"ubuntu-latest","node":"22","shard":""},{"os":"ubuntu-latest","node":"24","shard":""},{"os":"windows-latest","node":"24","shard":"1/2","head-start":340},{"os":"windows-latest","node":"24","shard":"2/2","head-start":340}]') }}
+    runs-on: ${{ matrix.os }}
+    # Each current shard takes about 8-12 minutes on a healthy runner. Don't let a stuck fixture hold CI for an hour.
+    timeout-minutes: 30
+    env:
+      PTBK_TEST_SHARD: ${{ matrix.shard }}
+      PTBK_TEST_SHARD_HEAD_START: ${{ matrix.head-start }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - name: Compile the actual engine-owned macOS helper
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        run: node scripts/build-computer-helper.mjs
+      # computer-native.test.mjs already verifies the real Windows helper once per Node version in the suite below.
+      - name: Validate Android native dependency selection
+        if: runner.os == 'Linux'
+        run: python3 -m unittest discover -s apps/android/test -p 'test_*.py'
+      - if: ${{ !matrix.shard || startsWith(matrix.shard, '1/') }}
+        run: npm run check:full
+      - if: ${{ matrix.shard && !startsWith(matrix.shard, '1/') }}
+        run: npm test
+      - name: Real browser startup, full interaction, shared pools, Wallet codes and device approval
+        # Windows and macOS only: the Linux shards split the suite so Linux is no longer the release's slowest job.
+        if: ${{ startsWith(matrix.shard, '1/') && runner.os != 'Linux' }}
+        run: npm run test:browser
+      # check:full on Node 24 already packaged this exact, tested extension.
+      - uses: actions/upload-artifact@v6
+        if: inputs.ref && matrix.os == 'ubuntu-latest' && matrix.node == '24' && startsWith(matrix.shard, '1/')
+        with:
+          name: vscode-release-candidate
+          path: dist-vscode/*.vsix
+          if-no-files-found: error
+          retention-days: 7
+  desktop-ui:
+    # Desktop installers are checked in the full check only (see the check matrix).
+    if: ${{ inputs.scope != 'engine' && (inputs.ref || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    env:
+      # An Actions OR can return the release-tag string. Keep this selector boolean for the step conditions below.
+      FRESH_UI: ${{ github.repository == 'webgptorg/promptbook' && github.event_name != 'pull_request' && (inputs.release-tag != '' || github.ref == 'refs/heads/reborn/2026-10' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/tags/v')) }}
+    steps:
+      - if: env.FRESH_UI == 'true'
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - name: Require read access to the private App source
+        if: env.FRESH_UI == 'true'
+        env:
+          APP_READ_TOKEN: ${{ secrets.PROMPTBOOK_APP_READ_TOKEN }}
+        run: |
+          if [ -z "$APP_READ_TOKEN" ]; then
+            echo "::error::Repository secret PROMPTBOOK_APP_READ_TOKEN is not set. Create a fine-grained token with Contents: Read on webgptorg/app and store it with: gh secret set PROMPTBOOK_APP_READ_TOKEN --repo webgptorg/promptbook"
+            exit 1
+          fi
+      - name: Check out the private App source for this build
+        if: env.FRESH_UI == 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: webgptorg/app
+          ref: main
+          token: ${{ secrets.PROMPTBOOK_APP_READ_TOKEN }}
+          path: app-source
+          persist-credentials: false
+      - if: env.FRESH_UI == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: app-source/.nvmrc
+          package-manager-cache: false
+      - if: env.FRESH_UI == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: app-source/package.json
+          no-cache: true
+      - name: Build the production engine UI once for all platforms
+        if: env.FRESH_UI == 'true'
+        env:
+          PTBK_APP_CHECKOUT: ${{ github.workspace }}/app-source
+        run: node apps/desktop/build-engine-ui.mjs "$RUNNER_TEMP/desktop-engine-ui"
+      # PRs exercise the compiled UI from a trusted base-branch push. They receive neither source nor checkout credentials.
+      - name: Fetch the base branch's tested UI for the desktop pull request checks
+        if: env.FRESH_UI != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: webgptorg/promptbook
+          BASE: ${{ github.base_ref || 'reborn/2026-10' }}
+        run: |
+          for run in $(gh run list --workflow check.yml --event push --branch "$BASE" --status success --limit 20 --json databaseId --jq '.[].databaseId'); do
+            if gh run download "$run" --name desktop-engine-ui --dir "$RUNNER_TEMP/desktop-engine-ui"; then exit 0; fi
+          done
+          echo "::error::No validated desktop-engine-ui artifact on the base branch." && exit 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: desktop-engine-ui
+          path: ${{ runner.temp }}/desktop-engine-ui
+          if-no-files-found: error
+  macos-desktop:
+    needs: desktop-ui
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, arch: arm64 }
+          - { os: macos-15-intel, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ inputs.release-tag != '' && 45 || 25 }}
+    env:
+      RELEASE_TAG: ${{ inputs.release-tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          architecture: ${{ matrix.arch }}
+          cache: npm
+      - if: inputs.release-tag != ''
+        run: npm run release:validate
+      - run: npm ci
+      - name: Cross-compile the engine-owned helper for the release bundle
+        if: inputs.release-tag != '' && matrix.arch == 'x64'
+        run: node scripts/build-computer-helper.mjs --cross
+      - run: npm run build
+        env:
+          PTBK_BUILD_PROFILE: ${{ inputs.release-tag != '' && 'staging' || 'development' }}
+          PTBK_REQUIRE_NATIVE_HELPER: ${{ inputs.release-tag != '' && '1' || '0' }}
+      - uses: actions/download-artifact@v6
+        with:
+          name: desktop-engine-ui
+          path: ${{ runner.temp }}/desktop-engine-ui
+      - run: npm ci --prefix apps/desktop
+      - run: npm --prefix apps/desktop test
+      - name: Package the unsigned manual-check candidate
+        if: inputs.release-tag == ''
+        run: npm --prefix apps/desktop run package:macos
+        env:
+          PTBK_DESKTOP_UI_BUNDLE: ${{ runner.temp }}/desktop-engine-ui
+          GH_TOKEN: ${{ github.token }}
+      - name: Package the final release DMG once
+        if: inputs.release-tag != ''
+        run: npm --prefix apps/desktop run package:macos -- --release
+        env:
+          PTBK_DESKTOP_UI_BUNDLE: ${{ runner.temp }}/desktop-engine-ui
+          GH_TOKEN: ${{ github.token }}
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Verify the DMG and run the packaged application
+        shell: bash
+        run: |
+          shopt -s nullglob
+          dmgs=(apps/desktop/release/Promptbook-*-macos-${{ matrix.arch }}*.dmg)
+          if [[ ${#dmgs[@]} -ne 1 ]]; then echo "::error::Expected one DMG for this architecture."; exit 1; fi
+          bash apps/desktop/test/macos-dmg.sh "${dmgs[0]}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: macos-desktop-candidate-${{ matrix.arch }}
+          path: apps/desktop/release/*.dmg
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-installer-regressions:
+    # Desktop installers are checked in the full check only (see the check matrix).
+    if: ${{ inputs.scope != 'engine' && (inputs.ref || github.event_name == 'workflow_dispatch') }}
+    # Run the focused regressions early, including the real native dialog and Unicode Windows clipboard.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Windows PowerShell 5.1 and PowerShell 7 folder and report regressions
+        run: node --test test/installer.test.mjs
+      - name: Compile the actual report dialog and test native copy, folder choice and retry
+        if: always()
+        shell: powershell
+        run: |
+          choco install innosetup --no-progress -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed.' }
+          $iscc = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) { throw 'The Inno Setup compiler was not found.' }
+          & $iscc.FullName test\fixtures\installer-dialog.iss
+          if ($LASTEXITCODE -ne 0) { throw "Report fixture compilation exited with $LASTEXITCODE" }
+          $work = Join-Path $env:RUNNER_TEMP ('Installer Report ' + [char]0x00FC + ' [x] & co')
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File test\fixtures\installer-dialog.ps1 -Executable (Resolve-Path dist-installer-test\report-dialog-fixture.exe).Path -Bootstrap (Resolve-Path installer\windows\bootstrap.ps1).Path -WorkDirectory $work
+          if ($LASTEXITCODE -ne 0) { throw "Native installer report fixture exited with $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: windows-installer-report-evidence
+          path: ${{ runner.temp }}/Installer Report *
+          if-no-files-found: warn
+  windows-installer:
+    needs: desktop-ui
+    # The Windows installer's bootstrap is validated on every check: script syntax, prerequisite detection with an
+    # isolated PATH (no Node.js/npm/Git visible: everything planned, nothing installed), and a real run with the
+    # runner's compatible tools that installs the exact package candidate and prepares the init handoff.
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Pack the exact package candidate
+        env:
+          PTBK_BUILD_PROFILE: staging
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          npm pack --silent | Out-Null
+          "PTBK_VERSION=$version" >> $env:GITHUB_ENV
+          "PTBK_TARBALL=$((Resolve-Path "ptbk-$version.tgz").Path)" >> $env:GITHUB_ENV
+      - uses: actions/download-artifact@v6
+        with:
+          name: desktop-engine-ui
+          path: ${{ runner.temp }}/desktop-engine-ui
+      - name: Build and test the optional desktop package, including native Windows PTYs
+        env:
+          PTBK_DESKTOP_UI_BUNDLE: ${{ runner.temp }}/desktop-engine-ui
+        shell: pwsh
+        run: |
+          npm ci --prefix apps/desktop
+          if ($LASTEXITCODE -ne 0) { throw "Desktop dependency installation failed" }
+          npm --prefix apps/desktop test
+          if ($LASTEXITCODE -ne 0) { throw "Desktop controller tests failed" }
+          node --test test/desktop-prompts.test.mjs test/terminal-prompts.test.mjs
+          if ($LASTEXITCODE -ne 0) { throw "Shared prompt tests failed" }
+          npm --prefix apps/desktop run package:windows
+          if ($LASTEXITCODE -ne 0) { throw "Desktop packaging failed" }
+          $env:PTBK_DESKTOP_EXECUTABLE = (Resolve-Path 'apps/desktop/release/win-unpacked/promptbook.exe').Path
+          npm --prefix apps/desktop run test:e2e
+          if ($LASTEXITCODE -ne 0) { throw "Desktop end-to-end checks exited with $LASTEXITCODE" }
+      - name: Missing prerequisites are detected and planned (isolated PATH, nothing installed)
+        shell: powershell
+        run: |
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $output = & .\installer\windows\bootstrap.ps1 -PromptbookVersion $env:PTBK_VERSION -ProjectsRoot (Join-Path $env:RUNNER_TEMP 'Plan Projects') -ProjectName 'first project' -Plan -IsolatedPath 6>&1 | Out-String
+          Write-Output $output
+          if ($output -notmatch 'PLAN: prepare a verified per-user Node.js') { throw 'missing Node.js was not detected' }
+          if ($output -notmatch 'PLAN: Git is missing') { throw 'missing Git was not detected' }
+      - name: A clean user can download, verify and reuse the private Node.js runtime
+        shell: powershell
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP ('Promptbook Clean Runtime ' + [char]0x00FC + ' [x] & co')
+          New-Item -ItemType Directory -Path $work -Force | Out-Null
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\test\fixtures\installer-functions.ps1 -Bootstrap (Resolve-Path .\installer\windows\bootstrap.ps1).Path -WorkDirectory $work -Mode live-node
+          if ($LASTEXITCODE -ne 0) { throw "Clean Node.js runtime preparation exited with $LASTEXITCODE" }
+      - name: Compatible prerequisites are reused; the candidate installs and the handoff is prepared (spaces, Unicode, special characters)
+        shell: powershell
+        run: |
+          # Unicode is built at run time: the step script itself stays ASCII for Windows PowerShell 5.1.
+          $root = Join-Path $env:RUNNER_TEMP ('Promptbook Projekty ' + [char]0x00FC + ' & co')
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\windows\bootstrap.ps1 -PromptbookVersion $env:PTBK_VERSION -PackageSpec $env:PTBK_TARBALL -ProjectsRoot $root -ProjectName "first & project's" -AllowPtbkReplacement -NoLaunch
+          if ($LASTEXITCODE -ne 0) { throw "bootstrap exited with $LASTEXITCODE" }
+          $target = Join-Path $root "first & project's"
+          if (-not (Test-Path -LiteralPath $target)) { throw 'the first-project folder was not created' }
+          if (Test-Path -LiteralPath (Join-Path $root '.git')) { throw 'the projects folder must not become a repository' }
+          # Repeating reuses everything and still refuses nothing for the empty folder.
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\windows\bootstrap.ps1 -PromptbookVersion $env:PTBK_VERSION -PackageSpec $env:PTBK_TARBALL -ProjectsRoot $root -ProjectName "first & project's" -NoLaunch
+          if ($LASTEXITCODE -ne 0) { throw "repeated bootstrap exited with $LASTEXITCODE" }
+          # A nonempty folder is preserved and refused (exit 4), never initialized as a new project.
+          Set-Content -LiteralPath (Join-Path $target 'keep.txt') -Value 'user file'
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\windows\bootstrap.ps1 -PromptbookVersion $env:PTBK_VERSION -PackageSpec $env:PTBK_TARBALL -ProjectsRoot $root -ProjectName "first & project's" -NoLaunch
+          if ($LASTEXITCODE -ne 4) { throw "a nonempty folder must be refused with exit 4 (got $LASTEXITCODE)" }
+          if ((Get-Content -LiteralPath (Join-Path $target 'keep.txt')) -ne 'user file') { throw 'user content changed' }
+          # The runner ends every PowerShell step with `exit $LASTEXITCODE`: the expected refusal must not fail the step.
+          $global:LASTEXITCODE = 0
+      - name: Defaults preserve legacy files and reserve npm launchers before real candidate installation
+        shell: powershell
+        run: |
+          $originalHome = $env:USERPROFILE
+          $originalPrefix = $env:NPM_CONFIG_PREFIX
+          try {
+            foreach ($kind in @('legacy', 'future-launcher')) {
+              $work = Join-Path $env:RUNNER_TEMP ('Default Root ' + $kind + ' ' + [char]0x00FC + ' [x] & co')
+              $env:USERPROFILE = Join-Path $work 'home'
+              [IO.Directory]::CreateDirectory($env:USERPROFILE) | Out-Null
+              $occupied = Join-Path $env:USERPROFILE 'ptbk'
+              if ($kind -eq 'legacy') {
+                [IO.File]::WriteAllText($occupied, 'legacy user file')
+                $env:NPM_CONFIG_PREFIX = Join-Path $work 'npm'
+              } else {
+                $env:NPM_CONFIG_PREFIX = $env:USERPROFILE
+              }
+              $result = Join-Path $work 'result.ini'
+              foreach ($attempt in 1..2) {
+                powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\installer\windows\bootstrap.ps1 -PromptbookVersion $env:PTBK_VERSION -PackageSpec $env:PTBK_TARBALL -NoLaunch -ResultFile $result
+                if ($LASTEXITCODE -ne 0) { throw "Default bootstrap $kind exited with $LASTEXITCODE" }
+                $target = Join-Path $env:USERPROFILE 'ptbk-projects\my-first-project'
+                if (-not (Test-Path -LiteralPath $target -PathType Container)) { throw 'The safe default project was not prepared.' }
+                if (Get-ChildItem -LiteralPath $target -Force) { throw 'The prepared project must remain empty.' }
+                if (-not [IO.File]::Exists($occupied)) { throw 'The existing or future npm launcher path must remain a file.' }
+                if ($kind -eq 'legacy' -and [IO.File]::ReadAllText($occupied) -ne 'legacy user file') { throw 'The legacy file was replaced.' }
+              }
+              $hash = (Get-FileHash -LiteralPath $occupied).Hash
+              powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\installer\windows\bootstrap.ps1 -PromptbookVersion $env:PTBK_VERSION -ProjectsRoot (Join-Path $env:USERPROFILE 'ptbk\project') -NoLaunch
+              if ($LASTEXITCODE -ne 4) { throw 'An explicitly selected blocked root must fail instead of moving elsewhere.' }
+              if ((Get-FileHash -LiteralPath $occupied).Hash -ne $hash) { throw 'Explicit-path validation changed the occupied file.' }
+              $global:LASTEXITCODE = 0
+            }
+          } finally {
+            $env:USERPROFILE = $originalHome
+            $env:NPM_CONFIG_PREFIX = $originalPrefix
+          }
+      - name: The handed-off command initializes the prepared folder (non-interactive substitute of the terminal)
+        shell: powershell
+        run: |
+          $target = Join-Path $env:RUNNER_TEMP ('Promptbook Handoff ' + [char]0x00FC + '\first project')
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          git config --global user.name 'Fixture Tester'
+          git config --global user.email 'fixture@example.test'
+          # npm.cmd explicitly: plain `npm` may resolve to npm.ps1, which the execution policy can block.
+          $ptbk = Join-Path (npm.cmd prefix --global).Trim() 'ptbk.cmd'
+          & $ptbk init --path $target --non-interactive --installation global --no-harness --no-start --raw
+          if ($LASTEXITCODE -notin 0, 3) { throw "ptbk init exited with $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath (Join-Path $target 'ptbk.json'))) { throw 'init did not configure the handed-off folder' }
+          # The runner ends every PowerShell step with `exit $LASTEXITCODE`: an accepted exit 3 must not fail the step.
+          $global:LASTEXITCODE = 0
+      - name: Bootstrap diagnostics (on failure)
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Promptbook\installer') -Filter 'bootstrap-*.log' -ErrorAction SilentlyContinue |
+            ForEach-Object { "== $($_.Name)"; Get-Content -LiteralPath $_.FullName }
+      - name: Inno Setup script compiles
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y | Out-Null
+          $numeric = ($env:PTBK_VERSION -replace '-.*$', '') + '.' + (($env:PTBK_VERSION -replace '^[^-]*-?', '') -replace '\D', '' | ForEach-Object { if ($_) { $_ } else { '0' } })
+          $iscc = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) { throw 'The Inno Setup compiler (ISCC.exe) was not found after its installation.' }
+          & ./installer/windows/prepare-artwork.ps1
+          & $iscc.FullName "/DVersion=$env:PTBK_VERSION" "/DNumericVersion=$numeric" installer\windows\promptbook.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC exited with $LASTEXITCODE" }
+      - name: Run the compiled installer twice without creating or modifying project folders
+        shell: powershell
+        run: |
+          $installer = (Resolve-Path "dist-installer/Promptbook-Setup-$env:PTBK_VERSION-windows-x64.exe").Path
+          $work = Join-Path $env:RUNNER_TEMP ('Compiled Installer ' + [char]0x00FC + ' [x] & co')
+          [IO.Directory]::CreateDirectory($work) | Out-Null
+          $originalHome = $env:USERPROFILE
+          try {
+            $env:USERPROFILE = Join-Path $work 'fixture home'
+            [IO.Directory]::CreateDirectory($env:USERPROFILE) | Out-Null
+            $legacy = Join-Path $env:USERPROFILE 'ptbk'
+            [IO.File]::WriteAllText($legacy, 'user file preserved')
+            $project = Join-Path $work 'should not be created'
+            $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/COMPONENTS=core', '/PrepareOnly=yes', ('/ProjectsRoot="' + $project + '"'), '/ProjectName="first project"', ('/LOG="' + $work + '.log"'))
+            foreach ($attempt in 1..2) {
+              $process = Start-Process -FilePath $installer -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
+              if ($process.ExitCode -ne 0) { Get-Content -LiteralPath ($work + '.log'); throw "Compiled installer exited with $($process.ExitCode)" }
+              if (Test-Path -LiteralPath $project) { throw 'The installer used a removed project argument.' }
+              if (Test-Path -LiteralPath (Join-Path $env:USERPROFILE 'ptbk-projects')) { throw 'The installer created a fallback projects folder.' }
+              if ([IO.File]::ReadAllText($legacy) -ne 'user file preserved') { throw 'The installer changed an existing user file.' }
+            }
+          } finally { $env:USERPROFILE = $originalHome }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-desktop-installer-candidate
+          path: dist-installer/*.exe
+          if-no-files-found: error

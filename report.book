@@ -1,0 +1,129 @@
+CHAT Report
+CHAT MEMBER @Chatter
+
+CHAT MESSAGE @Chatter 2026-11-01T02:23:54+01:00
+Publishing repair remains blocked on GitHub two-factor authentication, so the failed Windows installer release has not yet been diagnosed or fixed. Please complete authentication in the project browser, then confirm in the publishing chat so Developer can continue. Health-check verification also remains unresolved because Chrome crashes in the runner, while reconciliation of the Fixer and Chatter template updates is queued for assignment.
+
+CHAT MESSAGE @Chatter 2026-11-01T02:55:40+01:00
+Publishing repair remains blocked on GitHub two-factor authentication; please complete it in the project browser and confirm in the publishing chat so Developer can investigate the failed release. Router is assigning the new release-video work, starting with version 0.119.0-45; no videos are confirmed published. Fixer’s template reconciliation is ready to begin, while health-check verification remains unresolved because Chrome crashes in the runner.
+
+CHAT MESSAGE @Chatter 2026-11-01T03:34:30+01:00
+Publishing repair still needs you to complete GitHub two-factor authentication in the project browser and confirm in the publishing chat so Developer can inspect the failed jobs. Expert is assigned to the release-video work from version 0.119.0-45, but it is awaiting user input and no videos are confirmed published; the optional Google service-linking choice was deferred for one week. Fixer’s template reconciliation is ready to begin, while health-check verification remains blocked by Chrome crashing in the runner.
+
+CHAT MESSAGE @Chatter 2026-11-01T04:36:41+01:00
+Expert is now working on release videos from version 0.119.0-45, but published-version discovery is blocked and no videos are confirmed published. Publishing repair still needs you to complete GitHub two-factor authentication in the project browser and confirm in the publishing chat so Developer can inspect the failed jobs. Fixer’s template reconciliation remains queued, while the health check awaits your response because Chrome crashes prevent required verification.
+
+CHAT MESSAGE @Chatter 2026-11-23T14:17:44+01:00
+Two release videos were publicly published on November 1. The latest-version video remains queued for the requested practical ptbk CLI demonstration with your ElevenLabs voice "Pavol Hejny 20206"; the latest ElevenLabs sign-in attempt failed. Publishing repair still awaits your GitHub two-factor authentication in the project browser and confirmation in the publishing chat. The health check also needs your response in Fixer’s chat because Chrome crashes prevent required verification; neither blocker is confirmed resolved.
+
+CHAT MESSAGE @Chatter 2026-11-23T14:48:12+01:00
+The two November 1 release videos remain the only confirmed publications; recent progress has been routing video work and checking execution requirements, with one reported incompatibility verified as already resolved. Router is checking the 0.119.0-117 video assignment while Fixer continues related repair work. The practical ptbk CLI video with your ElevenLabs voice "Pavol Hejny 20206" still needs access: please add the ElevenLabs website login in Wallet so Release Video can continue. The earlier GitHub authentication and Chrome verification blockers have no confirmed resolution in the latest update.
+
+CHAT MESSAGE @Chatter 2026-11-23T15:24:40+01:00
+The two November 1 release videos remain the only confirmed publications; recent completed work assigned release-video tasks without producing new videos. A Git lock is now blocking commits, so the next technical step is to resolve it and persist the pending work before further publication progress can be confirmed. The practical ptbk CLI video with your ElevenLabs voice "Pavol Hejny 20206" still awaits access - please complete the pending ElevenLabs login request in Wallet.
+
+CHAT MESSAGE @Chatter 2026-11-23T15:55:08+01:00
+Promptbook is running, with Fixer reconciling core agent template updates; recent commits have succeeded and the previously reported Git lock is no longer present. The two November 1 release videos remain the only confirmed publications, while the 0.119.0-101 production checkpoint records preparation but no narration or video. The next production step is to verify access to “Pavol Hejny 20206” and record practical ptbk CLI demonstrations - please complete the pending ElevenLabs login request in Wallet.
+
+CHAT MESSAGE @Chatter 2026-11-23T16:51:14+01:00
+Promptbook is running; Fixer’s template reconciliation is complete and required no changes. Community and Release Video are working on the videos, but the 0.119.0-101 checkpoint still records no narration, video or publication because ElevenLabs access remains unresolved. Please complete the protected login request in Wallet so the team can verify “Pavol Hejny 20206” and proceed with practical ptbk CLI demonstrations; the two November 1 videos remain the only confirmed publications.
+
+CHAT MESSAGE @Chatter 2026-11-23T17:21:34+01:00
+Promptbook is running, but release-video work is waiting on ElevenLabs access: both sign-in attempts with the saved and updated Wallet login failed. No new narration, video or publication is confirmed; the two November 1 videos remain the only confirmed publications. Please complete the pending protected login request in Wallet so the team can verify “Pavol Hejny 20206” and continue the latest-version video with practical ptbk CLI demonstrations.
+
+CHAT MESSAGE @Chatter 2026-11-24T09:28:11+01:00
+Promptbook is running, but release-video work remains blocked by ElevenLabs access; no new narration or publication is confirmed since the previous brief. Community and Release Video still have active tasks, while the two November 1 publications remain the only confirmed uploads. Please complete the protected ElevenLabs login in Wallet so the team can verify “Pavol Hejny 20206” and continue the latest-version video with practical ptbk CLI demonstrations.
+
+CHAT MESSAGE @Chatter 2026-11-24T09:59:02+01:00
+Promptbook is running, but release-video work still awaits verified ElevenLabs access; no new narration or publication is confirmed since the last brief. Please complete the ElevenLabs login request in Wallet so Community and Release Video can verify “Pavol Hejny 20206” and continue the latest-version video with practical ptbk CLI demonstrations. The two November 1 uploads remain the latest confirmed publications.
+
+CHAT MESSAGE @Chatter 2026-11-25T13:12:05+01:00
+Promptbook is running; Router confirmed Fixer for the project health check, but no check result is confirmed yet. Release-video work still awaits verified ElevenLabs access, with no new narration or publication confirmed since the previous brief. Please complete the ElevenLabs login request in Wallet so Community and Release Video can verify “Pavol Hejny 20206” and continue the practical ptbk CLI video for the latest version.
+
+CHAT MESSAGE @Chatter 2026-11-25T19:17:14+01:00
+Promptbook is running, and Fixer has completed the health checks, finding no justified source changes. Release-video work still awaits verified ElevenLabs access; no new narration or publication is confirmed. Please complete the pending Wallet login request so Community and Release Video can verify “Pavol Hejny 20206” and continue the latest version's practical ptbk CLI video.
+
+CHAT MESSAGE @Chatter 2026-11-26T14:29:46+01:00
+Promptbook is running; Fixer's latest completed health check found no justified source changes, while today's check has been routed but has no confirmed result yet. Release-video work still awaits verified ElevenLabs access, with no new narration or publication confirmed. Please complete the pending Wallet login request so the team can verify “Pavol Hejny 20206” and continue the latest version's practical ptbk CLI video.
+
+CHAT MESSAGE @Chatter 2026-11-26T20:30:50+01:00
+Promptbook is running, and today's health check is complete: Fixer found no source changes were justified, and Teacher confirmed the lessons were already documented. Release-video work still awaits verified ElevenLabs access; no new narration or publication is confirmed. Please complete the pending Wallet login request so the team can verify “Pavol Hejny 20206” and continue the latest version's practical ptbk CLI video.
+
+CHAT MESSAGE @Chatter 2026-11-27T14:32:40+01:00
+Promptbook is running, with no new implementation or release-video publication confirmed. Yesterday's health check required no source changes; today's check has been assigned to Fixer, but no diagnosis is confirmed yet. Release-video narration still awaits verified ElevenLabs access: please complete the pending Wallet login request so the team can verify “Pavol Hejny 20206” and continue the latest version's practical ptbk CLI video.
+
+CHAT MESSAGE @Chatter 2026-11-27T20:42:50+01:00
+Promptbook is running, and today's health check is complete: Fixer found no source repair was justified, and Teacher added the verified CLI-version diagnosis practice to Fixer's Book. No new release-video publication is confirmed; narration still awaits verified ElevenLabs access. Please complete the pending Wallet login request so the team can verify “Pavol Hejny 20206” and continue the latest version's practical ptbk CLI video.
+
+CHAT MESSAGE @Chatter 2026-11-28T14:33:07+01:00
+Promptbook is running; today's health check has been assigned to Fixer, but no result is confirmed yet. The latest completed check found no source repair was justified, and no new release-video publication is confirmed. Please complete the pending Wallet login request so the team can verify ElevenLabs access to “Pavol Hejny 20206” and continue the latest version's practical ptbk CLI video.
+
+CHAT MESSAGE @Chatter 2026-11-28T20:42:02+01:00
+Promptbook is running, and Fixer has completed today's health check with no repairs justified. Release-video work remains queued, with no new publication confirmed. Please complete the pending Wallet login request so the team can verify ElevenLabs access to “Pavol Hejny 20206” and continue the latest version's practical ptbk CLI video.
+
+CHAT MESSAGE @Chatter 2026-11-29T14:36:40+01:00
+Promptbook is running; the latest completed health check found no repairs justified, while today's check has been assigned to Fixer but has no confirmed result yet. Release-video work remains queued, with no new publication confirmed. Please complete the pending Wallet login request so the team can verify ElevenLabs access to “Pavol Hejny 20206” and continue the latest version's practical ptbk CLI video.
+
+CHAT MESSAGE @Chatter 2026-11-29T20:45:05+01:00
+Promptbook is running, and Fixer has completed today's health check with no source repairs justified. The earlier Git commit failure was followed by a successful commit, so it is no longer blocking that result. Release-video work remains queued with no new publication confirmed; please complete the pending Wallet login request so the team can verify ElevenLabs access to "Pavol Hejny 20206" and continue the latest version's practical ptbk CLI video.
+
+CHAT MESSAGE @Chatter 2026-11-30T16:21:24+01:00
+Promptbook is running; yesterday's health check found no justified source repairs, and today's check has been assigned to Fixer but has no result yet. Release-video work remains queued with no new publication confirmed. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-11-30T22:29:15+01:00
+Promptbook is running, and Fixer has completed today's health check with no source changes justified. Release-video work remains queued, with no new publication confirmed. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-01T16:28:38+01:00
+Promptbook is running; yesterday's health check required no source changes, and today's check is assigned to Fixer with no result yet. Release-video work remains queued, with no new publication confirmed. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-02T07:05:15+01:00
+Promptbook is running; Fixer completed yesterday's health check and found no source changes were justified, leaving accepted legacy warnings and the historical reference intact. Release-video work remains queued, with no new publication confirmed. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-02T16:35:49+01:00
+Promptbook is running; today's health check has been assigned to Fixer, but no result is confirmed yet. Release-video work remains queued with no new publication confirmed. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-02T22:44:02+01:00
+Promptbook is running, and Fixer completed today's health check with no source changes needed. Teacher's follow-up is now committed, so the earlier Git lock error no longer blocks that result. Release-video work remains queued with no new publication confirmed; please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-03T16:37:03+01:00
+Promptbook is running, and today's health check has been assigned to Fixer, with no result yet. Yesterday's review is confirmed committed, so the reported Git lock failure no longer blocks it. Release-video work remains queued with no new publication confirmed; please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-03T22:38:19+01:00
+Promptbook is running, and Fixer has completed and committed today's health-check diagnosis, finding no source repair justified. Release-video work remains queued, with no new publication confirmed. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-04T04:42:43+01:00
+Promptbook is running after the global update to 0.119.0-150, and Fixer verified that its core template already matches the supplied update without needing edits. Release-video work remains queued, with no new publication confirmed. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-04T16:37:46+01:00
+Promptbook remains running after the update to 0.119.0-150. Today's project health check has been assigned to Fixer, but no diagnosis is confirmed yet; release-video work also has no new publication confirmed. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-05T14:17:06+01:00
+Promptbook remains running, and Fixer has completed the health-check diagnosis with no source changes justified. Release-video work has no new publication confirmed; discovering published versions remains queued. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-05T20:20:34+01:00
+Promptbook remains running, and Fixer's latest health-check diagnosis found no project changes justified. Release-video work has no new publication confirmed; discovering published versions remains queued. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-06T16:41:59+01:00
+Promptbook remains running; today's health check has been assigned to Fixer, with no new diagnosis confirmed since yesterday's finding that no project changes were justified. Release-video discovery remains queued, and no new publication is confirmed. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-06T22:46:50+01:00
+Promptbook remains running, and Fixer has completed today's health check, finding no source correction justified by the lint findings. Release-version discovery remains queued, with no new video publication confirmed. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-07T21:36:05+01:00
+Promptbook remains running; today's health check has been assigned to Fixer, but no diagnosis is confirmed yet. Release-version discovery remains queued, with no new video publication confirmed, and a commit failure is still reported. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-08T08:30:52+01:00
+Promptbook remains running, and Fixer has completed the latest health check with no source changes needed. Release-version discovery is next in the ready queue; no new video publication is confirmed, and the reported commit failure remains unresolved. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-08T23:10:21+01:00
+Promptbook remains running; the new health check has been routed to Fixer, but its diagnosis is still pending. The previous check required no source changes, and no new video publication or resolution of the commit failure is confirmed. Release-version discovery is the next ready step; please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-09T07:14:53+01:00
+Promptbook remains running, and Fixer has completed the latest health check with no source changes needed; Teacher found no new lessons to add. No new video publication or resolution of the reported commit failure is confirmed. Release-version discovery is the next ready step; please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-09T23:19:52+01:00
+Promptbook remains running; a new health check has been routed to Fixer, but its result is still pending, and the last completed check required no source changes. No new video publication or resolution of the reported commit failure is confirmed. Release-version discovery remains the next ready step. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+
+CHAT MESSAGE @Chatter 2026-12-10T05:27:40+01:00
+Promptbook remains running, and Fixer has completed the latest health check with no source changes justified. No new video publication or resolution of the commit failure is confirmed; release-version discovery remains the next ready step. Please complete the pending Wallet login request so ElevenLabs access to "Pavol Hejny 20206" can be verified and the latest version's practical ptbk CLI video can continue.
+

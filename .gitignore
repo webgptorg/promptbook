@@ -1,7 +1,12 @@
 
-/node_modules
-/coverage
-/.promptbook
+node_modules
+dist
+dist-conformance
+*.tgz
+coverage
+__pycache__/
+.promptbook
+.ptbk
 
 /secrets.md
 
@@ -33,3 +38,28 @@ other/integration-tests/videos/*
 .opencode
 .gemini
 .qwen
+dist-installer/
+
+# >>> ptbk traces (managed from ptbk.json "traces"; change those settings instead)
+/traces/
+# <<< ptbk traces
+
+# Generated VS Code extension and packaged release artifacts
+/dist-vscode/
+*.vsix
+
+# Optional desktop build and native dependencies
+/apps/desktop/node_modules/
+/apps/desktop/renderer/vendor/
+/apps/desktop/engine-ui/
+/apps/desktop/release/
+/apps/desktop/icon.ico
+/apps/desktop/update-policy.cjs
+
+
+# Old before `reborn/2026-10`
+/apps/agents-server
+/apps/coder-landing
+/apps/playground
+/apps/utils
+/packages

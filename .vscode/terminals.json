@@ -2,6 +2,7 @@
     "autokill": true,
     "terminals": [
         {
+            "--TODO": "TODO: !!! Filter out unnecessary terminals due to reborn",
             "--note-0": "There are 3 types of terminals: 1) Runned automatically when coding (execute=true,onlySingle=false,focus=false) 2) Prepared automatically to be run by user but not executed by default (execute=false,onlySingle=false,focus=false), theese are marked by (💤) 3) Manually run by user (execute=true,onlySingle=true,focus=true)",
             "--note-1": "The (💸) means that script has some cost associated with it, for example, using a paid API or service.",
             "--note-2": "The (💤) means that script is not executed by default but need user to press [Enter] to run it",
@@ -9,7 +10,6 @@
             "--note-4": "The (❗) means that script should be run with caution, for example, it may cause breaking changes, data loss, etc.",
             "--note-5": "The (❗❗) means that script should be run with extreme caution, messing up with LTS versions, etc."
         },
-
         {
             "name": "🐙 Plan PRDs with Planner (💤)",
             "command": "npx ts-node ./src/cli/test/ptbk.ts coder plan --harness openai-codex",
@@ -470,30 +470,6 @@
         {
             "name": "🏭🆚 Build VSCode extension (💤)",
             "command": "npm run build:vscode-extension",
-            "execute": true,
-            "onlySingle": true,
-            "focus": true
-        },
-        {
-            "name": "🧸🔠 Run Playground web app",
-            "cwd": "./apps/playground/",
-            "commands": ["unset OPENAI_API_KEY && unset OPENAI_BASE_URL", "npm run dev"],
-            "execute": true,
-            "onlySingle": true,
-            "focus": true
-        },
-        {
-            "name": "🧸🔠 Run Utils web app",
-            "cwd": "./apps/utils/",
-            "commands": ["unset OPENAI_API_KEY && unset OPENAI_BASE_URL", "npm run dev"],
-            "execute": true,
-            "onlySingle": true,
-            "focus": true
-        },
-        {
-            "name": "🧸🔠 Run ptbk coder landing page",
-            "cwd": "./apps/coder-landing/",
-            "commands": ["unset OPENAI_API_KEY && unset OPENAI_BASE_URL", "npm run dev"],
             "execute": true,
             "onlySingle": true,
             "focus": true
@@ -988,6 +964,14 @@
             "focus": true
         },
         {
+            "name": "(❗) 🔪 Kill Chrome (💤)",
+            "command": "echo 🔪 & taskkill /F /IM chrome.exe",
+            "shellPath": "C:\\Windows\\System32\\cmd.exe",
+            "execute": true,
+            "onlySingle": true,
+            "focus": true
+        },
+        {
             "name": "🍴🔼 Make empty commit",
             "commands": ["git commit --allow-empty -m 'Empty commit'", "git push"],
             "execute": true,
@@ -1066,35 +1050,35 @@
         },
         {
             "name": "(❗) 🔼🚀 Release minor version (💸)(⏳)",
-            "command": "npm version minor",
+            "command": "git pull && npm ci && npm version minor",
             "execute": true,
             "onlySingle": true,
             "focus": true
         },
         {
             "name": "🔼🧪 Release pre-minor version (💸)(⏳)",
-            "command": "npm version preminor",
+            "command": "git pull && npm ci && npm version preminor",
             "execute": true,
             "onlySingle": true,
             "focus": true
         },
         {
             "name": "🔼🧪 Release pre-release version (💤)(💸)(⏳)",
-            "command": "npm version prerelease",
+            "command": "git pull && npm ci && npm version prerelease",
             "execute": false,
             "onlySingle": false,
             "focus": false
         },
         {
             "name": "🔼🧪 Release pre-release version (ignore pre-checks) (💸)(⏳)",
-            "command": "npm version prerelease --ignore-scripts && npm run postversion",
+            "command": "git pull && npm ci && npm version prerelease --ignore-scripts && npm run postversion",
             "execute": true,
             "onlySingle": true,
             "focus": true
         },
         {
             "name": "🔼🩹 Release patch version (💤)(💸)(⏳)",
-            "command": "npm version patch",
+            "command": "git pull && npm ci && npm version patch",
             "onlySingle": true,
             "focus": true
         }

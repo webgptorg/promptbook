@@ -1,0 +1,8 @@
+TASK Assign routing: Project health check — 2026-11-29 14:34:56 — 2026-11-29 14:35:01
+GOAL Choose the responsible agent and the concrete execution (harness, model, thinking level, endpoint) of {Project health check — 2026-11-29 14:34:56}. Promptbook writes the decision into that task's TASK AGENT and single MODEL.
+TASK AGENT @Router
+TASK PRIORITY 1
+TASK PURPOSE SYSTEM
+TASK PARENT {Project health check — 2026-11-29 14:34:56}
+TASK ORIGIN assignment for {Project health check — 2026-11-29 14:34:56}
+TASK DONE 2026-11-29T14:36:00+01:00

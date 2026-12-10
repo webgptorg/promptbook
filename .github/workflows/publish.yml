@@ -1,248 +1,355 @@
-# ⚠️ WARNING: This code has been generated so that any manual changes will be overwritten
-name: 🔼 Publish new version
+name: Publish ptbk
 on:
-    create: null
-    push:
-        tags:
-            - v*
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (must match package.json)
+        required: true
+        type: string
+permissions:
+  contents: read
 concurrency:
-    group: legacy-npm-publish
-    cancel-in-progress: false
+  # A retry of the same tag must not race itself, but every distinct tag can check and build.
+  group: ptbk-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 jobs:
-    publish-npm:
-        name: Publish on NPM package registry
-        if: github.repository == 'webgptorg/promptbook' && (github.event_name == 'push'
-            || (github.event.ref_type == 'branch' &&
-            startsWith(github.event.ref, 'legacy-release/')))
-        runs-on: ubuntu-latest
-        timeout-minutes: 120
-        permissions:
-            contents: read
-            id-token: write
-        steps:
-            - name: 🔽 Checkout
-              uses: actions/checkout@v4
-            - name: 🔽 Setup Node.js
-              uses: actions/setup-node@v4
-              with:
-                  node-version: 22
-                  registry-url: https://registry.npmjs.org/
-            - name: 🔍 Debug Node & npm version
-              run: |-
-                  node -v
-                  npm -v
-            - name: Validate the legacy release ref
-              env:
-                  RELEASE_REF: ${{ github.ref_name }}
-              run: >-
-                  version="$(node -p 'require("./package.json").version')"
-
-                  case "$RELEASE_REF" in
-                      "v$version"|"legacy-release/$version") ;;
-                      *) echo "Release ref does not match package.json" >&2; exit 1 ;;
-                  esac
-            - name: 🔽 Install dependencies
-              run: npm ci
-            - name: 🔽 Clone book submodule
-              run: git submodule update --init --recursive
-            - name: 🧪 Test | Name discrepancies
-              run: npm run test-name-discrepancies
-            - name: 🧪 Test | Spellcheck
-              run: npm run test-spellcheck
-            - name: 🧪 Test | Lint
-              run: npm run test-lint
-            - name: 🧪 Test | Types
-              run: npm run test-types
-            - name: 🧪 Test | Books
-              run: npm run test-books
-              env:
-                  OPENAI_API_KEY: ${{secrets.OPENAI_API_KEY}}
-            - name: 🏭 Make | Promptbook Collection
-              run: npm run make-promptbook-collection
-              env:
-                  OPENAI_API_KEY: ${{secrets.OPENAI_API_KEY}}
-            - name: 🏭 Make | 🆚 Update Version in Config
-              run: npm run update-version-in-config
-            - name: 🏭 Make | Generate Packages
-              run: npm run generate-packages
-            - name: 🏭 Make | Generate .bookc from Examples
-              run: npm run generate-examples-bookc
-              env:
-                  OPENAI_API_KEY: ${{secrets.OPENAI_API_KEY}}
-            - name: 🏭 Make | Generate Documentation
-              run: npm run generate-documentation
-              env:
-                  GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
-            - name: 🏭 Make | Import Markdowns
-              run: npm run import-markdowns
-            - name: 🏭 Make | Generate OpenAPI Types
-              run: npm run generate-openapi-types
-            - name: 🔼 Publish @promptbook/anthropic-claude
-              working-directory: ./packages/anthropic-claude
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/azure-openai
-              working-directory: ./packages/azure-openai
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/browser
-              working-directory: ./packages/browser
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/cli
-              working-directory: ./packages/cli
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/color
-              working-directory: ./packages/color
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/components
-              working-directory: ./packages/components
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/core
-              working-directory: ./packages/core
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/deepseek
-              working-directory: ./packages/deepseek
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/documents
-              working-directory: ./packages/documents
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/editable
-              working-directory: ./packages/editable
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/fake-llm
-              working-directory: ./packages/fake-llm
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/google
-              working-directory: ./packages/google
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/javascript
-              working-directory: ./packages/javascript
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/legacy-documents
-              working-directory: ./packages/legacy-documents
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/markdown-utils
-              working-directory: ./packages/markdown-utils
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/markitdown
-              working-directory: ./packages/markitdown
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/node
-              working-directory: ./packages/node
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/ollama
-              working-directory: ./packages/ollama
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/openai
-              working-directory: ./packages/openai
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/pdf
-              working-directory: ./packages/pdf
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/remote-client
-              working-directory: ./packages/remote-client
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/remote-server
-              working-directory: ./packages/remote-server
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/templates
-              working-directory: ./packages/templates
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/types
-              working-directory: ./packages/types
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/utils
-              working-directory: ./packages/utils
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/vercel
-              working-directory: ./packages/vercel
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/website-crawler
-              working-directory: ./packages/website-crawler
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish @promptbook/wizard
-              working-directory: ./packages/wizard
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish promptbook
-              working-directory: ./packages/promptbook
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-            - name: 🔼 Publish ptbk
-              working-directory: ./packages/ptbk
-              run: npm publish --provenance --access public --tag legacy
-              env:
-                  NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
-    legacy-github-release:
-        name: Publish the legacy GitHub release
-        needs: publish-npm
-        runs-on: ubuntu-latest
-        permissions:
-            contents: write
-        steps:
-            - uses: actions/checkout@v4
-              with:
-                  persist-credentials: false
-            - name: Create the versioned legacy archive without replacing the latest release
-              env:
-                  GH_TOKEN: ${{ github.token }}
-                  GH_REPO: ${{ github.repository }}
-              run: >-
-                  version="$(node -p 'require("./package.json").version')"
-
-                  gh release create "v$version" --target "$GITHUB_SHA" --prerelease --latest=false \
-                      --title "Legacy Promptbook $version" --notes-file "changelog/$version.md"
+  release-source:
+    if: github.repository == 'webgptorg/promptbook'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
+      - id: source
+        name: Pin and verify the tag once for all release jobs
+        run: |
+          npm run release:validate
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  validate-engine:
+    needs: release-source
+    uses: ./.github/workflows/check.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      ref: ${{ needs.release-source.outputs.sha }}
+      scope: engine
+  validate-desktop:
+    needs: release-source
+    uses: ./.github/workflows/check.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      ref: ${{ needs.release-source.outputs.sha }}
+      scope: desktop
+      release-tag: ${{ inputs.tag || github.ref_name }}
+    secrets:
+      PROMPTBOOK_APP_READ_TOKEN: ${{ secrets.PROMPTBOOK_APP_READ_TOKEN }}
+      MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+      MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+  computer-native:
+    # The engine's npm package also owns native desktop control: end users must not need Xcode or Electron.
+    # It only compiles, so it runs alongside the validation; nothing is published before that passes.
+    needs: release-source
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release-source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          architecture: arm64
+      - name: Compile the engine-owned primary-desktop helper
+        run: node scripts/build-computer-helper.mjs
+      - uses: actions/upload-artifact@v6
+        with:
+          name: computer-native-macos-arm64
+          path: .ptbk/computer-native/macos-arm64/
+          include-hidden-files: true
+          if-no-files-found: error
+  computer-native-intel:
+    # The same arm64 helper cross-compiled on an Intel Mac when no Apple Silicon runner was available: in 0.119.0-120
+    # `computer-native` was never assigned a runner and the npm package, which ships the helper, was not released.
+    if: ${{ !cancelled() && needs.release-source.result == 'success' && needs.computer-native.result != 'success' }}
+    needs: [release-source, computer-native]
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release-source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          architecture: x64
+      - name: Cross-compile the engine-owned primary-desktop helper for Apple Silicon
+        run: node scripts/build-computer-helper.mjs --cross
+      - uses: actions/upload-artifact@v6
+        with:
+          name: computer-native-macos-arm64
+          path: .ptbk/computer-native/macos-arm64/
+          include-hidden-files: true
+          if-no-files-found: error
+  npm-candidate:
+    # Build the package outside the registry lock. It stays private until the checks pass.
+    if: ${{ !cancelled() && needs.release-source.result == 'success' && (needs.computer-native.result == 'success' || needs.computer-native-intel.result == 'success') }}
+    needs: [release-source, computer-native, computer-native-intel]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      PTBK_BUILD_PROFILE: staging
+      PTBK_REQUIRE_NATIVE_HELPER: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release-source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/download-artifact@v6
+        with:
+          name: computer-native-macos-arm64
+          path: .ptbk/computer-native/macos-arm64/
+      - run: npm ci
+      - name: Pack the exact npm release candidate
+        run: |
+          npm run release:validate
+          mkdir -p "$RUNNER_TEMP/ptbk-package"
+          npm pack --pack-destination "$RUNNER_TEMP/ptbk-package"
+          test -s "$RUNNER_TEMP/ptbk-package/ptbk-${RELEASE_TAG#v}.tgz"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: npm-release-candidate
+          path: ${{ runner.temp }}/ptbk-package/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    # Serialize updates of npm's mutable latest tag, not the validation or installers.
+    concurrency:
+      group: npm-ptbk-publish
+      queue: max
+    if: ${{ !cancelled() && needs.validate-engine.result == 'success' && contains(fromJSON('["success", "failure"]'), needs.validate-desktop.result) && needs.npm-candidate.result == 'success' }}
+    needs: [release-source, validate-engine, validate-desktop, npm-candidate]
+    runs-on: ubuntu-latest
+    # Covers npm's registry processing after the upload, which `release:publish` waits for (up to 35 minutes).
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release-source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v6
+        with:
+          name: npm-release-candidate
+          path: ${{ runner.temp }}/ptbk-package
+      # npm trusted publishing (OIDC, `id-token: write`): npmjs.com trusts webgptorg/promptbook `publish.yml` for ptbk,
+      # so no long-lived NPM_TOKEN is needed (an expired one made 0.119.0-134/135 fail with `404 Not Found - PUT`).
+      - name: Publish the single ptbk package
+        run: |
+          export PTBK_RELEASE_TARBALL="$RUNNER_TEMP/ptbk-package/ptbk-${RELEASE_TAG#v}.tgz"
+          test -s "$PTBK_RELEASE_TARBALL"
+          npm run release:publish -- --provenance
+  windows-installer:
+    # The matching Windows installer is an additional output of the same release; npm publication stays separate. A
+    # missing, corrupt or mismatched installer makes the release incomplete (this job fails) without republishing npm.
+    # Reuse the compiled, tested candidate from the desktop check in this same tag run.
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.validate-desktop.result == 'success' }}
+    needs: [release-source, validate-desktop, publish]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release-source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Validate the release version
+        shell: pwsh
+        run: |
+          node scripts/validate-release.mjs $env:RELEASE_TAG
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          "PTBK_VERSION=$version" >> $env:GITHUB_ENV
+      - name: Download the installer candidate validated for this commit
+        uses: actions/download-artifact@v6
+        with:
+          name: windows-desktop-installer-candidate
+          path: dist-installer
+      - name: The bootstrap installs and reports the exact published ptbk version
+        shell: powershell
+        run: |
+          # The version was published moments ago: an installation failure (exit 5) is retried while the registry propagates it.
+          foreach ($attempt in 1..6) {
+            powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\windows\bootstrap.ps1 -PromptbookVersion $env:PTBK_VERSION -SkipProject -AllowPtbkReplacement -NoLaunch
+            if ($LASTEXITCODE -ne 5) { break }
+            Start-Sleep -Seconds 20
+          }
+          if ($LASTEXITCODE -ne 2) { throw "bootstrap exited with $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0
+          # npm.cmd explicitly: plain `npm` may resolve to npm.ps1, which the execution policy can block.
+          $reported = & (Join-Path (npm.cmd prefix --global).Trim() 'ptbk.cmd') --version
+          if ($reported -notmatch [regex]::Escape($env:PTBK_VERSION)) { throw "installed ptbk reports $reported" }
+      - name: Bootstrap diagnostics (on failure)
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Promptbook\installer') -Filter 'bootstrap-*.log' -ErrorAction SilentlyContinue |
+            ForEach-Object { "== $($_.Name)"; Get-Content -LiteralPath $_.FullName }
+      - name: Publish and verify the installer on the GitHub Release
+        shell: pwsh
+        run: node scripts/publish-desktop-installer.mjs "dist-installer/Promptbook-Setup-$env:PTBK_VERSION-windows-x64.exe"
+  macos-desktop-release:
+    # Linux uploads the exact signed or preview DMGs that were exercised in the macOS check.
+    # An architecture missing after a failed validation stays visibly failed.
+    if: ${{ !cancelled() && needs.validate-engine.result == 'success' && contains(fromJSON('["success", "failure"]'), needs.validate-desktop.result) }}
+    needs: [release-source, validate-engine, validate-desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release-source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: macos-desktop-candidate-*
+          path: dist-dmg
+          merge-multiple: true
+      - name: Publish the downloadable DMGs and checksums
+        run: |
+          shopt -s nullglob
+          dmgs=(dist-dmg/*.dmg)
+          for dmg in "${dmgs[@]}"; do node scripts/publish-desktop-installer.mjs "$dmg"; done
+          for arch in arm64 x64; do
+            candidates=(dist-dmg/Promptbook-"${RELEASE_TAG#v}"-macos-"$arch"*.dmg)
+            if [[ ${#candidates[@]} -ne 1 ]]; then echo "::error::Expected one verified $arch DMG."; exit 1; fi
+          done
+  # Android APK release is disabled: the Android app is no longer released.
+  # android-apk:
+  #   # Android embeds the exact tagged engine and shares the existing release asset publisher.
+  #   if: ${{ !cancelled() && needs.validate-engine.result == 'success' && contains(fromJSON('["success", "failure"]'), needs.validate-desktop.result) }}
+  #   needs: [release-source, validate-engine, validate-desktop]
+  #   runs-on: ubuntu-latest
+  #   timeout-minutes: 25
+  #   permissions:
+  #     contents: write
+  #   env:
+  #     RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  #     GH_TOKEN: ${{ github.token }}
+  #     GH_REPO: ${{ github.repository }}
+  #   steps:
+  #     - uses: actions/checkout@v6
+  #       with:
+  #         ref: ${{ needs.release-source.outputs.sha }}
+  #         persist-credentials: false
+  #     - uses: actions/setup-node@v6
+  #       with:
+  #         node-version: '24'
+  #         cache: npm
+  #     - uses: actions/setup-java@v5
+  #       with:
+  #         distribution: temurin
+  #         java-version: '17'
+  #     - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+  #     - run: npm run release:validate
+  #     - run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+  #     - run: npm ci
+  #     - name: Build and publish the matching signed APK and checksum
+  #       env:
+  #         PTBK_ANDROID_KEYSTORE_BASE64: ${{ secrets.PTBK_ANDROID_KEYSTORE_BASE64 }}
+  #         PTBK_ANDROID_STORE_PASSWORD: ${{ secrets.PTBK_ANDROID_STORE_PASSWORD }}
+  #         PTBK_ANDROID_KEY_ALIAS: ${{ secrets.PTBK_ANDROID_KEY_ALIAS }}
+  #         PTBK_ANDROID_KEY_PASSWORD: ${{ secrets.PTBK_ANDROID_KEY_PASSWORD }}
+  #       run: |
+  #         version=$(node -p 'require("./package.json").version')
+  #         suffix=
+  #         if [[ -z "$PTBK_ANDROID_KEYSTORE_BASE64" ]]; then suffix=-preview; fi
+  #         apk="$RUNNER_TEMP/Promptbook-$version-android-arm64$suffix.apk"
+  #         # Reuse a previously uploaded APK on retries, including its original signing identity.
+  #         if gh release download "$RELEASE_TAG" --pattern "${apk##*/}" --output "$apk"; then
+  #           bash apps/android/verify-apk.sh "$apk"
+  #         else
+  #           bash apps/android/build-apk.sh "$apk"
+  #         fi
+  #         node scripts/publish-desktop-installer.mjs "$apk"
+  vscode-extension:
+    # Promote the VSIX prepared during validation. Its Marketplace lock is independent of npm.
+    if: ${{ !cancelled() && needs.validate-engine.result == 'success' && contains(fromJSON('["success", "failure"]'), needs.validate-desktop.result) }}
+    needs: [release-source, validate-engine, validate-desktop]
+    concurrency:
+      group: ptbk-vscode-publish
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release-source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run release:validate
+      - uses: actions/download-artifact@v6
+        with:
+          name: vscode-release-candidate
+          path: dist-vscode/
+      - name: Publish matching VSIX to GitHub Release and existing Marketplace listing
+        run: npm run release:vscode

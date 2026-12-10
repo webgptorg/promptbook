@@ -1,35 +1,27 @@
 {
     "compilerOptions": {
-        "target": "ES2018",
-        "lib": ["dom", "dom.iterable", "esnext"],
-        "allowJs": true,
-        "skipLibCheck": true,
-        "esModuleInterop": true,
-        "allowSyntheticDefaultImports": true,
+        "target": "ES2022",
+        "module": "NodeNext",
+        "moduleResolution": "NodeNext",
+        "lib": [
+            "ES2022",
+            "DOM"
+        ],
+        "types": [
+            "node"
+        ],
         "strict": true,
-        "forceConsistentCasingInFileNames": true,
-        "noFallthroughCasesInSwitch": true,
-        "noUncheckedIndexedAccess": true,
-        "module": "esnext",
-        "moduleResolution": "node",
-        "baseUrl": ".",
-        "paths": {
-            "@/*": ["apps/agents-server/*"],
-            "@common/*": ["apps/_common/*"],
-            "@promptbook-local/*": ["src/_packages/*.index"]
-        },
-        "isolatedModules": false,
-        "resolveJsonModule": true,
-        "downlevelIteration": true,
-        "noEmit": true,
-        "sourceMap": true,
+        "rootDir": "src",
+        "outDir": "dist",
         "declaration": true,
-        "outDir": "typings",
-        "jsx": "react-jsx"
+        "sourceMap": true,
+        "forceConsistentCasingInFileNames": true,
+        "skipLibCheck": true,
+        "noUnusedLocals": true,
+        "noUnusedParameters": true,
+        "noFallthroughCasesInSwitch": true
     },
-    "include": ["src", "books", "src/cli/test/ptbk.test.ts", "src/remote-server/other/index.umd.js"],
-    "exclude": ["src/scrapers/pdf/lib/pdf2md"],
-    "ts-node": {
-        "transpileOnly": true
-    }
+    "include": [
+        "src/**/*.ts"
+    ]
 }

@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="{{lang}}">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="referrer" content="no-referrer" />
+        <meta name="robots" content="noindex, nofollow" />
+        <title>Promptbook · {{hostname}}</title>
+        <link rel="stylesheet" href="/auth/assets/gateway.css" />
+        <script
+            defer
+            src="/auth/assets/simplewebauthn-browser.umd.min.js"
+            integrity="sha256-KbsGmbRbw5o1DZkqE7/BpNQNiVMTkFgeH1fxFCxuIh0="
+        ></script>
+        <script type="module" src="/auth/assets/gateway.js"></script>
+    </head>
+    <body data-page="join" data-owner="{{owner}}">
+        <header class="masthead">
+            <svg
+                class="wordmark"
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 760 164"
+                width="160"
+                height="34.53"
+                role="img"
+                aria-label="Promptbook"
+                focusable="false"
+            >
+                <g transform="translate(10 4.395833333) scale(1.212565104)">
+                    <path
+                        class="brand-blue"
+                        transform="matrix(0.992348981 0.572932951 -0.992348981 0.572932951 -100.272991901 -96.452931381)"
+                        d="M 170.43529,57.257902 V 4.895752 l 26.18107,26.18108 v 0 z"
+                    />
+                    <path
+                        class="brand-blue"
+                        transform="matrix(0.992348981 0.572932951 0 1.145865903 -157.092810638 -136.502752866)"
+                        d="m 197.13802,68.250578 c 3.15045,0 5.68718,1.145618 7.61018,3.436854 1.96391,2.250321 2.94587,5.216654 2.94587,8.898998 0,3.600514 -0.94104,6.505474 -2.82313,8.71488 -1.88209,2.209407 -4.35744,3.31411 -7.42606,3.31411 h -5.769 c -0.16366,0 -0.24549,0.08183 -0.24549,0.245489 V 110.6589 c 0,0.40915 -0.20458,0.61373 -0.61373,0.61373 h -4.6643 c -0.40915,0 -0.61372,-0.20458 -0.61372,-0.61373 V 68.864302 c 0,-0.409149 0.20457,-0.613724 0.61372,-0.613724 z"
+                    />
+                    <path
+                        class="brand-blue"
+                        transform="matrix(0.992348375 -0.572932601 0 1.145865203 -167.469813315 124.819356643)"
+                        d="m 233.25459,63.55006 v 52.36218 h 52.36218 V 63.55006 Z m 15.62489,4.700488 h 9.39012 c 3.72325,0 6.62856,0.982158 8.71523,2.946073 2.12757,1.923 3.19102,4.745996 3.19102,8.469251 0,4.418808 -1.57536,7.46715 -4.72581,9.144661 -0.20457,0.122745 -0.22462,0.224612 -0.061,0.306442 1.6366,0.981957 2.90481,2.35307 3.80494,4.11241 0.94105,1.75934 1.41128,3.845588 1.41128,6.259566 h 5.2e-4 c 0,3.723259 -1.06396,6.607989 -3.19154,8.653739 -2.08666,2.04574 -4.84843,3.06854 -8.28528,3.06854 h -10.2495 c -0.40915,0 -0.6134,-0.20476 -0.6134,-0.61391 V 68.864464 c 0,-0.409149 0.20425,-0.613916 0.6134,-0.613916 z"
+                    />
+                </g>
+                <path
+                    class="brand-ink"
+                    transform="translate(184 109) scale(0.048828125 -0.048828125)"
+                    d="M148 -418V1118H362V936H380Q400 971 435.5 1017.0Q471 1063 534.5 1097.5Q598 1132 703 1132Q837 1132 942.5 1064.0Q1048 996 1109.0 867.0Q1170 738 1170 556Q1170 376 1110.0 246.5Q1050 117 944.5 47.5Q839 -22 703 -22Q602 -22 537.5 12.5Q473 47 436.5 93.0Q400 139 380 175H368V-418ZM654 165Q750 165 815.0 217.0Q880 269 912.5 358.0Q945 447 945 558Q945 668 912.5 755.5Q880 843 815.5 894.0Q751 945 654 945Q560 945 495.0 896.5Q430 848 397.0 761.5Q364 675 364 558Q364 442 397.5 353.5Q431 265 496.0 215.0Q561 165 654 165Z"
+                />
+                <path
+                    class="brand-ink"
+                    transform="translate(241.81640625 109) scale(0.048828125 -0.048828125)"
+                    d="M148 0V1118H361V938H373Q404 1030 481.0 1082.0Q558 1134 656 1134Q677 1134 704.0 1132.5Q731 1131 749 1128V918Q737 922 703.0 926.0Q669 930 634 930Q558 930 497.0 898.0Q436 866 402.0 809.5Q368 753 368 679V0Z"
+                />
+                <path
+                    class="brand-ink"
+                    transform="translate(276.48828125 109) scale(0.048828125 -0.048828125)"
+                    d="M618 -23Q461 -23 343.5 49.0Q226 121 161.0 251.0Q96 381 96 553Q96 727 161.0 857.5Q226 988 343.5 1060.0Q461 1132 618 1132Q776 1132 893.5 1060.0Q1011 988 1076.0 857.5Q1141 727 1141 553Q1141 381 1076.0 251.0Q1011 121 893.5 49.0Q776 -23 618 -23ZM618 163Q720 163 786.5 216.5Q853 270 885.5 358.5Q918 447 918 553Q918 660 885.5 749.5Q853 839 786.5 892.5Q720 946 618 946Q517 946 451.0 892.5Q385 839 352.5 750.0Q320 661 320 553Q320 447 352.5 358.5Q385 270 451.0 216.5Q517 163 618 163Z"
+                />
+                <path
+                    class="brand-ink"
+                    transform="translate(332.888671875 109) scale(0.048828125 -0.048828125)"
+                    d="M148 0V1118H357L363 859H346Q370 954 420.0 1015.0Q470 1076 537.0 1106.5Q604 1137 677 1137Q799 1137 874.0 1061.5Q949 986 975 851H947Q969 943 1023.0 1007.0Q1077 1071 1153.5 1104.0Q1230 1137 1317 1137Q1416 1137 1496.5 1094.0Q1577 1051 1624.0 966.0Q1671 881 1671 754V0H1451V732Q1451 844 1388.5 894.0Q1326 944 1241 944Q1172 944 1122.0 915.0Q1072 886 1045.0 834.5Q1018 783 1018 716V0H801V746Q801 836 743.5 890.0Q686 944 597 944Q536 944 483.5 915.5Q431 887 399.5 831.5Q368 776 368 695V0Z"
+                />
+                <path
+                    class="brand-ink"
+                    transform="translate(417.70703125 109) scale(0.048828125 -0.048828125)"
+                    d="M148 -418V1118H362V936H380Q400 971 435.5 1017.0Q471 1063 534.5 1097.5Q598 1132 703 1132Q837 1132 942.5 1064.0Q1048 996 1109.0 867.0Q1170 738 1170 556Q1170 376 1110.0 246.5Q1050 117 944.5 47.5Q839 -22 703 -22Q602 -22 537.5 12.5Q473 47 436.5 93.0Q400 139 380 175H368V-418ZM654 165Q750 165 815.0 217.0Q880 269 912.5 358.0Q945 447 945 558Q945 668 912.5 755.5Q880 843 815.5 894.0Q751 945 654 945Q560 945 495.0 896.5Q430 848 397.0 761.5Q364 675 364 558Q364 442 397.5 353.5Q431 265 496.0 215.0Q561 165 654 165Z"
+                />
+                <path
+                    class="brand-ink"
+                    transform="translate(475.5234375 109) scale(0.048828125 -0.048828125)"
+                    d="M626 1118V939H20V1118ZM183 1384H403V302Q403 235 431.5 203.5Q460 172 525 172Q542 172 570.0 176.0Q598 180 618 184L657 8Q622 -4 582.0 -9.5Q542 -15 503 -15Q351 -15 267.0 63.5Q183 142 183 284Z"
+                />
+                <path
+                    class="brand-blue"
+                    transform="translate(505.556640625 109) scale(0.048828125 -0.048828125)"
+                    d="M754 -19Q663 -19 600.0 12.0Q537 43 497.5 88.5Q458 134 437 179H423V0H128V1490H428V930H437Q458 974 496.5 1021.0Q535 1068 598.0 1100.0Q661 1132 756 1132Q880 1132 983.0 1068.0Q1086 1004 1147.5 876.0Q1209 748 1209 557Q1209 371 1149.0 242.5Q1089 114 986.0 47.5Q883 -19 754 -19ZM662 222Q740 222 793.5 265.0Q847 308 874.5 384.0Q902 460 902 558Q902 656 874.5 731.0Q847 806 794.0 849.0Q741 892 662 892Q585 892 531.0 850.5Q477 809 449.0 734.5Q421 660 421 558Q421 457 449.5 381.5Q478 306 532.0 264.0Q586 222 662 222Z"
+                />
+                <path
+                    class="brand-blue"
+                    transform="translate(564.59375 109) scale(0.048828125 -0.048828125)"
+                    d="M628 -22Q460 -22 337.0 50.5Q214 123 147.5 252.5Q81 382 81 554Q81 728 147.5 857.5Q214 987 337.0 1059.5Q460 1132 628 1132Q797 1132 919.5 1059.5Q1042 987 1108.5 857.5Q1175 728 1175 554Q1175 382 1108.5 252.5Q1042 123 919.5 50.5Q797 -22 628 -22ZM628 214Q708 214 762.0 258.5Q816 303 843.0 380.5Q870 458 870 555Q870 654 843.0 731.0Q816 808 762.0 852.0Q708 896 628 896Q548 896 494.5 852.0Q441 808 414.0 731.0Q387 654 387 555Q387 458 414.0 380.5Q441 303 494.5 258.5Q548 214 628 214Z"
+                />
+                <path
+                    class="brand-blue"
+                    transform="translate(621.921875 109) scale(0.048828125 -0.048828125)"
+                    d="M628 -22Q460 -22 337.0 50.5Q214 123 147.5 252.5Q81 382 81 554Q81 728 147.5 857.5Q214 987 337.0 1059.5Q460 1132 628 1132Q797 1132 919.5 1059.5Q1042 987 1108.5 857.5Q1175 728 1175 554Q1175 382 1108.5 252.5Q1042 123 919.5 50.5Q797 -22 628 -22ZM628 214Q708 214 762.0 258.5Q816 303 843.0 380.5Q870 458 870 555Q870 654 843.0 731.0Q816 808 762.0 852.0Q708 896 628 896Q548 896 494.5 852.0Q441 808 414.0 731.0Q387 654 387 555Q387 458 414.0 380.5Q441 303 494.5 258.5Q548 214 628 214Z"
+                />
+                <path
+                    class="brand-blue"
+                    transform="translate(679.25 109) scale(0.048828125 -0.048828125)"
+                    d="M400 327V688H445L811 1118H1158L675 557H604ZM128 0V1490H428V0ZM826 0 490 490 691 703 1179 0Z"
+                /></svg
+            ><span class="masthead-host">{{hostname}}</span>
+        </header>
+        <main class="card">
+            <section data-state="loading">
+                <div class="progress">
+                    <span class="spinner" aria-hidden="true"></span>
+                    <h1 tabindex="-1">
+                        <span data-lang="en">Checking your invitation</span
+                        ><span data-lang="cs">Kontrolujeme pozvánku</span>
+                    </h1>
+                </div>
+                <noscript>
+                    <p data-lang="en">
+                        This page needs JavaScript to create a passkey. Turn it on and reload the page.
+                    </p>
+                    <p data-lang="cs">
+                        Tato stránka potřebuje JavaScript, aby mohla vytvořit přístupový klíč. Zapněte ho a stránku
+                        načtěte znovu.
+                    </p>
+                </noscript>
+            </section>
+
+            <section data-state="valid" hidden>
+                <h1 tabindex="-1">
+                    <span data-lang="en">Join {{hostname}}</span><span data-lang="cs">Připojte se k {{hostname}}</span>
+                </h1>
+                <p data-lang="en">
+                    Your organization invited you to this project. Create a passkey for it; someone in the project then
+                    approves your access.
+                </p>
+                <p data-lang="cs">
+                    Vaše organizace Vás pozvala do tohoto projektu. Vytvořte si pro něj přístupový klíč; někdo z
+                    projektu pak Váš přístup schválí.
+                </p>
+                <p data-lang="en" class="muted">
+                    This project has its own secure address, so your browser asks for one more passkey here.
+                </p>
+                <p data-lang="cs" class="muted">
+                    Tento projekt má vlastní zabezpečenou adresu, a tak si tu prohlížeč řekne o ještě jeden přístupový
+                    klíč.
+                </p>
+                <div class="actions">
+                    <button type="button" class="button" data-action="create">
+                        <span data-lang="en">Create passkey</span><span data-lang="cs">Vytvořit přístupový klíč</span>
+                    </button>
+                </div>
+            </section>
+
+            <section data-state="waiting" hidden>
+                <div class="progress">
+                    <span class="spinner" aria-hidden="true"></span>
+                    <h1 tabindex="-1">
+                        <span data-lang="en">Waiting for approval</span><span data-lang="cs">Čekáme na schválení</span>
+                    </h1>
+                </div>
+                <p class="join-code" data-join-code></p>
+                <p data-lang="en" class="join-code-hint">Tell this code to the person approving you</p>
+                <p data-lang="cs" class="join-code-hint">Řekněte tento kód tomu, kdo Vás schvaluje</p>
+                <p data-lang="en" class="muted">Keep this page open; it signs you in as soon as you are approved.</p>
+                <p data-lang="cs" class="muted">
+                    Nechte tuto stránku otevřenou; jakmile Vás schválí, sama Vás přihlásí.
+                </p>
+            </section>
+
+            <section data-state="done" hidden>
+                <div class="progress">
+                    <span class="spinner" aria-hidden="true"></span>
+                    <h1 tabindex="-1"><span data-lang="en">You're in</span><span data-lang="cs">Jste uvnitř</span></h1>
+                </div>
+                <p data-lang="en">Opening the project…</p>
+                <p data-lang="cs">Otevíráme projekt…</p>
+                <div class="actions">
+                    <a class="button" href="/" data-next-link
+                        ><span data-lang="en">Open the project</span><span data-lang="cs">Otevřít projekt</span></a
+                    >
+                </div>
+            </section>
+
+            <section data-state="declined" hidden>
+                <h1 tabindex="-1">
+                    <span data-lang="en">Your request was not approved</span
+                    ><span data-lang="cs">Vaše žádost nebyla schválena</span>
+                </h1>
+                <p data-lang="en">
+                    It was declined or it expired. Ask the person who invited you, then open the team again from the
+                    dashboard.
+                </p>
+                <p data-lang="cs">
+                    Byla zamítnuta nebo vypršela. Zeptejte se toho, kdo Vás pozval, a pak tým znovu otevřete z nástěnky.
+                </p>
+            </section>
+
+            <section data-state="missing" hidden>
+                <h1 tabindex="-1">
+                    <span data-lang="en">This page needs your invitation link</span
+                    ><span data-lang="cs">Tato stránka potřebuje odkaz z pozvánky</span>
+                </h1>
+                <p data-lang="en">
+                    Open the team from your organization’s dashboard; it brings you here with the link.
+                </p>
+                <p data-lang="cs">Otevřete tým z nástěnky Vaší organizace; ta Vás sem pošle i s odkazem.</p>
+            </section>
+
+            <section data-state="invalid" hidden>
+                <h1 tabindex="-1">
+                    <span data-lang="en">This invitation link does not work</span
+                    ><span data-lang="cs">Tento odkaz z pozvánky nefunguje</span>
+                </h1>
+                <p data-lang="en">
+                    The project could not check it. Open the team again from your organization’s dashboard for a new
+                    link.
+                </p>
+                <p data-lang="cs">
+                    Projekt ho nedokázal ověřit. Pro nový odkaz otevřete tým znovu z nástěnky Vaší organizace.
+                </p>
+            </section>
+
+            <section data-state="expired" hidden>
+                <h1 tabindex="-1">
+                    <span data-lang="en">This invitation link has expired</span
+                    ><span data-lang="cs">Platnost odkazu z pozvánky vypršela</span>
+                </h1>
+                <p data-lang="en">
+                    Links work for 15 minutes. Open the team again from your organization’s dashboard for a new link.
+                </p>
+                <p data-lang="cs">
+                    Odkazy platí 15 minut. Pro nový odkaz otevřete tým znovu z nástěnky Vaší organizace.
+                </p>
+            </section>
+
+            <section data-state="used" hidden>
+                <h1 tabindex="-1">
+                    <span data-lang="en">This invitation link was already used</span
+                    ><span data-lang="cs">Tento odkaz z pozvánky už byl použit</span>
+                </h1>
+                <p data-lang="en">
+                    Each link works once. Open the team again from your organization’s dashboard for a new link.
+                </p>
+                <p data-lang="cs">
+                    Každý odkaz funguje jen jednou. Pro nový odkaz otevřete tým znovu z nástěnky Vaší organizace.
+                </p>
+            </section>
+
+            <section data-state="already-member" hidden>
+                <h1 tabindex="-1">
+                    <span data-lang="en">You already have access</span><span data-lang="cs">Přístup už máte</span>
+                </h1>
+                <p data-lang="en">Sign in with the passkey you created for this project.</p>
+                <p data-lang="cs">Přihlaste se přístupovým klíčem, který jste pro tento projekt vytvořili.</p>
+                <div class="actions">
+                    <a class="button" href="/auth/sign-in"
+                        ><span data-lang="en">Sign in</span><span data-lang="cs">Přihlásit se</span></a
+                    >
+                </div>
+            </section>
+
+            <section data-state="full" hidden>
+                <h1 tabindex="-1">
+                    <span data-lang="en">Too many people are waiting for approval</span
+                    ><span data-lang="cs">Na schválení čeká příliš mnoho lidí</span>
+                </h1>
+                <p data-lang="en">Ask someone in the project to handle the pending requests, then try again.</p>
+                <p data-lang="cs">Požádejte někoho z projektu, ať vyřídí čekající žádosti, a pak to zkuste znovu.</p>
+                <div class="actions">
+                    <button type="button" class="button" data-action="retry">
+                        <span data-lang="en">Try again</span><span data-lang="cs">Zkusit znovu</span>
+                    </button>
+                </div>
+            </section>
+
+            <section data-state="not-verified" hidden>
+                <h1 tabindex="-1">
+                    <span data-lang="en">The project did not accept this passkey</span
+                    ><span data-lang="cs">Projekt tento přístupový klíč nepřijal</span>
+                </h1>
+                <p data-lang="en">
+                    Try again; if it keeps failing, open the team again from your organization’s dashboard for a new
+                    link.
+                </p>
+                <p data-lang="cs">
+                    Zkuste to znovu. Pokud to stále nejde, pro nový odkaz otevřete tým znovu z nástěnky Vaší organizace.
+                </p>
+                <div class="actions">
+                    <button type="button" class="button" data-action="retry">
+                        <span data-lang="en">Try again</span><span data-lang="cs">Zkusit znovu</span>
+                    </button>
+                </div>
+            </section>
+
+            <section data-state="prompt" hidden>
+                <div class="progress">
+                    <span class="spinner" aria-hidden="true"></span>
+                    <h1 tabindex="-1">
+                        <span data-lang="en">Waiting for your passkey</span
+                        ><span data-lang="cs">Čekáme na přístupový klíč</span>
+                    </h1>
+                </div>
+                <p data-lang="en">Confirm on your device: fingerprint, face, PIN or security key.</p>
+                <p data-lang="cs">
+                    Potvrďte to na svém zařízení: otiskem prstu, obličejem, PINem nebo bezpečnostním klíčem.
+                </p>
+                <div class="actions">
+                    <button type="button" class="button" data-action="reopen">
+                        <span data-lang="en">Reopen passkey prompt</span><span data-lang="cs">Znovu otevřít výzvu</span>
+                    </button>
+                </div>
+            </section>
+
+            <section data-state="cancelled" hidden>
+                <h1 tabindex="-1">
+                    <span data-lang="en">The passkey was not created</span
+                    ><span data-lang="cs">Přístupový klíč nebyl vytvořen</span>
+                </h1>
+                <p data-lang="en">The passkey prompt was closed or timed out. Try again when you are ready.</p>
+                <p data-lang="cs">
+                    Výzva k vytvoření klíče byla zavřena nebo vypršela. Zkuste to znovu, až budete připraveni.
+                </p>
+                <div class="actions">
+                    <button type="button" class="button" data-action="retry">
+                        <span data-lang="en">Try again</span><span data-lang="cs">Zkusit znovu</span>
+                    </button>
+                </div>
+            </section>
+
+            <section data-state="unsupported" hidden>
+                <h1 tabindex="-1">
+                    <span data-lang="en">This browser cannot create passkeys</span
+                    ><span data-lang="cs">Tento prohlížeč neumí vytvořit přístupový klíč</span>
+                </h1>
+                <p data-lang="en">Any one of these works:</p>
+                <p data-lang="cs">Postačí kterákoli z těchto možností:</p>
+                <ul data-lang="en">
+                    <li>Windows Hello with a PIN, on most Windows 10 and 11 PCs</li>
+                    <li>
+                        A password manager that stores passkeys, such as 1Password, Bitwarden or Google Password Manager
+                        in Chrome
+                    </li>
+                    <li>A phone nearby: choose the phone option in the browser's prompt and confirm on the phone</li>
+                    <li>A security key over USB or NFC</li>
+                </ul>
+                <ul data-lang="cs">
+                    <li>Windows Hello s PINem, na většině počítačů s Windows 10 a 11</li>
+                    <li>
+                        Správce hesel, který ukládá přístupové klíče, například 1Password, Bitwarden nebo Správce hesel
+                        Google v Chromu
+                    </li>
+                    <li>Telefon poblíž: ve výzvě prohlížeče zvolte telefon a potvrďte to na něm</li>
+                    <li>Bezpečnostní klíč přes USB nebo NFC</li>
+                </ul>
+                <div class="actions">
+                    <button type="button" class="button" data-action="retry">
+                        <span data-lang="en">Try again</span><span data-lang="cs">Zkusit znovu</span>
+                    </button>
+                </div>
+            </section>
+
+            <section data-state="rate-limited" hidden>
+                <h1 tabindex="-1">
+                    <span data-lang="en">Too many attempts</span><span data-lang="cs">Příliš mnoho pokusů</span>
+                </h1>
+                <p data-lang="en">Wait a minute and try again.</p>
+                <p data-lang="cs">Počkejte chvíli a zkuste to znovu.</p>
+                <div class="actions">
+                    <button type="button" class="button" data-action="retry">
+                        <span data-lang="en">Try again</span><span data-lang="cs">Zkusit znovu</span>
+                    </button>
+                </div>
+            </section>
+
+            <section data-state="failed" hidden>
+                <h1 tabindex="-1">
+                    <span data-lang="en">The passkey did not work</span
+                    ><span data-lang="cs">Přístupový klíč nefungoval</span>
+                </h1>
+                <p data-lang="en">
+                    Your device could not finish the passkey step. Try again, or use another device or a security key.
+                </p>
+                <p data-lang="cs">
+                    Zařízení krok s přístupovým klíčem nedokončilo. Zkuste to znovu, nebo použijte jiné zařízení či
+                    bezpečnostní klíč.
+                </p>
+                <div class="actions">
+                    <button type="button" class="button" data-action="retry">
+                        <span data-lang="en">Try again</span><span data-lang="cs">Zkusit znovu</span>
+                    </button>
+                </div>
+            </section>
+
+            <section data-state="offline" hidden>
+                <h1 tabindex="-1">
+                    <span data-lang="en">Cannot reach the project</span
+                    ><span data-lang="cs">Projekt není dostupný</span>
+                </h1>
+                <p data-lang="en">Check your connection and try again.</p>
+                <p data-lang="cs">Zkontrolujte připojení a zkuste to znovu.</p>
+                <div class="actions">
+                    <button type="button" class="button" data-action="retry">
+                        <span data-lang="en">Try again</span><span data-lang="cs">Zkusit znovu</span>
+                    </button>
+                </div>
+            </section>
+
+            <section data-state="error" hidden>
+                <h1 tabindex="-1">
+                    <span data-lang="en">The project could not answer</span
+                    ><span data-lang="cs">Projekt nemohl odpovědět</span>
+                </h1>
+                <p data-lang="en">It returned an error. Try again in a moment.</p>
+                <p data-lang="cs">Vrátil chybu. Zkuste to za chvíli znovu.</p>
+                <div class="actions">
+                    <button type="button" class="button" data-action="retry">
+                        <span data-lang="en">Try again</span><span data-lang="cs">Zkusit znovu</span>
+                    </button>
+                </div>
+            </section>
+        </main>
+        <p class="visually-hidden" role="status" aria-live="polite" data-announcer></p>
+    </body>
+</html>
