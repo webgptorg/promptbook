@@ -50,6 +50,6 @@ npm --prefix apps/desktop run package:macos
 bash apps/desktop/test/macos-dmg.sh apps/desktop/release/Promptbook-*-macos-*-unsigned.dmg
 ```
 
-The test mounts the actual DMG and runs the existing desktop fixture from a copy of its app with the bundled runtime. Local and Check workflow builds use an ad-hoc signature. A release prerelease can use an explicitly named `-unsigned.dmg` when all Apple signing settings are absent. Gatekeeper may block opening those test builds from a browser download.
+The test mounts the actual DMG and runs the existing desktop fixture from a copy of its app with the bundled runtime. Local and Check workflow builds use an ad-hoc signature. A release, stable or prerelease, uses an explicitly named `-unsigned.dmg` when all Apple signing settings are absent. Gatekeeper may block opening those test builds from a browser download.
 
-For Developer ID releases, configure the GitHub Actions secrets `MAC_CSC_LINK` (base64-encoded Developer ID Application certificate export), `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`. The release job signs and notarizes both the app and its DMG, validates both tickets, and publishes the verified artifacts and checksums. Stable builds require all five settings.
+For Developer ID releases, configure the GitHub Actions secrets `MAC_CSC_LINK` (base64-encoded Developer ID Application certificate export), `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`. The release job signs and notarizes both the app and its DMG, validates both tickets, and publishes the verified artifacts and checksums. A partial set of these settings fails the release build.

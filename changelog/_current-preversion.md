@@ -10,6 +10,10 @@
 
 - An owner can explicitly switch a private Wallet sign-in to the primary desktop of a supported interactive engine host. Returning from the desktop goes back to the same reserved tab. Only a separate, verified tab hand-back can complete a pending login.
 
+- Run the release check's macOS shards on `macos-15`, like the macOS desktop and helper jobs. `macos-latest` moved to the macOS 26 image, and in 0.119.0-177 GitHub never assigned a runner to the second macOS shard in three attempts, so nothing was published.
+
+- Publish macOS DMGs for stable releases without Apple credentials. Like prereleases, a stable release without any Apple signing secrets ships the clearly labelled, ad-hoc signed `Promptbook-<version>-macos-<arch>-unsigned.dmg`, and the desktop app offers it as an update, labelled **Unsigned macOS build**. A partial signing configuration still fails the release. Before, a stable release without credentials failed its macOS jobs, which also held back its Windows installer.
+
 # Unreleased
 
 - Build the private App UI for each tagged desktop release. GitHub Actions was treating the release tag as the selector value, sending Windows and macOS installer builds to a base-branch artifact that did not exist.

@@ -42,7 +42,7 @@ Build one final drag-to-Applications DMG per architecture on native Apple Silico
 
 Before uploading, mount each DMG, copy its application and check the bundled CLI version and architecture, npm, the real Electron PTY and shared client behavior. Upload both DMGs with architecture and version in their filenames and a separate SHA-256 for each. Promote the exact files that passed both native smoke tests, without a second package build. Download and verify each published asset against its checksum. Manual full checks still exercise both architectures without using release signing credentials.
 
-Stable macOS releases require Developer ID signing and Apple notarization with stapled tickets. A prerelease can use a clearly labelled `-unsigned.dmg` candidate with an ad-hoc signature when Apple credentials are absent. An incomplete signing configuration or failed signing or notarization fails the macOS job.
+With Apple credentials, macOS releases use Developer ID signing and Apple notarization with stapled tickets. When all Apple credentials are absent, a release (stable or prerelease) uses a clearly labelled `-unsigned.dmg` with an ad-hoc signature. An incomplete signing configuration or failed signing or notarization fails the macOS job.
 
 ### Additional Android release artifact
 

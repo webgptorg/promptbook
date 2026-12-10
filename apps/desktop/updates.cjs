@@ -16,7 +16,7 @@ function installer(release, version, platform, arch) {
           : [];
     for (const name of names) {
         const asset = (release.assets || []).find((item) => item.name === name && item.state === 'uploaded' && item.size > 0);
-        if (asset && (!name.endsWith('-unsigned.dmg') || version.split('+')[0].includes('-'))) return { name, unsigned: name.endsWith('-unsigned.dmg'), url: `https://github.com/webgptorg/promptbook/releases/download/${encodeURIComponent(release.tag_name)}/${encodeURIComponent(name)}` };
+        if (asset) return { name, unsigned: name.endsWith('-unsigned.dmg'), url: `https://github.com/webgptorg/promptbook/releases/download/${encodeURIComponent(release.tag_name)}/${encodeURIComponent(name)}` };
     }
     return undefined;
 }

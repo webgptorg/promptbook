@@ -50,6 +50,10 @@ test('desktop discovery: requires an uploaded installer for the actual platform 
     const unsigned = await desktop('0.119.0-1', [release('0.120.0-1', { unsigned: true })], { platform: 'darwin', arch: 'arm64' }).check();
     assert.equal(unsigned.available.unsigned, true);
     assert.match(unsigned.available.url, /arm64-unsigned\.dmg$/);
+    // Without Apple credentials a stable release ships only the labelled ad-hoc DMG; it is still offered (0.119.0).
+    const stableUnsigned = await desktop('0.119.0-177', [release('0.119.0', { unsigned: true })], { platform: 'darwin', arch: 'arm64' }).check();
+    assert.equal(stableUnsigned.available.version, '0.119.0');
+    assert.equal(stableUnsigned.available.unsigned, true);
     const unfinished = release('0.120.0');
     unfinished.assets.forEach((asset) => { asset.state = 'open'; });
     assert.equal((await desktop('0.119.0', [unfinished]).check()).status, 'current');
