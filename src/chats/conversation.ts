@@ -551,7 +551,7 @@ export async function voiceContext(context: ConversationContext, stored: StoredC
         `## Your role\n\n${renderAgentInstructions(await chatAgentWithKnowledge(context, stored, agent)) || '_No additional instructions._'}`,
         projectInstructions ? `## Project instructions (${contextFile})\n\n${projectInstructions.slice(0, 16_000)}` : '',
         chat.links.length ? `## Linked Books\n\n${chat.links.join(', ')}` : '',
-        `## Conversation so far\n\n${transcript || '_No messages yet._'}`,
+        `## Conversation so far\n\nFile attachments in this transcript are relative to the chat Book at \`${stored.relativePath}\`.\n\n${transcript || '_No messages yet._'}`,
         [
             '## How to answer',
             '',
@@ -622,7 +622,7 @@ export async function replyInChat(context: ConversationContext, chatName: string
         `## Your role\n\n${renderAgentInstructions(composed) || '_No additional instructions._'}`,
         projectInstructions ? `## Project instructions (${contextFile})\n\n${projectInstructions.slice(0, 16_000)}` : '',
         chat.links.length ? `## Linked Books\n\n${chat.links.join(', ')}` : '',
-        `## Conversation so far\n\n${transcript}`,
+        `## Conversation so far\n\nFile attachments in this transcript are relative to the chat Book at \`${stored.relativePath}\`.\n\n${transcript}`,
         [
             '## How to answer',
             '',
