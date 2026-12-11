@@ -12,6 +12,8 @@
 
 # Unreleased
 
+- Add file paste and drop to App chat and the browser setup brief. Chat uploads become ordinary project chat assets once sent; the Console accepts copied file lists and terminal drops, and the native setup wizard accepts pasted or dropped files without adding a button.
+
 - Watch or take over a task’s browser tab from its chat or task. The engine can keep an unfinished draft open in the very same tab while the user reviews it. Closing the viewer does not return control, and continuing never treats a handoff as permission to submit.
 
 - Build the private App UI for each tagged desktop release. GitHub Actions was treating the release tag as the selector value, sending Windows and macOS installer builds to a base-branch artifact that did not exist.
