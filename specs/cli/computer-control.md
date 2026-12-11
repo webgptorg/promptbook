@@ -55,8 +55,11 @@ per-click approvals or change the agent's existing project/task authority.
 | Tool disable/remove | Cancel current access and latch session stop | Stop | Enable if necessary and explicit human resume |
 | Engine pause/stop, lock, sleep, session or permission loss | Stop; invalidate pending coordinates | No agent capture while unavailable | Revalidate availability and observe again; deliberate human pause remains |
 
-The native always-on-top bar names project, agent and actual control state, with pause/return and immediate emergency
-stop. It is part of the helper, not the Console. Input requires an acknowledged visible indicator and physical-input
+The native always-on-top capsule uses `Promptbook · <agent name>`, shows the current control state and exposes
+pause/return and immediate emergency stop. Project attribution remains available in the capsule's tooltips. The
+capsule and the shared-pointer halo belong to the native helper, not the Console. When the Desktop Console is open,
+its system tray or menu bar icon mirrors the engine's control state and actions. An npm-only CLI installation does
+not install the Desktop Console or its icon. The native controls remain available while the engine is using the desktop. Input requires an acknowledged visible indicator and physical-input
 monitoring. A lost/closed helper, failed input monitor or unavailable indicator fails closed. Tagged synthetic events
 do not count as physical human activity. Real movement follows a smooth interruptible path rather than teleporting
 under an animated overlay. Interruption does not imply rollback of already-delivered input.

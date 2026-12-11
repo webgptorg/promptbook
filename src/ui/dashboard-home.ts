@@ -11,6 +11,8 @@ import { renderPanel, sideBySide, type PanelTone } from './panels.js';
 import type { HitBox, PointerLegendPainter } from './pointer-targets.js';
 import { symbols, type TerminalProfile } from './terminal.js';
 import { appTileLines } from './app-connection.js';
+import { renderBriefMarkdown } from './brief-markdown.js';
+import { pendingBrowserHandoffs, waitingChatTargets } from './browser-handoffs.js';
 
 /**
  * Tiles of the dashboard home screen; each opens the dashboard page of its domain.
@@ -265,13 +267,15 @@ export function tileLines(snapshot: ServiceSnapshot, tile: HomeTile, terminal: T
             ];
         }
         case 'chats': {
-            const waiting = snapshot.chats.waiting;
-            const first = waiting[0];
+            const waiting = waitingChatTargets(snapshot);
+            const first = snapshot.chats.waiting[0];
+            const handoffs = pendingBrowserHandoffs(snapshot).filter((handoff) => handoff.chat || handoff.chatId);
             return [
                 waiting.length ? style.warning(`${marks.warn} ${waiting.length} waiting for you`) : style.muted('Nobody waits for you'),
                 ...(first ? [`${style.bold(first.awaiting?.sender ?? first.agent ?? 'An agent')}: ${(first.awaiting?.text ?? first.name).split('\n')[0]}`] : []),
+                ...(handoffs.length ? [style.warning(`${handoffs.length} browser handoff${handoffs.length === 1 ? '' : 's'}`)] : []),
                 style.muted(`${snapshot.chats.total} chat${snapshot.chats.total === 1 ? '' : 's'}${snapshot.chats.unread ? ` · ${snapshot.chats.unread} unread` : ''}`),
-                style.muted(waiting.length ? 'A answer · C new chat' : 'C new chat'),
+                style.muted(waiting.length ? 'A open waiting chat · C new chat' : 'C new chat'),
             ];
         }
         case 'tasks': {
@@ -281,6 +285,7 @@ export function tileLines(snapshot: ServiceSnapshot, tile: HomeTile, terminal: T
                 [snapshot.queue.filter(isStandaloneTaskWait).length, 'waiting for you'],
                 [snapshot.queue.filter((task) => task.readiness === 'awaiting-user' && (task.waitingWallet || task.waitingFor?.kind === 'wallet')).length, 'waiting on Wallet'],
                 [snapshot.queue.filter((task) => task.readiness === 'awaiting-user' && (task.waitingChat || task.waitingFor?.kind === 'chat-question')).length, 'waiting in Chats'],
+                [pendingBrowserHandoffs(snapshot).length, 'browser handoffs'],
                 [count(['blocked', 'failed', 'needs-recovery', 'incompatible', 'not-ready', 'placeholder']), 'blocked'],
                 [count(['waiting-until', 'waiting-dependency']), 'later'],
             ].filter(([value]) => value) as Array<[number, string]>;
@@ -502,7 +507,7 @@ export function renderHome(
 }
 
 /**
- * The brief wrapped to the home width: its original time, the paragraph and its generation state (or an honest
+ * The brief wrapped to the home width: its original time, Markdown and its generation state (or an honest
  * explanation of its absence).
  *
  * @private terminal dashboard home
@@ -512,14 +517,24 @@ export function briefText(snapshot: Pick<ServiceSnapshot, 'report'>, terminal: T
     const report = snapshot.report;
     const brief = report?.brief;
     const state = report?.generating ? 'updating…' : [report?.requestedAt ? 'refresh requested' : '', ...(report ? briefRecoveryParts(report, false) : [])].filter(Boolean).join(' · ');
-    const text = brief
-        ? `${style.muted(formatShortTime(Date.parse(brief.at)))} ${brief.text.replace(/\s+/g, ' ')}${state ? style.muted(` · ${state}`) : ''}`
-        : style.muted(report ? (report.state === 'unreadable' ? `The project brief cannot be read (${report.problem ?? 'report.book'}).` : `No project brief yet${state ? ` (${state})` : ''} · J R asks Chatter for one.`) : 'This engine does not report a project brief.');
-    return wrap(text, width - 2);
+    if (!brief) {
+        const text = report ? (report.state === 'unreadable' ? `The project brief cannot be read (${report.problem ?? 'report.book'}).` : `No project brief yet${state ? ` (${state})` : ''} · J R asks Chatter for one.`) : 'This engine does not report a project brief.';
+        return wrap(style.muted(text), width - 2);
+    }
+    const prefix = style.muted(formatShortTime(Date.parse(brief.at))) + ' ';
+    const lines = renderBriefMarkdown(brief.text, style, terminal.unicode, width - 2 - stringWidth(prefix));
+    lines[0] = prefix + lines[0];
+    if (state) {
+        const stateText = style.muted(` · ${state}`);
+        const last = lines.length - 1;
+        if (stringWidth(lines[last]! + stateText) <= width - 2) lines[last] += stateText;
+        else lines.push(...wrap(style.muted(state), width - 2));
+    }
+    return lines;
 }
 
 /**
- * The saved project brief beneath the identity: Chatter's last complete paragraph with its original time, wrapped to
+ * The saved project brief beneath the identity: Chatter's last complete message with its original time, wrapped to
  * the reserved rows; clipping is labelled with how to read it whole. A missing brief is said honestly.
  *
  * @private terminal dashboard home

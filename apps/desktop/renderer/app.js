@@ -190,14 +190,15 @@ async function removeTerminal(id) {
 
 /** A second presentation of the original CLI prompt, with no duplicated setup state machine. */
 function renderPrompt() {
-    const item = terminals.get(activeTerminal);
+    const terminalId = activeTerminal;
+    const item = terminals.get(terminalId);
     const prompt = item?.prompt;
     const pane = $('prompt-pane');
     pane.hidden = !prompt;
     if (!prompt) { pane.replaceChildren(); requestAnimationFrame(() => { layout(); if (mode === 'terminal') item?.term.focus(); }); return; }
     if (prompt.kind === 'harness-login') {
         const cancel = async (action) => {
-            try { await api.answer(activeTerminal, prompt.id, { action }); }
+            try { await api.answer(terminalId, prompt.id, { action }); }
             catch (error) { notice(error.message, true); }
         };
         const login = prompt.login;
@@ -225,7 +226,14 @@ function renderPrompt() {
         controls.push(secret);
         form.append(secret);
     } else if (prompt.kind === 'text') {
-        rich = createRichInput({ initial: Array.isArray(prompt.initial) ? prompt.initial : [], singleLine: prompt.singleLine, placeholder: prompt.placeholder || '', question: prompt.question, clipboardImage: () => api.clipboardImage().catch((error) => { notice(error.message, true); return []; }) });
+        rich = createRichInput({
+            initial: Array.isArray(prompt.initial) ? prompt.initial : [],
+            singleLine: prompt.singleLine,
+            placeholder: prompt.placeholder || '',
+            question: prompt.question,
+            captureAttachment: prompt.attachments !== false && !prompt.singleLine ? (file) => api.captureAttachment(file) : undefined,
+            onAttachmentError: (error) => notice(error.message, true),
+        });
         controls.push(rich.field);
         form.append(rich.field);
         if (prompt.attachments !== false && !prompt.singleLine) form.append(element('button', { type: 'button', onclick: async () => rich.attach(await api.chooseAttachments()) }, 'Attach files…'));
@@ -263,7 +271,12 @@ function renderPrompt() {
     const send = async (answer) => {
         try {
             for (const button of form.querySelectorAll('button')) button.disabled = true;
-            await api.answer(activeTerminal, prompt.id, answer);
+            if (rich && (answer.action === 'answer' || answer.action === 'terminal')) {
+                await rich.settled();
+                if (!form.isConnected) return;
+                answer = { ...answer, value: rich.segments() };
+            }
+            await api.answer(terminalId, prompt.id, answer);
             if (item.prompt?.id === prompt.id) { item.prompt = null; renderPrompt(); }
         } catch (error) { notice(error.message, true); for (const button of form.querySelectorAll('button')) button.disabled = false; }
     };

@@ -96,6 +96,10 @@ export type ExecutionHooks = {
     readonly extraTools?: (context: { readonly chats: ReturnType<typeof taskChats>; readonly agent: string; readonly onUserChat: (chat: { chat: string; awaited: number }) => void; readonly onWalletWait: (action: string) => void; readonly trace: TaskTrace; readonly attempt: string; readonly occurrence?: string; readonly methodology?: MethodologyEvidence }) => BridgeTool[];
     /** What this task already recorded as external actions (given to each attempt for reconciliation before retries). */
     readonly actionContext?: () => Promise<string | undefined>;
+    /** The currently reserved browser handoff of this run, even if the user's takeover interrupted the turn. */
+    readonly pendingBrowserHandoff?: () => string | undefined;
+    /** State of this exact handoff. An unknown ID on restart is not a return. */
+    readonly browserHandoff?: (id: string) => { readonly ready: boolean; readonly feedback?: string } | undefined;
     /** State of a Wallet login request this run waits for (undefined: unknown, which never blocks). */
     readonly walletAction?: (id: string) => { readonly state: 'pending' | 'resolved' | 'dismissed'; readonly origin: string } | undefined;
     /** Finalizes evidence that belongs in the result commit (browser recordings of this task). */
@@ -243,6 +247,8 @@ export type ExecutionOutcome =
     | { readonly kind: 'awaiting-user'; readonly chat: string }
     /** Checkpointed until the owner resolves a Wallet login request (protected input, never a chat). */
     | { readonly kind: 'awaiting-wallet'; readonly action: string; readonly origin?: string }
+    /** Checkpointed while the user holds or has been offered the exact browser tab. */
+    | { readonly kind: 'awaiting-browser'; readonly id: string }
     /** Checkpointed until the prerequisite tasks this run created are completed (nobody is asked). */
     | { readonly kind: 'awaiting-task'; readonly tasks: readonly string[] }
     | { readonly kind: 'failed'; readonly reason: string; readonly trace?: string }
@@ -557,6 +563,12 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
         await trace.event('user-reply', { chat: stored.chat.name, at: reply?.at, reply: reply?.text ?? '(resolved without a reply)' });
         await save({ phase: 'executing', waitingChat: undefined, waitingChatMessage: undefined, awaitedMessages: undefined, answerMessage: undefined, chats: [...new Set([...(record.chats ?? []), stored.chat.name])] });
     }
+    if (record.phase === 'awaiting-user' && record.waitingBrowser) {
+        const receipt = hooks.browserHandoff?.(record.waitingBrowser);
+        if (!receipt?.ready) return { kind: 'awaiting-browser', id: record.waitingBrowser };
+        await trace.event('browser-handoff-settled', { runId: record.runId, id: record.waitingBrowser });
+        await save({ phase: 'executing', waitingBrowser: undefined, feedback: receipt.feedback });
+    }
     // Resume a Wallet wait only once its login request was resolved (or dismissed) through the protected interface.
     if (record.phase === 'awaiting-user' && record.waitingWallet) {
         const request = hooks.walletAction?.(record.waitingWallet);
@@ -677,7 +689,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
                 tasksDirectory: toProjectRelative(project.root, environment.tasksDirectory),
                 context: context !== undefined && contextFile ? { name: contextFile, content: context } : undefined,
                 check: check ?? undefined,
-                tools: { team: tools.some((tool) => tool.name === 'consult'), askUser: tools.some((tool) => tool.name === 'ask_user'), prerequisite: tools.some((tool) => tool.name === 'create_prerequisite_task'), browser: tools.some((tool) => tool.name.startsWith('browser_')), computer: tools.some((tool) => tool.name.startsWith('computer_')), claimFiles: tools.some((tool) => tool.name === 'claim_files'), wallet: tools.some((tool) => tool.name === 'wallet_login'), actions: tools.some((tool) => tool.name === 'record_external_action') },
+                tools: { team: tools.some((tool) => tool.name === 'consult'), askUser: tools.some((tool) => tool.name === 'ask_user'), prerequisite: tools.some((tool) => tool.name === 'create_prerequisite_task'), browser: tools.some((tool) => tool.name.startsWith('browser_')), browserHandoff: tools.some((tool) => tool.name === 'browser_offer_handoff'), computer: tools.some((tool) => tool.name.startsWith('computer_')), claimFiles: tools.some((tool) => tool.name === 'claim_files'), wallet: tools.some((tool) => tool.name === 'wallet_login'), actions: tools.some((tool) => tool.name === 'record_external_action') },
                 actions: tools.some((tool) => tool.name === 'record_external_action') ? await hooks.actionContext?.() : undefined,
                 feedback: record.feedback,
                 attempt,
@@ -820,9 +832,20 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
             });
             const history = [...record.history, { attempt, outcome: lastResult.outcome, diagnostic: lastResult.diagnostic, trace: trace.reference, occurrence: record.occurrence, at: new Date().toISOString() }];
             await save({ history, feedback: undefined });
+            // An agent's pending offer parks immediately. An explicit takeover arriving during pacing also
+            // interrupts its wait and is checked again before the browser scope can be closed or reused.
+            let browserHandoff = hooks.pendingBrowserHandoff?.();
             const waitAfterPrompt = setting<number>(settings, 'execution.waitAfterPrompt');
-            if (waitAfterPrompt > 0 && !environment.signal.aborted) await hooks.wait(waitAfterPrompt, { kind: 'pacing', reason: 'Pause after a harness call (--wait-after-prompt).' });
-
+            if (!browserHandoff && waitAfterPrompt > 0 && !environment.signal.aborted)
+                await hooks.wait(waitAfterPrompt, { kind: 'pacing', reason: 'Pause after a harness call (--wait-after-prompt).' });
+            browserHandoff ??= hooks.pendingBrowserHandoff?.();
+            if (browserHandoff) {
+                await save({ phase: 'awaiting-user', waitingBrowser: browserHandoff, attempt: attempt - 1 });
+                hooks.emit({ type: 'phase', phase: 'awaiting-user', detail: 'Browser handoff' });
+                await trace.event('awaiting-browser-handoff', { runId: record.runId, id: browserHandoff });
+                await finishResult('awaiting-user', 'Waiting for browser handoff.');
+                return { kind: 'awaiting-browser', id: browserHandoff };
+            }
             if (lastResult.outcome === 'cancelled' || environment.signal.aborted) {
                 await save({ attempt: attempt - 1 });
                 await trace.event('interrupted', { runId: record.runId, attempt });

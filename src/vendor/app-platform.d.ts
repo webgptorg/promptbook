@@ -20,6 +20,7 @@ export type ContractRoute = {
     readonly summary: string;
     readonly permission: string | null;
     readonly capability?: { readonly id: string; readonly version: number };
+    readonly alternateCapability?: { readonly id: string; readonly version: number };
     readonly params?: ContractSchema;
     readonly query?: ContractSchema;
     readonly body?: { readonly kind: 'json' | 'multipart'; readonly schema: ContractSchema };

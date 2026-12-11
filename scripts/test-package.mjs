@@ -85,6 +85,8 @@ try {
         'dist/service/worker.js',
         'dist/service/supervisor.js',
         'dist/engine/mcp-server.js',
+        'dist/computer/native/macos.swift',
+        'dist/computer/native/windows.ps1',
         'dist/service/spa/index.html',
         'dist/service/spa/app.js',
         'dist/expert/_main.md',
@@ -92,6 +94,11 @@ try {
         'LICENSE.md',
     ]) {
         assert(files.includes(required), `Missing package file: ${required}`);
+    }
+    if ((process.platform === 'darwin' && process.arch === 'arm64') || process.env.PTBK_REQUIRE_NATIVE_HELPER === '1') {
+        for (const required of ['ptbk-computer-control', 'source.sha256']) {
+            assert(files.includes(`dist/computer/native/macos-arm64/${required}`), `Missing packaged Apple Silicon helper file: ${required}`);
+        }
     }
     // The installed engine must not retain the removed remote dashboard entry points or Expert contracts.
     for (const removed of ['dist/service/tunnel.js', 'dist/service/cloudflared.js', 'dist/cli/commands/access.js', 'dist/expert/cli/remote-access.md', 'dist/expert/cli/tunnel-options.md']) {

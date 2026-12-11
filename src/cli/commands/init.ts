@@ -1605,7 +1605,7 @@ export async function initializeProject(context: CommandContext, options: { proj
     const newPurpose = !state.purposeRecorded && Boolean(state.intent) && !(await recordedPurpose(root));
     if (newPurpose && state.intent) {
         const specification = join(root, INITIAL_SPECIFICATION);
-        const { text, files } = await materializeAttachments(state.intent.segments, { directory: join(root, INITIAL_ASSETS), link: (name) => `${INITIAL_ASSETS.split('/').pop()}/${name}` });
+        const { text, files } = await materializeAttachments(state.intent.segments, { directory: join(root, INITIAL_ASSETS), projectRoot: root, link: (name) => `${INITIAL_ASSETS.split('/').pop()}/${name}` });
         await ensureDirectory(dirname(specification));
         await writeFile(specification, text, { flag: 'wx' });
         createdPaths.push(specification, ...files);

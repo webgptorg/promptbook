@@ -7,7 +7,7 @@ import type { BrowserDetailView } from '../engine/snapshot.js';
 import type { TaskTrace } from '../engine/task-trace.js';
 import type { ControlOutcome } from '../service/actions.js';
 import { enabledToolsOf, type BrowserToolRecord } from '../tools/model.js';
-import { browserProfileDirectory, ProjectBrowser, type TaskBrowser } from './browser.js';
+import { browserProfileDirectory, ProjectBrowser, type BrowserTab, type TaskBrowser } from './browser.js';
 import { BrowserPools } from './pool.js';
 import { cleanStaleRecordings } from './recording.js';
 
@@ -206,6 +206,20 @@ export class BrowserFleet {
         return scope;
     }
 
+    /** Only actual connected tab records, including a revision still serving its acquired task. */
+    public async workTabs(): Promise<Array<BrowserTab & { browser: ProjectBrowser; task?: string; reserved: boolean }>> {
+        const browsers = [...new Set([...this.browsers.values(), ...this.draining])].filter((browser) => browser.connected);
+        return (await Promise.all(browsers.map(async (browser) => (await browser.pages().catch(() => [])).map((page) => ({ ...page, browser }))))).flat();
+    }
+
+    /** Park browser work while keeping the exact connection and yielded tab for this run. */
+    public async parkScope(key: string, retained: ProjectBrowser): Promise<void> {
+        const scope = this.scopes.get(key);
+        if (!scope) return;
+        await scope.park(retained);
+        await Promise.all([...this.browsers.values(), ...this.draining].filter((browser) => browser !== retained).map((browser) => browser.endSession(key)));
+    }
+
     /** Ends a task's browser work: its tabs close; connections whose configuration changed meanwhile end when unused. */
     public async endScope(key: string): Promise<void> {
         const scope = this.scopes.get(key);
@@ -331,6 +345,15 @@ export class BrowserScope {
     /** Finalizes the recordings of the browsers this attempt used (before its result commit). */
     public async finishEvidence(): Promise<void> {
         for (const session of this.used) await session.recorder.finish();
+    }
+
+    /** End non-yielded tabs and evidence, retaining this exact browser revision for the resumed task. */
+    public async park(retained: ProjectBrowser): Promise<void> {
+        await this.detach();
+        for (const [name, browser] of this.held) if (browser !== retained) this.held.delete(name);
+        this.held.set(retained.name, retained);
+        this.current = retained.name;
+        await retained.session(this.key).release();
     }
 
     /** Ends recording for the attempt (any outcome). */
