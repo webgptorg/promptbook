@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
  *
  * Usage: `node scripts/vendor-app-platform.mjs <path to a webgptorg/app checkout with bun install done>`
  *
- * Add `--member-profile-only` or `--browser-handoff-only` to refresh focused routes without replacing the base snapshot.
+ * Add `--member-profile-only`, `--browser-handoff-only` or `--project-brief-only` to refresh focused routes without
+ * replacing the engine-pinned base snapshot.
  *
  * The checkout's own code runs only as Bun's bundler input; nothing is executed from it.
  */
@@ -49,6 +50,13 @@ const focused = {
             "import { LIVE_ROUTES } from '../../../packages/engine-api/src/capabilities/live';",
             "import { CHAT_ROUTES } from '../../../packages/engine-api/src/chats';",
             'export const BROWSER_HANDOFF_ROUTES = [LIVE_ROUTES.controlBrowserTab, CHAT_ROUTES.listChatEntries];',
+        ],
+    },
+    '--project-brief-only': {
+        name: 'project-brief',
+        source: [
+            "import { PROJECT_BRIEF_ROUTES as routes } from '../../../packages/engine-api/src/capabilities/project-brief';",
+            'export const PROJECT_BRIEF_ROUTES = Object.values(routes);',
         ],
     },
 }[process.argv[3]];
@@ -118,7 +126,7 @@ for (const name of ['engine-api', 'protocol', 'release-tools', 'gateway-pages'])
 // The declarations are written by hand for the surface the engine uses, so they survive regeneration.
 const declarations = await readFile(join(vendor, 'app-platform.d.ts'), 'utf8');
 // Separately negotiated routes can outlive a re-pin of the base snapshot.
-const profileFiles = await Promise.all(['member-profile.d.ts', 'member-profile.js', 'browser-handoff.d.ts', 'browser-handoff.js'].map(async name => {
+const focusedFiles = await Promise.all(['member-profile', 'browser-handoff', 'project-brief'].flatMap(name => [`${name}.d.ts`, `${name}.js`]).map(async name => {
     const content = await readFile(join(vendor, name)).catch(error => {
         if (error?.code === 'ENOENT') return undefined;
         throw error;
@@ -128,7 +136,7 @@ const profileFiles = await Promise.all(['member-profile.d.ts', 'member-profile.j
 await rm(vendor, { recursive: true, force: true });
 await mkdir(vendor, { recursive: true });
 await writeFile(join(vendor, 'app-platform.d.ts'), declarations);
-for (const { name, content } of profileFiles) if (content !== undefined) await writeFile(join(vendor, name), content);
+for (const { name, content } of focusedFiles) if (content !== undefined) await writeFile(join(vendor, name), content);
 const bundle = await readFile(join(work, 'out', 'app-platform.js'), 'utf8');
 await writeFile(
     join(vendor, 'app-platform.js'),

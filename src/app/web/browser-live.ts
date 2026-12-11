@@ -97,7 +97,11 @@ export class BrowserLive {
     private closed = false;
 
     /** Keep session and work lifetimes separate. A disconnected viewer can reattach briefly. */
-    public constructor(private readonly source: BrowserLiveSource, private readonly allowedOrigin: (origin: string) => boolean) {
+    public constructor(
+        private readonly source: BrowserLiveSource,
+        private readonly allowedOrigin: (origin: string) => boolean,
+        private readonly restrictedChat: (chatId: string) => boolean = () => false,
+    ) {
         this.sweep = setInterval(() => {
             for (const entry of this.sessions.values()) {
                 if (entry.end) {
@@ -112,6 +116,11 @@ export class BrowserLive {
             }
         }, 500);
         this.sweep.unref();
+    }
+
+    /** The chat's own visibility also applies to the browser resources and frames derived from it. */
+    private canSeeWork(actor: Actor | undefined, work: Work): actor is Actor {
+        return canSeeBrowserWork(actor, work) && (!work.chatId || !this.restrictedChat(work.chatId) || actor.permissions.includes('settings.manage'));
     }
 
     /** Distinguish an App task session from a Wallet session before routing a shared operation. */
@@ -139,17 +148,17 @@ export class BrowserLive {
     public async route(id: string, actor: Actor, params: Readonly<Record<string, unknown>>, query: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<ContractResponse> {
         if (!actor.permissions.includes('browser.watch')) return problem('forbidden');
         if (id === 'listBrowserTabs') {
-            const items = (await this.tabs()).filter((tab) => canSeeBrowserWork(actor, tab) && ['chatId', 'taskId', 'runId'].every((key) => !query[key] || tab[key as keyof Work] === query[key]));
+            const items = (await this.tabs()).filter((tab) => this.canSeeWork(actor, tab) && ['chatId', 'taskId', 'runId'].every((key) => !query[key] || tab[key as keyof Work] === query[key]));
             return ok({ items: items.sort((a, b) => b.openedAt.localeCompare(a.openedAt)).slice(0, 50) });
         }
         if (id === 'listBrowserHelpRequests') {
             const resolved = query.status === 'resolved';
-            const items = this.requests().filter((item) => canSeeBrowserWork(actor, item) && (item.status === 'resolved') === resolved);
+            const items = this.requests().filter((item) => this.canSeeWork(actor, item) && (item.status === 'resolved') === resolved);
             return ok({ items: items.sort((a, b) => resolved ? b.updatedAt.localeCompare(a.updatedAt) : a.createdAt.localeCompare(b.createdAt)).slice(0, 100) });
         }
         if (id === 'getBrowserHelpRequest' || id === 'dismissBrowserHelpRequest') {
             const item = this.requests().find((candidate) => candidate.id === params.requestId);
-            if (!item || !canSeeBrowserWork(actor, item)) return problem('not-found');
+            if (!item || !this.canSeeWork(actor, item)) return problem('not-found');
             if (id === 'getBrowserHelpRequest') return ok(item);
             if (!canControl(actor, item)) return problem('forbidden');
             if (item.status !== 'pending') return problem(item.status === 'in-progress' ? 'browser-tab-controlled' : 'browser-help-resolved');
@@ -161,7 +170,7 @@ export class BrowserLive {
         if (id === 'watchBrowserTab' || id === 'controlBrowserTab') {
             const controlling = id === 'controlBrowserTab';
             const tab = (await this.source.tabs()).find((candidate) => candidate.id === params.tabId);
-            if (!tab || !canSeeBrowserWork(actor, tab)) return problem('not-found');
+            if (!tab || !this.canSeeWork(actor, tab)) return problem('not-found');
             const expected = typeof query.expectedRequestId === 'string' ? query.expectedRequestId : undefined;
             if (expected !== undefined && tab.helpRequestId !== expected) return problem('browser-help-resolved');
             if (this.closed || signal.aborted) return problem('unavailable');
@@ -187,7 +196,7 @@ export class BrowserLive {
             return ok(this.resource(entry));
         }
         const entry = this.sessions.get(String(params.sessionId));
-        if (!entry || entry.owner !== actor.sessionId || !canSeeBrowserWork(actor, entry.tab)) return problem('not-found');
+        if (!entry || entry.owner !== actor.sessionId || !this.canSeeWork(actor, entry.tab)) return problem('not-found');
         if (id === 'getBrowserSession') return ok(this.resource(entry));
         if (id === 'takeBrowserControl' || id === 'handBackBrowserTab' || (id === 'endBrowserSession' && entry.lease)) {
             if (!canControl(actor, entry.tab)) return problem('forbidden');
@@ -295,7 +304,7 @@ export class BrowserLive {
         const actor = authenticate(), entry = this.sessions.get(id);
         if (!actor) return refuseUpgrade(socket, 401, 'Unauthorized');
         if (!actor.permissions.includes('browser.watch')) return refuseUpgrade(socket, 403, 'Forbidden');
-        if (!entry || actor.sessionId !== entry.owner || !canSeeBrowserWork(actor, entry.tab)) return refuseUpgrade(socket, 404, 'Not Found');
+        if (!entry || actor.sessionId !== entry.owner || !this.canSeeWork(actor, entry.tab)) return refuseUpgrade(socket, 404, 'Not Found');
         if (entry.end || entry.socket) return refuseUpgrade(socket, 409, 'Conflict');
         if (entry.lease && !entry.lease.session.authorized(entry.lease.grant)) {
             void this.end(entry, 'revoked');
@@ -316,7 +325,7 @@ export class BrowserLive {
         const send = (message: unknown) => { if (active()) channel!.sendText(JSON.stringify(message)); };
         const authorized = (): boolean => {
             const current = authenticate();
-            if (current?.sessionId === entry.owner && canSeeBrowserWork(current, entry.tab) && (!entry.lease || canControl(current, entry.tab))) return true;
+            if (current?.sessionId === entry.owner && this.canSeeWork(current, entry.tab) && (!entry.lease || canControl(current, entry.tab))) return true;
             void this.end(entry, 'revoked');
             return false;
         };

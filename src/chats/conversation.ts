@@ -747,7 +747,7 @@ export type BriefComposition = { readonly text?: string; readonly error?: string
 /**
  * Lets Chatter, the project's spokesperson, write one project brief from ordinary Chatter work context (its Book, the
  * project instructions, the shared status digest and the previous brief), read-only and without a fabricated User
- * message. Its usage is the report chat's own evidence; the caller appends the paragraph to `report.book`.
+ * message. Its usage is the report chat's own evidence; the caller appends the Markdown to `report.book`.
  *
  * @private chats
  */
@@ -770,11 +770,12 @@ export async function composeProjectBrief(context: Pick<ConversationContext, 'pr
         [
             '## How to write it',
             '',
-            '- One short paragraph, normally two to four concise sentences: the meaningful overall situation, important results or current work, the next expected step, and whether a useful human action is needed.',
+            '- Keep it brief: normally two to four concise sentences. Cover the meaningful overall situation, important results or current work, the next expected step, and whether a useful human action is needed.',
+            '- Return Markdown only, without an overall title or sign-off. Use a short paragraph by default; inline emphasis, up to three bullet points, or a small table are welcome when clearer.',
+            '- Use exact Book references for named entities where useful: @Name for a single-word agent, {Full Agent Name} for a multi-word agent, and {Exact Name} for tasks, chats or other project Books. Reuse known names from the digest or Books. Never invent references or add buttons, raw HTML, secret values or private URLs.',
             '- Explain what technical waits mean for the project instead of echoing counters, idle states or error text; keep material blockers and requests visible.',
             '- Never invent progress or routine requests; say plainly when nothing needs the owner.',
             '- This is read-only: never modify files. You may inspect project files and Git history.',
-            '- Reply with the paragraph only (no heading, list or sign-off).',
         ].join('\n'),
     ]
         .filter(Boolean)

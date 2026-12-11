@@ -13,7 +13,7 @@ const at = new Date().toISOString();
 const owner = { role: 'owner', memberId: 'owner', sessionId: 'owner-1', permissions: ['chats.read', 'tasks.read', 'runs.read', 'browser.watch', 'browser.control'], stepUpFresh: true };
 const work = { agentId: 'agent', chatId: 'Source chat', taskId: 'task', runId: 'occurrence', origin };
 
-function fixture() {
+function fixture(restrictedChat) {
     const request = { ...work, id: 'help-1', tabId: 'tab', reason: 'confirmation', message: 'Please review the unsent form.', status: 'pending', resolution: null, createdAt: at, updatedAt: at };
     const history = [];
     const snapshot = { origin, loader: 'same-document', width: 640, height: 480, jpeg: Buffer.from([255, 216, 255, 217]) };
@@ -45,7 +45,7 @@ function fixture() {
         dismiss: async () => { request.status = 'resolved'; request.resolution = { outcome: 'dismissed', at, origin, by: null }; },
         snapshot: async (_, allowed) => allowed(origin) ? snapshot : {},
         changed: () => {},
-    }, (site) => site === origin);
+    }, (site) => site === origin, restrictedChat);
     const call = (name, actor = owner, params = {}, query = {}) => live.route(name, actor, params, query, new AbortController().signal);
     return { history, call, live };
 }
@@ -73,6 +73,22 @@ test('App exposes only tabs of visible work and only the owner can take over, wi
     assert.equal((await call('handBackBrowserTab', owner, { sessionId: opened.data.id })).data.mode, 'watching');
     assert.deepEqual(history, [['take', 'help-1'], ['finish', 'handed-back']]);
     assert.equal((await call('getBrowserHelpRequest', owner, { requestId: 'help-1' })).data.resolution.outcome, 'handed-back');
+});
+
+test('browser resources and sessions derived from a report discussion keep its visibility', async (t) => {
+    const { call, live } = fixture((chatId) => chatId === work.chatId);
+    t.after(() => live.close());
+    const manager = { ...owner, permissions: [...owner.permissions, 'settings.manage'] };
+    assert.deepEqual((await call('listBrowserTabs', owner)).data.items, []);
+    assert.deepEqual((await call('listBrowserHelpRequests', owner)).data.items, []);
+    assert.equal((await call('getBrowserHelpRequest', owner, { requestId: 'help-1' })).problem.code, 'not-found');
+    assert.equal((await call('watchBrowserTab', owner, { tabId: 'tab' })).problem.code, 'not-found');
+    const session = await call('watchBrowserTab', manager, { tabId: 'tab' });
+    assert.equal(session.kind, 'ok');
+    assert.equal((await call('getBrowserSession', owner, { sessionId: session.data.id })).problem.code, 'not-found');
+    const client = viewer(live, session.data.id, () => owner);
+    t.after(() => client.socket.destroy());
+    await client.wait((chunk) => chunk.toString().startsWith('HTTP/1.1 404'));
 });
 
 /** A real server-side WebSocket on a memory stream, avoiding a listening socket in the unit test. */

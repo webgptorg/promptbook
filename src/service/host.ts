@@ -470,7 +470,7 @@ export class ServiceHost {
                 hostname !== 'passwords.google.com' && hostname !== app?.hostname && hostname !== (app?.dashboardUrl ? new URL(app.dashboardUrl).hostname : undefined);
         };
         const browserLive = this.browserLive = new BrowserLive(browserHandoffSource(this.browserHandoffs, opaqueIdOf, allowedBrowserOrigin,
-            () => this.agenda.notifyChange()), allowedBrowserOrigin);
+            () => this.agenda.notifyChange()), allowedBrowserOrigin, (chatId) => this.agenda.isReportDiscussion(chatId));
         const api = new EngineApi({
             walletLive, browserLive, hasBrowser:()=>Boolean(this.browsers.enabledNames().length),
             recovery, aiTools, agenda: this.agenda,

@@ -6,6 +6,7 @@ import { EngineApi } from '../dist/app/api/engine-api.js';
 import { ALL_PERMISSIONS } from '../dist/app/web/access.js';
 import { appendUserMessage, chatDetail } from '../dist/chats/service.js';
 import { ChatStore, summarize } from '../dist/chats/store.js';
+import { REPORT_REFERENCE } from '../dist/engine/report.js';
 import { git, initRepository, temporaryDirectory } from './helpers.mjs';
 
 const owner = { memberId: 'owner', permissions: ALL_PERMISSIONS };
@@ -27,7 +28,7 @@ async function fixture(t) {
             return (await git(root, ['rev-parse', 'HEAD'])).trim();
         } },
     });
-    const createChat = async (label) => (await store.create({ name: label, members: ['@User', '@Chatter'], status: 'open' })).chat.name;
+    const createChat = async (label, links) => (await store.create({ name: label, members: ['@User', '@Chatter'], status: 'open', links })).chat.name;
     const first = await createChat('First');
     const second = await createChat('Second');
     const agenda = {
@@ -42,7 +43,7 @@ async function fixture(t) {
         const api = new EngineApi({ agenda, browserLive, hasBrowser: () => true, projectRoot, stateDirectory, engineId: () => undefined, hostname: () => 'engine.test', dashboardUrl: () => undefined, security: () => undefined, ui: () => ({}) });
         return (path, init = {}, actor = owner) => api.handle(new Request(`https://engine.test/api/v1${path}`, init), actor, {});
     };
-    return { root, stateDirectory, first, second, call: endpoint(), endpoint, store, handoff };
+    return { root, stateDirectory, first, second, call: endpoint(), endpoint, store, handoff, createChat };
 }
 
 /** A multipart upload exactly as the App sends it. */
@@ -130,6 +131,19 @@ test('App uploads exact bytes through the Console chat path and preserves attach
     await writeFile(join(root, imagePath), Uint8Array.of(0, 7, 42, 254));
     assert.equal((await reopened(`/files/${image.id}/content`)).status, 404, 'never serves bytes replaced under the same name');
     assert.equal((await send(reopened, first, { content: '', fileIds: [image.id] })).status, 404);
+});
+
+test('sent report discussion attachments are readable only by project managers', async (t) => {
+    const { call, createChat } = await fixture(t);
+    const chat = await createChat('Brief discussion', [REPORT_REFERENCE]);
+    const file = await (await upload(call, 'notes.txt', 'private brief discussion notes')).json();
+    assert.equal((await send(call, chat, { content: '', fileIds: [file.id] })).status, 202);
+    const path = `/files/${file.id}`;
+    assert.equal((await call(path, {}, reader)).status, 404);
+    assert.equal((await call(`${path}/content`, {}, reader)).status, 404);
+    assert.equal((await call(path, { method: 'DELETE' }, other)).status, 404);
+    assert.equal((await (await call(path)).json()).chatId, chat);
+    assert.equal(await (await call(`${path}/content`)).text(), 'private brief discussion notes');
 });
 
 test('cancelled drafts never become project files and cannot be reused across engine roots', async (t) => {

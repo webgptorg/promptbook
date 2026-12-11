@@ -23,6 +23,7 @@ function flow(items: readonly string[], width: number, separator: string): strin
 import { activityLabel, framedBadge, inlineBadge } from './badges.js';
 import { groupSupportingWork, type TaskInventoryItem } from '../tasks/views.js';
 import { briefRecoveryParts, browserDetailLines, executionDetailLines, executionOneLine, sessionRowLine, healthDetailLines, healthOneLine, lifecycleActions, lifecycleExplanation, lifecycleSummary, pauseReasonLines, syncCompactLines, syncDetailLines, toolRow, toolsCompactLines } from './details.js';
+import { renderBriefMarkdown } from './brief-markdown.js';
 import { renderPanel, sideBySide, type PanelTone } from './panels.js';
 import { symbols, type TerminalProfile } from './terminal.js';
 import { appDetailLines, appPlainLines, appState } from './app-connection.js';
@@ -205,7 +206,7 @@ export function renderStatusPretty(snapshot: ServiceSnapshot, terminal: Terminal
         ...renderPanel({
             title: 'Project brief',
             titleRight: brief ? `${formatShortTime(Date.parse(brief.at))}${snapshot.report?.generating ? ' · updating' : ''}` : undefined,
-            lines: brief ? [...wrap(brief.text, total - 4), ...briefRecoveryParts(snapshot.report!, true).flatMap((part) => wrap(style.muted(part), total - 4))] : [style.muted(briefLine(snapshot))],
+            lines: brief ? [...renderBriefMarkdown(brief.text, style, unicode, total - 4), ...briefRecoveryParts(snapshot.report!, true).flatMap((part) => wrap(style.muted(part), total - 4))] : [style.muted(briefLine(snapshot))],
             width: total,
             unicode,
             style,
