@@ -24,6 +24,8 @@ import { VoiceSurfaceRelay, type VoiceMediaChannel } from './voice-surface.js';
 import type { FeatureSurfaceState } from './feature-server.js';
 import { remoteTerminal } from '../harness/voice.js';
 import type { VoiceCallView } from '../chats/voice-call.js';
+import { handoffLine, listBrowserHandoffs, liveBrowserHandoff, TerminalBrowserHandoffs, type TerminalBrowserHandoff } from './browser-handoffs.js';
+import type { TabControlChannel } from './tab-surface.js';
 
 /**
  * Outcome of sending a chat message.
@@ -77,6 +79,8 @@ export type ChatSource = {
     readonly replies: boolean;
     /** Realtime voice of the running engine on this computer (absent without a local engine control channel). */
     readonly voice?: VoiceControls;
+    /** Exact task-tab handoffs through the running engine's authenticated control channel. */
+    readonly browserHandoffs?: TabControlChannel;
 };
 
 /**
@@ -107,7 +111,7 @@ const VOICE_CLIENT = `cli-${process.pid}-${Math.random().toString(36).slice(2, 1
  *
  * @private chat client
  */
-export function controlChatSource(request: (method: string, params?: Readonly<Record<string, unknown>>) => Promise<unknown>, via: string): ChatSource {
+export function controlChatSource(request: (method: string, params?: Readonly<Record<string, unknown>>, signal?: AbortSignal) => Promise<unknown>, via: string): ChatSource {
     return {
         effects: async (input) => await request('project-effects', { ...input }) as EffectsReply,
         list: async () => (await request('chat-list')) as ChatSummary[],
@@ -123,6 +127,7 @@ export function controlChatSource(request: (method: string, params?: Readonly<Re
             await request('chat-seen', { name, messages });
         },
         replies: true,
+        browserHandoffs: request,
         voice: {
             start: async (name) => (await request('voice-start', { name, client: VOICE_CLIENT })) as { call: VoiceCallView; grant: string },
             control: async (name, action) => (await request('voice-control', { name, action })) as VoiceCallView,
@@ -206,7 +211,7 @@ export type ChatTarget = { readonly kind: 'existing'; readonly name: string } | 
  *
  * @private chat client
  */
-export async function runChatClient(terminal: TerminalProfile, source: ChatSource, target: ChatTarget, options: { readonly embedded?: boolean; readonly screen?: FullScreen; readonly projectClient?: ProjectClient } = {}): Promise<string | undefined> {
+export async function runChatClient(terminal: TerminalProfile, source: ChatSource, target: ChatTarget, options: { readonly embedded?: boolean; readonly screen?: FullScreen; readonly projectClient?: ProjectClient; readonly browserHandoffs?: TerminalBrowserHandoffs } = {}): Promise<string | undefined> {
     const screen = options.screen ?? new FullScreen();
     const pointer = new PointerTargets();
     const ownsScreen = !options.screen;
@@ -222,6 +227,13 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
     let scroll = 0;
     let busy = '';
     let notice = '';
+    let handoffBusy = false;
+    let handoffMenuOpen = false;
+    let handoffReadBusy = false;
+    let handoffSupported = Boolean(source.browserHandoffs);
+    let handoffs: readonly TerminalBrowserHandoff[] = [];
+    const remoteHandoff = remoteTerminal(process.env);
+    const handoffPresenter = options.browserHandoffs ?? (source.browserHandoffs && !remoteHandoff ? new TerminalBrowserHandoffs(source.browserHandoffs, () => draw()) : undefined);
     /** Whether collapsed Thinking (a reply's interim progress) is shown in full. */
     let showThinking = false;
     let closed = false;
@@ -255,7 +267,7 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
     const awaited = (): { sender: string; text: string; choices?: readonly string[] } | undefined => (detail?.summary.status === 'waiting-for-user' ? detail.summary.awaiting : undefined);
 
     const draw = (): void => {
-        if (closed) return;
+        if (closed || handoffMenuOpen) return;
         // The chat's saved name once it exists (written only when it changes, not per redraw); inside the dashboard its
         // ptbk title stays.
         const width = Math.min(terminal.columns(), 140);
@@ -283,6 +295,18 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
         // Until the page attaches, the link stays available here (the automatic opening may have failed).
         const relayed = voiceRelay;
         if (call && voiceLive(call) && relayed && relayed.chat === name && relayed.state === 'waiting') cards.push(style.muted(`  Voice page: ${relayed.relay.url}`));
+        const liveHandoffs = handoffs.filter(liveBrowserHandoff);
+        const shownHandoffs = (liveHandoffs.length ? liveHandoffs : handoffs.slice(0, 1)).slice(0, 2);
+        // Keep actionable cards in the header without adding task browser state to chat history.
+        const handoffRows: Array<{ readonly id: string; readonly row: number; readonly width: number }> = [];
+        for (const handoff of shownHandoffs) {
+            const line = truncate(`Browser · ${handoffLine(handoff, true)}`, width - 4);
+            handoffRows.push({ id: handoff.id, row: header.length + cards.length + 1, width: stringWidth(line) });
+            cards.push(liveBrowserHandoff(handoff) ? style.warning(line) : style.muted(line));
+            const link = handoffPresenter?.waitingLink(handoff.id);
+            if (link) cards.push(...wrap(`  Viewer: ${link}`, width - 4).map((text) => style.muted(text)));
+        }
+        if (liveHandoffs.length > shownHandoffs.length) cards.push(style.muted(`  +${liveHandoffs.length - shownHandoffs.length} more in Browser tabs`));
         const top = renderPanel({ title: `${marks.bullet} Chat`, titleRight: options.embedded ? 'Esc back to dashboard' : 'Ctrl+C close', lines: [...header, ...cards], width, tone: detail?.summary.status === 'waiting-for-user' ? 'attention' : 'accent', unicode: terminal.unicode, style });
         const question = awaited();
         const choices = question?.choices ?? [];
@@ -320,7 +344,7 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
         });
         const keys = input.keys().map((key) => key.replace(/^Enter submit$/, choiceFocus === undefined ? 'Enter send' : 'Enter send selected answer').replace(/^Esc cancel$/, choiceFocus !== undefined ? 'Esc back to your message' : options.embedded ? 'Esc back' : 'Ctrl+C close'));
         const main = keys.filter((key) => /^(?:Enter|Esc|Ctrl\+C) /.test(key));
-        const legend = fitLegend([...main, ...voiceKeys(), ...keys.filter((key) => !main.includes(key)), 'PgUp/PgDn scroll', ...(choiceFocus === undefined && choices.length && editor.empty ? ['↑↓ choose an answer', ...(terminal.pointer ? [POINTER_PICK_HINT] : [])] : []), ...(detail?.messages.some((message) => message.phase === 'progress') ? [`Ctrl+R ${showThinking ? 'hide' : 'show'} thinking`] : [])], width);
+        const legend = fitLegend([...main, ...(name && handoffSupported ? ['Ctrl+B browser tabs'] : []), ...voiceKeys(), ...keys.filter((key) => !main.includes(key)), 'PgUp/PgDn scroll', ...(choiceFocus === undefined && choices.length && editor.empty ? ['↑↓ choose an answer', ...(terminal.pointer ? [POINTER_PICK_HINT] : [])] : []), ...(detail?.messages.some((message) => message.phase === 'progress') ? [`Ctrl+R ${showThinking ? 'hide' : 'show'} thinking`] : [])], width);
         // On its own line: behind the long legend a failed send would be cut off.
         const noticeLines = notice ? wrap(`${marks.arrow} ${notice}`, width - 4).map((line) => `  ${line}`) : [];
         const available = Math.max(3, height - top.length - composer.length - noticeLines.length - 1);
@@ -396,7 +420,9 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
         // A focused answer is the focus: the composer's cursor returns with it.
         const cursor = choiceFocus !== undefined ? undefined : pathLayout ? { row: textRow, column: attachColumn + pathLayout.cursor.column } : { row: textRow + (editor.empty ? 0 : layout.cursor.row), column: 2 + (editor.empty ? 0 : layout.cursor.column) };
         const lines = [...top, ...visible.map((line) => truncate(line, width)), ...composer, ...noticeLines];
-        const targets: PointerTarget[] = [];
+        const targets: PointerTarget[] = terminal.pointer && handoffSupported ? handoffRows.filter((item) => item.row < height).map((item) => ({
+            row: item.row, column: 2, width: item.width, height: 1, id: `browser-handoff:${item.id}`, activate: () => void openBrowserHandoffs(item.id),
+        })) : [];
         const view = `chat:${name ?? ''}:${String(Boolean(attaching))}:${choiceQuestion ?? ''}:${choiceFocus ?? ''}`;
         const footer = terminal.pointer && lines.length < height ? pointerLegend(legend, { row: lines.length, column: 0, width }, style, targets, onKey) : legend;
         screen.draw([...lines, style.muted(footer)], cursor, undefined, () => {
@@ -513,8 +539,63 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
         await refresh();
     };
 
+    /** Opens the trusted tab chooser without changing the draft or treating a chat reply as a handoff. */
+    const openBrowserHandoffs = async (id?: string): Promise<void> => {
+        if (handoffBusy) return;
+        if (!name || !handoffPresenter || !handoffSupported) {
+            notice = remoteHandoff ? 'Open this chat in the App to control a tab from another computer.' : 'Browser tabs require a chat with work on a running engine that supports handoffs.';
+            return draw();
+        }
+        handoffBusy = true;
+        try {
+            const result = await handoffPresenter.choose(terminal, { chat: name }, async (prompt) => {
+                if (closed) return undefined;
+                handoffMenuOpen = true;
+                pointer.clear();
+                keyboard.stop();
+                screen.leave();
+                try {
+                    return await prompt();
+                } finally {
+                    if (!closed) {
+                        screen.enter();
+                        screen.invalidate();
+                        keyboard.start();
+                    }
+                    handoffMenuOpen = false;
+                    draw();
+                }
+            }, id);
+            if (result) notice = result;
+        } catch (error) {
+            notice = `Browser tabs: ${errorMessage(error)}`;
+        } finally {
+            handoffBusy = false;
+        }
+        await refreshHandoffs();
+        draw();
+    };
+
+    /** Reads handoff summaries only; enumerating browser tabs is reserved for an explicit chooser action. */
+    const refreshHandoffs = async (): Promise<void> => {
+        const channel = source.browserHandoffs;
+        const chat = name;
+        if (!channel || !chat || !handoffSupported || handoffReadBusy || closed) return;
+        handoffReadBusy = true;
+        try {
+            const listing = await listBrowserHandoffs(channel, { chat });
+            if (!closed && name === chat) handoffs = listing.handoffs;
+        } catch (error) {
+            if (/unknown (?:control|tab control) method/i.test(errorMessage(error))) handoffSupported = false;
+        } finally {
+            handoffReadBusy = false;
+        }
+        draw();
+    };
+
     const refresh = async (): Promise<void> => {
-        if (!name) return;
+        if (!name || closed) return;
+        void refreshHandoffs();
         // This terminal controls a live call: its heartbeat keeps the lease (a lost terminal ends the call).
         if (source.voice && voiceLive(detail?.voice)) await source.voice.heartbeat(name).catch(() => undefined);
         try {
@@ -605,6 +686,7 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
             showThinking = !showThinking;
             return draw();
         }
+        if (event.type === 'key' && event.ctrl && event.name === 'b') return void openBrowserHandoffs();
         if (event.type === 'key' && event.ctrl && event.name === 'g') return void toggleVoice();
         if (event.type === 'key' && event.ctrl && (event.name === 'n' || event.name === 'x') && voiceLive(detail?.voice)) return void muteVoice(event.name === 'n' ? 'mic' : 'output');
         // With an empty composer the arrows reach the offered answers: selectable, however many there are.
@@ -659,6 +741,7 @@ export async function runChatClient(terminal: TerminalProfile, source: ChatSourc
     await refresh();
     draw();
     await done;
+    if (!options.browserHandoffs) await handoffPresenter?.close();
     return name;
 }
 

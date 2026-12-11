@@ -1,3 +1,4 @@
+import type { BrowserHandoffView } from '../browser/handoffs.js';
 import type { LicenseUsage } from '../app/license-usage.js';
 import type { DesktopFilesView } from './desktop-files.js';
 import type { ChatRecheckView } from '../chats/service.js';
@@ -831,6 +832,8 @@ export type ServiceSnapshot = {
     readonly browsers?: readonly BrowserDetailView[];
     /** Tabs users control live (who controls each, and whether it awaits handoff; never a frame or an input). */
     readonly tabControls?: readonly TabControlView[];
+    /** One browser takeover or offer projected to the task and its source chat. */
+    readonly browserHandoffs?: readonly BrowserHandoffView[];
     /** The shared named tool inventory. */
     readonly tools?: ToolsView;
     /** Git synchronization, present only while autosync is enabled. */

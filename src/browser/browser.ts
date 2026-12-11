@@ -503,6 +503,52 @@ export class ProjectBrowser {
             .map((page) => ({ ...page, ...(this.ownerOf(page.targetId) ? { task: this.ownerOf(page.targetId)!.scope } : {}), reserved: reservations.has(page.targetId) }));
     }
 
+    /** Observe one still agent-owned tab without selecting, resizing or interacting with it. Never observe a human lease. */
+    public async watchFrame(targetId: string, taskKey: string, allowed: (origin: string) => boolean): Promise<{ origin?: string; loader?: string; width?: number; height?: number; jpeg?: Buffer }> {
+        const connection = this.connection;
+        const profile = this.profile;
+        const owner = this.ownerOf(targetId);
+        const privacy = owner?.viewerPrivacy();
+        const unreserved = async (): Promise<boolean> => Boolean(connection && profile && owner && privacy !== undefined && owner.scope === taskKey &&
+            this.connection === connection && this.profile === profile && this.ownerOf(targetId) === owner && owner.viewerPrivacy() === privacy &&
+            !(await this.reservations.protectedFromWatcher(profile, targetId)));
+        if (!connection || !(await unreserved())) return {};
+        let sessionId: string | undefined;
+        const document = async (): Promise<{ origin: string; loader: string } | undefined> => {
+            const tree = await connection.send('Page.getFrameTree', {}, sessionId);
+            const frame = (tree.frameTree as { frame?: { url?: string; loaderId?: string; unreachableUrl?: string } } | undefined)?.frame;
+            if (!frame?.url || !frame.loaderId || frame.unreachableUrl || !URL.canParse(frame.url)) return undefined;
+            const url = new URL(frame.url);
+            if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || !allowed(url.origin)) return undefined;
+            return { origin: url.origin, loader: frame.loaderId };
+        };
+        try {
+            sessionId = String((await connection.send('Target.attachToTarget', { targetId, flatten: true })).sessionId);
+            const before = await document();
+            if (!before || !(await unreserved())) return {};
+            const metrics = await connection.send('Page.getLayoutMetrics', {}, sessionId);
+            const viewport = metrics.cssVisualViewport as { pageX: number; pageY: number; clientWidth: number; clientHeight: number } | undefined;
+            if (!viewport) return {};
+            const width = Math.round(viewport.clientWidth), height = Math.round(viewport.clientHeight);
+            if (width < 1 || height < 1 || width > 16384 || height > 16384 || !Number.isFinite(width + height)) return {};
+            const scale = Math.min(1, 1200 / width, 900 / height);
+            let jpeg: Buffer | undefined;
+            for (const factor of [1, 0.6, 0.35]) {
+                if (!(await unreserved())) return {};
+                const shot = await connection.send('Page.captureScreenshot', { format: 'jpeg', quality: 55, captureBeyondViewport: false, clip: { x: viewport.pageX, y: viewport.pageY, width, height, scale: scale * factor } }, sessionId);
+                if (typeof shot.data !== 'string' || shot.data.length > 87_368) continue;
+                const image = Buffer.from(shot.data, 'base64');
+                if (image.length && image.length <= 65_536 - 13) { jpeg = image; break; }
+            }
+            const after = await document();
+            return after?.origin === before.origin && after.loader === before.loader && (await unreserved()) ? { ...before, width, height, jpeg } : {};
+        } catch {
+            return {};
+        } finally {
+            if (sessionId) await connection.send('Target.detachFromTarget', { sessionId }).catch(() => undefined);
+        }
+    }
+
     /** The task of this engine working in a tab. */
     public ownerOf(targetId: string): TaskBrowser | undefined {
         return [...this.sessions.values()].find((session) => session.ownTabs.has(targetId));
@@ -514,9 +560,9 @@ export class ProjectBrowser {
     }
 
     /** A user handed a tab back: tasks that gave it up are told to revalidate it before acting on it. */
-    public handedBack(targetId: string, url: string | undefined): void {
+    public handedBack(targetId: string, url: string | undefined, reclaimFor?: string): void {
         this.invalidateReservations();
-        for (const session of this.sessions.values()) session.returned(targetId, url);
+        for (const session of this.sessions.values()) session.returned(targetId, url, reclaimFor === session.scope);
     }
 
     /**
@@ -1014,6 +1060,18 @@ export class TaskBrowser {
     private yieldedRecording = false;
     /** This task received the raw DevTools endpoint (tab control states that it cannot be held back). */
     private rawEndpoint = false;
+    /** Invalidate an in-flight passive frame across each trusted Wallet input interval. */
+    private walletFrameEpoch = 0;
+    private walletFrameBlocked = false;
+
+    /** A frame may only be sent with the same readable epoch before and after the capture. */
+    public viewerPrivacy(): number | undefined { return this.walletFrameBlocked ? undefined : this.walletFrameEpoch; }
+
+    /** Keep observation stopped if the Wallet cannot verify that sensitive fields were cleared. */
+    private markWalletFrameProtection(protectedInput: boolean): void {
+        this.walletFrameEpoch++;
+        this.walletFrameBlocked = protectedInput;
+    }
     /**
      * An agent call of this task selected the browser (an attached recorder alone is no acquisition): the task keeps
      * this configuration revision until it ends, while new acquisitions resolve the saved configuration.
@@ -1034,6 +1092,11 @@ export class TaskBrowser {
     /** Name of the browser tool. */
     public get name(): string {
         return this.browser.name;
+    }
+
+    /** Non-mutating reference to the tab this task is already working on. Never opens another tab. */
+    public handoffTarget(): { browser: ProjectBrowser; targetId: string } | undefined {
+        return this.targetId && this.ownTabs.has(this.targetId) ? { browser: this.browser, targetId: this.targetId } : undefined;
     }
 
     /** The connection ended (restart, kill, crash): this task's tabs are gone; its next action opens a new tab. */
@@ -1096,10 +1159,17 @@ export class TaskBrowser {
     }
 
     /** A tab this task gave up was handed back by the user: the agent revalidates it before acting on it. */
-    public returned(targetId: string, url: string | undefined): void {
-        if (!this.yielded.delete(targetId)) return;
+    public returned(targetId: string, url: string | undefined, reclaim = false): void {
+        if (!this.yielded.delete(targetId) && !reclaim) return;
+        if (reclaim) {
+            this.ownTabs.add(targetId);
+            this.returnedTarget = targetId;
+        }
         this.notice = `Note: the user handed back the tab ${targetId}${url ? ` (now at ${url})` : ''}. It may have changed while they used it: select it with browser_tabs and read it again before acting on it, and recheck the latest instructions.`;
     }
+
+    /** A task-linked handoff returns to this exact target and requires a new observation before acting. */
+    private returnedTarget?: string;
 
     /** The note for the agent's next page result (given once). */
     private takeNotice(): string {
@@ -1112,9 +1182,16 @@ export class TaskBrowser {
      * Ensures the connection and this task's working tab, with recording following that tab. A tab a user controls
      * is never used: the current one is given up (with a note for the agent), and only tabs no user controls are chosen.
      */
-    private async active(): Promise<{ connection: CdpConnection; sessionId: string }> {
+    private async active(observe = false): Promise<{ connection: CdpConnection; sessionId: string }> {
         const connection = await this.browser.connect();
         const reserved = await this.browser.reservedTabs();
+        if (this.returnedTarget) {
+            if (!observe) throw new PtbkError('The owner returned this tab. Read the current page with browser_read before acting on it.', { kind: 'conflict' });
+            const target = this.returnedTarget;
+            if (reserved.has(target)) throw new PtbkError('The tab remains reserved. Wait for the handoff to settle.', { kind: 'conflict' });
+            if (!(await listPages(connection)).some((page) => page.targetId === target)) throw new PtbkError('The returned tab no longer exists. No browser action was replayed.', { kind: 'conflict' });
+            if (this.targetId !== target || !this.sessionId) await this.attachPage(connection, target);
+        }
         if (this.targetId && reserved.has(this.targetId)) await this.yieldTab(connection, this.targetId);
         if (!this.sessionId) {
             // Another of this task's tabs, else a new tab of its own (never another task's or a user-controlled one).
@@ -1154,8 +1231,8 @@ export class TaskBrowser {
     }
 
     /** Evaluates JavaScript in the current page and returns its value. */
-    private async evaluate<T>(expression: string): Promise<T> {
-        const { connection, sessionId } = await this.active();
+    private async evaluate<T>(expression: string, observe = false): Promise<T> {
+        const { connection, sessionId } = await this.active(observe);
         const result = await connection.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
         if (result.exceptionDetails) throw new Error(`Page script failed: ${JSON.stringify(result.exceptionDetails).slice(0, 300)}`);
         return (result.result as { value: T }).value;
@@ -1219,12 +1296,13 @@ export class TaskBrowser {
 
     /** Text and numbered interactive elements of the complete current page (dialogs, shadow DOM and same-origin frames included). */
     public async read(): Promise<string> {
-        const page = await this.evaluate<PageReading>(readPageScript());
+        const page = await this.evaluate<PageReading>(readPageScript(), true);
         const connection = await this.browser.connect();
         const tabs = (await listPages(connection)).filter((candidate) => this.ownTabs.has(candidate.targetId)).length;
         const omitted = page.omitted ? `\n… ${page.omitted} more elements are not listed (scroll to them, or use browser_evaluate).` : '';
         const note = this.browser.modeNote;
         const verification = page.captcha ? `\n\n${CAPTCHA_GUIDANCE}` : '';
+        this.returnedTarget = undefined;
         return `${this.takeNotice()}${page.title}\n${page.url}${tabs > 1 ? `\n(${tabs} of your tabs are open; browser_tabs lists and switches them)` : ''}${verification}\n\n${page.text}\n\nInteractive elements (their numbers are the ref of other browser tools):\n${page.elements.join('\n') || '(none)'}${omitted}${note ? `\n\nNote: ${note}` : ''}`;
     }
 
@@ -1783,6 +1861,7 @@ export class TaskBrowser {
      */
     private async walletSignIn(credentials: SignInCredentials): Promise<SignInAttempt> {
         const unprotectDesktop = await protectDesktop(this.env, 'The Wallet is entering protected credentials.');
+        this.markWalletFrameProtection(true);
         try {
             await this.recorder.pause('Wallet sign-in (credentials are not recorded)');
             let scan = await this.scanLogin();
@@ -1845,7 +1924,7 @@ export class TaskBrowser {
         } finally {
             const cleared = await this.evaluate<boolean>(clearLoginFieldsScript()).catch(() => false);
             // Do not reopen whole-desktop access when clearing protected values could not be verified.
-            try { await this.recorder.resume(); } finally { if (cleared) await unprotectDesktop(); }
+            try { await this.recorder.resume(); } finally { if (cleared) { await unprotectDesktop(); this.markWalletFrameProtection(false); } }
         }
     }
 
@@ -1856,6 +1935,7 @@ export class TaskBrowser {
      */
     private async walletEnterCode(origin: string, code: string, challenge?: EmailCodeChallenge, target?: string): Promise<SignInAttempt> {
         const unprotectDesktop = await protectDesktop(this.env, 'The Wallet is entering a protected one-time code.');
+        this.markWalletFrameProtection(true);
         let releaseGuard: (() => Promise<boolean>) | undefined;
         let mayContainCode = false;
         try {
@@ -1935,7 +2015,7 @@ export class TaskBrowser {
             return { result: 'signed-in' };
         } finally {
             const cleared = !mayContainCode || await this.evaluate<boolean>(clearLoginFieldsScript()).catch(() => false);
-            // Do not reopen whole-desktop access when clearing protected values could not be verified.
+            // Do not reopen desktop access or live viewing when clearing protected values could not be verified.
             try { await this.recorder.resume(); } finally {
                 if (cleared) {
                     if (releaseGuard) {
@@ -1943,6 +2023,7 @@ export class TaskBrowser {
                         this.browser.invalidateReservations();
                     }
                     await unprotectDesktop();
+                    this.markWalletFrameProtection(false);
                 }
             }
         }
@@ -1955,6 +2036,7 @@ export class TaskBrowser {
      */
     private async walletSubmitNewPassword(entry: { readonly origin: string; readonly password: string; readonly current?: string }): Promise<NewPasswordAttempt> {
         const unprotectDesktop = await protectDesktop(this.env, 'The Wallet is entering a protected password.');
+        this.markWalletFrameProtection(true);
         try {
             await this.recorder.pause('Wallet password entry (the password is not recorded)');
             const scan = await this.scanLogin();
@@ -1974,7 +2056,7 @@ export class TaskBrowser {
         } finally {
             const cleared = await this.evaluate<boolean>(clearLoginFieldsScript()).catch(() => false);
             // Do not reopen whole-desktop access when clearing protected values could not be verified.
-            try { await this.recorder.resume(); } finally { if (cleared) await unprotectDesktop(); }
+            try { await this.recorder.resume(); } finally { if (cleared) { await unprotectDesktop(); this.markWalletFrameProtection(false); } }
         }
     }
 

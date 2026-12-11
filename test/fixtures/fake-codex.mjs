@@ -391,6 +391,18 @@ async function main() {
     } else if (prompt.includes('ASK_USER') && !prompt.includes('## Conversation with the user')) {
         const text = await callTool('ask_user', { question: 'Which color should the fixture use?', choices: ['red', 'blue'], reason: 'The task does not say which color to use.', attempted: 'Checked the task and project instructions.' });
         message(`${text}\nPTBK_RESULT ${JSON.stringify({ status: 'waiting-for-user', summary: 'asked the user' })}`);
+    } else if (prompt.includes('BROWSER_HANDOFF_FIXTURE')) {
+        if (prompt.includes('Read the current page with browser_read') || prompt.includes('Recheck the page if it is still available')) {
+            const page = await callTool('browser_read', {});
+            if (!page.includes('from-user')) throw new Error('The task did not get back the actual human-edited draft.');
+            done('Verified the same draft without submitting');
+        } else {
+            const page = await callTool('browser_open', { url: process.env.FAKE_HANDOFF_URL });
+            if (!page.includes('from-agent')) throw new Error('The first turn did not open the fixture draft.');
+            const offered = await callTool('browser_offer_handoff', { reason: 'Leave the draft open for review without submitting', waitForReturn: true });
+            if (!offered.includes('offered in the chat/task')) throw new Error('The real task could not offer its browser tab: ' + offered);
+            message(offered + '\nPTBK_RESULT ' + JSON.stringify({ status: 'waiting-for-user', summary: 'Waiting for browser review' }));
+        }
     } else if (prompt.includes('WALLET_LOGIN')) {
         await callTool('browser_open', { url: process.env.FAKE_LOGIN_URL });
         const probe = await callTool('wallet_login', { reason: 'The fixture site needs its account.' });

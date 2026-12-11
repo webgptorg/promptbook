@@ -110,7 +110,7 @@ export type TaskPromptInput = {
     /** Project check command. */
     readonly check?: string;
     /** Whether the ptbk MCP tools are available. */
-    readonly tools: { readonly team: boolean; readonly askUser: boolean; readonly browser: boolean; readonly computer?: boolean; readonly claimFiles?: boolean; readonly wallet?: boolean; readonly actions?: boolean; readonly prerequisite?: boolean };
+    readonly tools: { readonly team: boolean; readonly askUser: boolean; readonly browser: boolean; readonly browserHandoff?: boolean; readonly computer?: boolean; readonly claimFiles?: boolean; readonly wallet?: boolean; readonly actions?: boolean; readonly prerequisite?: boolean };
     /** External actions this task already recorded or left unresolved (reconcile before repeating). */
     readonly actions?: string;
     /** Feedback from the previous attempt (repair). */
@@ -230,6 +230,11 @@ export function buildTaskPrompt(input: TaskPromptInput): string {
             'Use the `browser_*` tools of the `ptbk` MCP server for websites. You have full access to the project browser and its profile with its logged-in sessions: every tab, any URL, the complete page (`browser_read`, screenshots you can see), real mouse and keyboard input that also works in rich-text editors, file uploads, page JavaScript (`browser_evaluate`), any DevTools protocol command (`browser_cdp`) and the DevTools endpoint for your own scripts (`browser_devtools_endpoint`). Do in it whatever a person at that browser could, within the authority of this task. Never ask the user to enable, grant or widen browser control, and do not change the browser configuration to work around a tool. Use `browser_request_user_action` only for a separate owner action, such as device approval or personal consent.',
             CAPTCHA_GUIDANCE,
         );
+        if (input.tools.browserHandoff) {
+            rules.push(
+                'When the user asks to leave a form or draft open, or a genuine human decision or review is needed, use browser_offer_handoff for the exact tab already in use. Set waitForReturn when the task depends on this review or the user specifically asked you to leave it open. End that turn with waiting-for-user. The owner chooses whether to take control from the linked chat or task. Do not send secrets and never interpret return as permission to submit.',
+            );
+        }
         if (input.tools.wallet) {
             rules.push(
                 'Reuse a signed-in session of the requested website after checking the account. `wallet_accounts` shows nonsecret account metadata so you can select the right account from the task and project context. If sign-in is needed, keep track of the original service tab and call `wallet_login` with `attemptOnly: true` on its sign-in page to try a matching saved login or find other ways to sign in without creating an owner request.',

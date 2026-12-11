@@ -131,12 +131,16 @@ function createdLoginMessage(result: WalletCreateLoginResult): string {
  *
  * @private project browser
  */
-export function browserTools(fleet: Pick<BrowserScope, 'acquire'>, chats: TaskChats | undefined, agent: string, onUserChat: (chat: { chat: string; awaited: number }) => void, describe: () => Array<{ name: string; description?: string; profile: string; isHeadless: boolean }>, wallet?: AgentWallet): BridgeTool[] {
+export function browserTools(fleet: Pick<BrowserScope, 'acquire'>, chats: TaskChats | undefined, agent: string, onUserChat: (chat: { chat: string; awaited: number }) => void, describe: () => Array<{ name: string; description?: string; profile: string; isHeadless: boolean }>, wallet?: AgentWallet, handoff?: {
+    readonly offer: (target: NonNullable<ReturnType<Awaited<ReturnType<BrowserScope['acquire']>>['handoffTarget']>>, reason: string, wait: boolean) => Promise<{ waiting: boolean }>;
+    readonly waiting: () => boolean;
+}): BridgeTool[] {
     // One task's browser calls run one at a time: nothing observes its tab while the Wallet enters a login.
     const serial = new Mutex();
     const run = async (action: () => Promise<string | ToolResult>): Promise<ToolResult> =>
         await serial.run(async () => {
             try {
+                if (handoff?.waiting()) return { text: 'This task has offered or yielded its browser tab for user control. End your turn; do not make further browser calls until the engine resumes the task.', isError: true };
                 const result = await action();
                 return typeof result === 'string' ? { text: result } : result;
             } catch (error) {
@@ -343,6 +347,26 @@ export function browserTools(fleet: Pick<BrowserScope, 'acquire'>, chats: TaskCh
                   ),
               ]
             : []),
+        ...(handoff ? [
+            tool({
+                name: 'browser_offer_handoff',
+                description: 'Offer the owner this task’s currently open browser tab in its chat and task. Only the owner can start control. Use when asked to leave work open, for a requested human review or a human-only business decision. Set waitForReturn when the task needs the owner to finish before continuing, then end the turn with waiting-for-user. Do not send secrets, request passwords or codes here (use Wallet), or offer a takeover merely for CAPTCHA. An offer and later hand-back grant no authority to submit or repeat an action.',
+                properties: {
+                    reason: { type: 'string', description: 'Short non-secret reason and exactly what the owner may review or do.' },
+                    waitForReturn: { type: 'boolean', description: 'Checkpoint the task while waiting for the owner. True when the remaining task depends on review or when asked to keep an unfinished tab open. False for a nonblocking offer while work continues.' },
+                },
+                required: ['reason', 'waitForReturn'],
+            }, async (input) => {
+                const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+                if (!reason) throw new PtbkError('Explain the non-secret action to hand over.', { kind: 'usage' });
+                const tab = (await browser(input)).handoffTarget();
+                if (!tab) throw new PtbkError('This task has not opened a browser tab to offer.', { kind: 'conflict' });
+                const offer = await handoff.offer(tab, reason, input.waitForReturn === true);
+                return offer.waiting
+                    ? 'The task’s actual tab is offered in the chat/task and kept open. Only the owner can take control. End your turn with status waiting-for-user.'
+                    : 'The task’s actual tab is available for the owner to take while it is open. Do not assume the owner took control or completed anything.';
+            }),
+        ] : []),
         tool(
             {
                 name: 'browser_request_user_action',

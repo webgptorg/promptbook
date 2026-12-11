@@ -1,3 +1,5 @@
+- Share Chatter's latest project brief and its Discuss and Refresh actions with the signed Promptbook App UI. Support concise Markdown and Book references without opening a second report feed.
+
 - Reorganize the README: one Install table for npm, the Ubuntu one-liner, Windows, macOS and Android; everyday commands in Quickstart; persistence, attention and updates under Running in the background; the project folder layout and a documentation map. The README now shows real screenshots of the Promptbook App: the home, a chat, tasks and agents of a demo project the agents worked on.
 
 - Ask what Promptbook should help with during project setup, show an example and make it clear that a description is optional. The App and Console review show what will happen on confirmation without repeating the project name and folder.
@@ -13,6 +15,10 @@
 # Unreleased
 
 - Try authorized provider sessions and project Wallet logins without opening an owner request on a dead-end sign-in route. Ask for the missing protected step from the original service after checking alternatives. Use a uniquely matched, fresh email verification code from an already signed-in Gmail session in the project browser when the Wallet can verify the match.
+
+- Add file paste and drop to App chat and the browser setup brief. Chat uploads become ordinary project chat assets once sent; the Console accepts copied file lists and terminal drops, and the native setup wizard accepts pasted or dropped files without adding a button.
+
+- Watch or take over a task’s browser tab from its chat or task. The engine can keep an unfinished draft open in the very same tab while the user reviews it. Closing the viewer does not return control, and continuing never treats a handoff as permission to submit.
 
 - Build the private App UI for each tagged desktop release. GitHub Actions was treating the release tag as the selector value, sending Windows and macOS installer builds to a base-branch artifact that did not exist.
 
