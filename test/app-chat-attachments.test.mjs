@@ -36,11 +36,13 @@ async function fixture(t) {
         chatGet: (name) => chatDetail(store, name),
         chatSend: async (name, text, options) => (await appendUserMessage(store, { readActiveRecords: async () => [], readParked: async () => [] }, name, text, options)).written,
     };
+    const handoff = { id: 'help-one', chatId: first, taskId: 'task', runId: 'run', createdAt: '2026-01-01T00:00:00Z' };
+    const browserLive = { requests: () => [handoff] };
     const endpoint = (projectRoot = root) => {
-        const api = new EngineApi({ agenda, projectRoot, stateDirectory, engineId: () => undefined, hostname: () => 'engine.test', dashboardUrl: () => undefined, security: () => undefined, ui: () => ({}) });
+        const api = new EngineApi({ agenda, browserLive, hasBrowser: () => true, projectRoot, stateDirectory, engineId: () => undefined, hostname: () => 'engine.test', dashboardUrl: () => undefined, security: () => undefined, ui: () => ({}) });
         return (path, init = {}, actor = owner) => api.handle(new Request(`https://engine.test/api/v1${path}`, init), actor, {});
     };
-    return { root, stateDirectory, first, second, call: endpoint(), endpoint, store };
+    return { root, stateDirectory, first, second, call: endpoint(), endpoint, store, handoff };
 }
 
 /** A multipart upload exactly as the App sends it. */
@@ -58,9 +60,10 @@ function send(call, chatId, body, actor = owner) {
 }
 
 test('App uploads exact bytes through the Console chat path and preserves attachment-only history and retry identity', async (t) => {
-    const { call, endpoint, root, first, second, store } = await fixture(t);
+    const { call, endpoint, root, first, second, store, handoff } = await fixture(t);
     const { capabilities } = await (await call('/engine')).json();
     assert.ok(capabilities.some((capability) => capability.id === 'chat-attachments' && capability.version === 1));
+    assert.ok(capabilities.some((capability) => capability.id === 'browser-tab' && capability.version === 1));
     assert.ok(!capabilities.some((capability) => capability.id === 'files'), 'does not enable the separate Files feature');
     assert.equal((await call('/files')).status, 404);
     assert.equal((await call('/files/upload-policy?purpose=attachment')).status, 200);
@@ -104,6 +107,11 @@ test('App uploads exact bytes through the Console chat path and preserves attach
     assert.match((await store.find(first)).chat.messages[0].text, /!\[Image 1\]\(.+\/image-1\.png\)/);
     assert.equal(await readFile(join(root, protectedPath), 'utf8'), '*\n');
     const reopened = endpoint();
+    const history = await reopened(route(first, '/entries'));
+    assert.equal(history.status, 200);
+    const { items } = await history.json();
+    assert.deepEqual(items.find((entry) => entry.type === 'message'), message);
+    assert.deepEqual(items.find((entry) => entry.type === 'browser-help'), { type: 'browser-help', id: `browser-help-${handoff.id}`, chatId: first, createdAt: handoff.createdAt, requestId: handoff.id });
     assert.deepEqual((await (await reopened(route(first, '/entries'), {}, reader)).json()).items[0], message);
     assert.deepEqual((await (await send(reopened, first, body)).json()).message, message);
     assert.equal((await reopened(`/files/${file.id}`, { method: 'DELETE' })).status, 403);

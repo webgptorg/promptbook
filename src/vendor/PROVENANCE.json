@@ -19,7 +19,7 @@
             "fields": [
                 "chat-attachments@1",
                 "SendMessageBody.fileIds",
-                "Message.attachments",
+                "Message.attachments (base and browser-handoff history contracts)",
                 "chat attachment file route alternate capabilities"
             ]
         }

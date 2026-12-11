@@ -11,13 +11,15 @@ import type { Project } from '../project/workspace.js';
 import { Agenda, type AgendaMode, type AgendaSummary } from '../engine/agenda.js';
 import type { LocalApiView, ServiceSnapshot } from '../engine/snapshot.js';
 import { WalletLive } from '../app/web/wallet-live.js';
+import { BrowserLive } from '../app/web/browser-live.js';
+import { browserHandoffSource } from '../app/web/browser-handoff-source.js';
 import { DESKTOP_API_ORIGIN, startDesktopApi } from '../app/web/desktop-api.js';
 import { DESKTOP_OWNER } from '../app/web/access.js';
 import { ProjectHarnessRecovery } from '../onboarding/recovery.js';
 import { ProjectAiTools } from '../app/ai-tools.js';
 import { onboardingPage } from '../app/web/onboarding-page.js';
 import { harnessTerminalPage } from '../app/web/harness-terminal.js';
-import { EngineApi } from '../app/api/engine-api.js';
+import { EngineApi, opaqueIdOf } from '../app/api/engine-api.js';
 import { CONFORMANCE_BUILD } from '../app/build.js';
 import { AppConnection, type AppEngineFigures, type AppWebHandlers } from '../app/connection.js';
 import { appDirectory, isTunnelMode } from '../app/settings.js';
@@ -30,6 +32,7 @@ import { browserTools } from '../browser/agent-tools.js';
 import { ComputerControl } from '../computer/session.js';
 import { computerCommand, computerTools } from '../computer/agent-tools.js';
 import { COMPUTER_OWNER_METHODS, computerAppRequest, computerDocument, type ComputerOwnerMethod } from '../computer/viewer.js';
+import { BrowserHandoffs } from '../browser/handoffs.js';
 import { BrowserFleet } from '../browser/fleet.js';
 import { TabControls, type TabControlWallet, type TabInput } from '../browser/tab-control.js';
 import { describeProfileSource } from '../tools/model.js';
@@ -112,7 +115,10 @@ export class ServiceHost {
     private readonly computerAgents = new Map<string, Set<string>>();
     /** Tabs the user controls live (reserved for every engine of their profile until handed back). */
     private readonly tabs: TabControls;
+    /** Shared browser handoff state for authenticated App, task, chat, and local console. */
+    private readonly browserHandoffs: BrowserHandoffs;
     private walletLive?: WalletLive;
+    private browserLive?: BrowserLive;
     /** Every execution process this engine starts, so a force stop (also from outside) ends all of them. */
     private readonly owned: OwnedProcessRecorder;
     /** The engine's keep-awake controller and its OS power requests (not in maintenance runs). */
@@ -141,6 +147,7 @@ export class ServiceHost {
                 this.computerAgents.set(task.key, agents);
                 const scope = this.browsers.scope(task.key);
                 void scope.useFor(context.trace, context.attempt);
+                const work = context.work;
                 return [...browserTools(
                     scope,
                     context.chats,
@@ -157,11 +164,19 @@ export class ServiceHost {
                         }
                         return response;
                     }, accounts: (site) => this.agenda.wallet.accounts(site), createLogin: async (page, request) => await this.agenda.wallet.createLogin(page, request), correctLogin: async (input) => await this.agenda.wallet.correctLogin(input), onWait: context.onWalletWait },
+                    work ? {
+                        offer: (target, reason, wait) => this.browserHandoffs.offer(work, target, reason, wait),
+                        waiting: () => Boolean(this.browserHandoffs.pending(work.runId)),
+                    } : undefined,
                 ), ...computerTools(this.computer, { agent: context.agent, trace: context.trace })];
             },
             finalizeEvidence: async (task) => await this.browsers.scope(task.key).finishEvidence(),
-            afterWork: async (task) => {
-                try { await this.browsers.endScope(task.key); }
+            afterWork: async (task, runId, outcome) => {
+                try {
+                    const retained = await this.browserHandoffs.preserve(runId, outcome?.kind === 'awaiting-browser');
+                    if (retained) await this.browsers.parkScope(task.key, retained);
+                    else await this.browsers.endScope(task.key);
+                }
                 finally {
                     // A finished/interrupted task cannot retain the host desktop lease, even if browser cleanup fails.
                     await Promise.allSettled([...(this.computerAgents.get(task.key) ?? [])].map((agent) => this.computer.release(agent)));
@@ -201,10 +216,26 @@ export class ServiceHost {
                 return new Map(readiness ? this.agenda.effectiveSettings.tools.filter((tool) => tool.type === 'COMPUTER_CONTROL').map((tool) => [tool.name, readiness]) : []);
             },
             tabControls: () => this.tabs?.views() ?? [],
+            browserHandoffs: {
+                views: () => this.browserHandoffs?.list() ?? [],
+                pending: (runId) => this.browserHandoffs.pending(runId),
+                wait: (id) => this.browserHandoffs.wait(id),
+                parked: (id) => this.browserHandoffs.parked(id),
+                retire: (id) => this.browserHandoffs.retire(id),
+            },
             keepAwakeHandoff: async () => await this.keepAwake?.handoffProblem(),
         });
         this.browsers = new BrowserFleet(options.project, () => this.agenda.effectiveSettings, options.env, () => this.agenda.notifyChange(), this.instanceId);
-        this.tabs = new TabControls({ onChange: () => this.agenda.notifyChange(), log: (text) => this.agenda.log(text) });
+        this.tabs = new TabControls({ onChange: () => {
+            this.browserHandoffs?.observe();
+            this.agenda.notifyChange();
+        }, log: (text) => this.agenda.log(text) });
+        this.browserHandoffs = new BrowserHandoffs(this.browsers, this.tabs, {
+            run: (taskId) => this.agenda.browserRun(taskId),
+            interrupt: (work) => this.agenda.interruptForBrowserHandoff(work),
+            changed: () => this.agenda.notifyChange(),
+            continueRun: () => this.agenda.wakeForBrowserHandoff(),
+        });
         this.computer = new ComputerControl(options.project, () => this.agenda.effectiveSettings, options.env, () => this.agenda.notifyChange(), async (owner) => {
             if (owner) return undefined;
             if (this.agenda.serviceState !== 'running') return `The engine is ${this.agenda.serviceState}.`;
@@ -241,6 +272,26 @@ export class ServiceHost {
         const browser = chosen ? this.browsers.instance(chosen) : undefined;
         if (!browser) throw new PtbkError(chosen ? `No browser named "${chosen}" is configured.` : 'No browser is enabled for this project.', { kind: 'not-found' });
         return browser;
+    }
+
+    /** Authenticated Console operations for an exact live task tab and its shared handoff receipt. */
+    private async tabHandoff(method: string, params: Readonly<Record<string, unknown>>): Promise<unknown> {
+        const text = (key: string) => typeof params[key] === 'string' && params[key] ? String(params[key]) : undefined;
+        const id = text('id') ?? '';
+        if (method === 'tab-handoff-list') {
+            const filters = { task: text('taskId') ?? text('task'), chat: text('chatId') ?? text('chat') };
+            return { handoffs: this.browserHandoffs.list(filters), tabs: params.includeTabs === false ? [] : await this.browserHandoffs.candidates(filters) };
+        }
+        if (method === 'tab-handoff-take' || method === 'tab-handoff-reopen') {
+            const result = method === 'tab-handoff-reopen' ? await this.browserHandoffs.reopen(id) : await this.browserHandoffs.take({
+                id: id || undefined, task: text('task'), taskId: text('taskId'), browser: text('browser'),
+                tabId: text('tabId'), targetId: text('targetId'), expectedRequestId: text('expectedRequestId'),
+            });
+            return { handoff: result.handoff, control: result.session.view(), grant: result.grant };
+        }
+        if (method === 'tab-handoff-return') return { handoff: await this.browserHandoffs.handBack(id) };
+        if (method === 'tab-handoff-give-up') return { handoff: await this.browserHandoffs.giveUp(id) };
+        throw new PtbkError('Unknown tab handoff operation.', { kind: 'usage' });
     }
 
     /** Live tab-control operations of the local control channel. */
@@ -293,6 +344,19 @@ export class ServiceHost {
         }
         const session = this.tabs.get(String(params.id ?? ''));
         const grant = String(params.grant ?? '');
+        const handoff = session.purpose === 'handoff' ? this.browserHandoffs.forControl(session.id) : undefined;
+        if (session.purpose === 'handoff') {
+            if (!handoff) throw new PtbkError('This browser handoff is not active.', { kind: 'not-found' });
+            if (method === 'tab-control-handback' || method === 'tab-control-end') {
+                if (method === 'tab-control-handback') await this.browserHandoffs.handBack(handoff.id);
+                else await this.browserHandoffs.giveUp(handoff.id);
+                return { control: session.view() };
+            }
+            if (method === 'tab-control-reopen') {
+                const opened = await this.browserHandoffs.reopen(handoff.id);
+                return { control: opened.session.view(), grant: opened.grant };
+            }
+        }
         switch (method) {
             case 'tab-control-poll':
                 return await session.poll(grant, { version: Number(params.version ?? 0) || 0, frame: Number(params.frame ?? 0) || 0 }, Math.min(20_000, Math.max(0, Number(params.wait ?? 0) || 0)));
@@ -398,8 +462,17 @@ export class ServiceHost {
             computer: this.computer,
             current: (origin, target) => this.agenda.wallet.manualSignInTargetMatches(origin, target),
         });
+        const allowedBrowserOrigin = (origin: string): boolean => {
+            const url = new URL(origin);
+            const hostname = url.hostname.replace(/\.+$/, '');
+            const app = view();
+            return (url.protocol === 'https:' || url.protocol === 'http:') && hostname !== 'projects.localhost' && hostname !== 'desktop.localhost' &&
+                hostname !== 'passwords.google.com' && hostname !== app?.hostname && hostname !== (app?.dashboardUrl ? new URL(app.dashboardUrl).hostname : undefined);
+        };
+        const browserLive = this.browserLive = new BrowserLive(browserHandoffSource(this.browserHandoffs, opaqueIdOf, allowedBrowserOrigin,
+            () => this.agenda.notifyChange()), allowedBrowserOrigin);
         const api = new EngineApi({
-            walletLive, hasBrowser:()=>Boolean(this.browsers.enabledNames().length),
+            walletLive, browserLive, hasBrowser:()=>Boolean(this.browsers.enabledNames().length),
             recovery, aiTools, agenda: this.agenda,
             projectRoot: this.options.project.root,
             stateDirectory: directory,
@@ -421,7 +494,7 @@ export class ServiceHost {
             figures: () => this.appFigures(),
             log: (text, level) => this.agenda.log(text, level),
             web: {
-                walletLive,
+                walletLive, browserLive,
                 api: appApi,
                 documents: async (request, actor) => {
                     const desktop = await computerDocument(request);
@@ -628,6 +701,7 @@ export class ServiceHost {
         await bounded(() => this.computer.close());
         // A tab the user controls is closed rather than left to another engine's automation.
         await bounded(() => this.walletLive?.close());
+        await bounded(() => this.browserLive?.close());
         await bounded(() => this.tabs.closeAll('The engine stopped, so the tab you controlled was closed (nothing was handed back to the agent).'));
         // Recording evidence is finalized even on force stop (bounded); this engine leaves its shared browsers (a
         // browser other engines still use stays, the last disconnection closes it).
@@ -669,7 +743,13 @@ export class ServiceHost {
                 const api = this.appApi;
                 const connection = this.appConnection;
                 if (!api || !connection) throw new Error('This project has no desktop App API in this run.');
-                this.desktopApi ??= startDesktopApi(async (request) => api(request, DESKTOP_OWNER, await connection.projectAccess()), this.walletLive).catch((error: unknown) => {
+                this.desktopApi ??= startDesktopApi(async (request) => api(request, DESKTOP_OWNER, await connection.projectAccess()), {
+                    upgrade: (id, request, socket, authenticate) => {
+                        const live = this.browserLive?.owns(id) ? this.browserLive : this.walletLive;
+                        if (live) live.upgrade(id, request, socket, authenticate);
+                        else socket.destroy();
+                    },
+                }).catch((error: unknown) => {
                     this.desktopApi = undefined;
                     throw error;
                 });
@@ -805,6 +885,12 @@ export class ServiceHost {
                 if (!['end', 'mute-mic', 'unmute-mic', 'mute-output', 'unmute-output'].includes(action)) throw new PtbkError(`Unknown voice action "${action}".`, { kind: 'usage' });
                 return await agenda.voiceControl(String(params.name ?? ''), action as 'end');
             }
+            case 'tab-handoff-list':
+            case 'tab-handoff-take':
+            case 'tab-handoff-reopen':
+            case 'tab-handoff-return':
+            case 'tab-handoff-give-up':
+                return await this.tabHandoff(method, params);
             // Live tab control: the viewer's frames and inputs need its grant (only the presenting client has it); the
             // lifecycle choices are the owner's from any local client of this engine.
             case 'tab-control-tabs':
