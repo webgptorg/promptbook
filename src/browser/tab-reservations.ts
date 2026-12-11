@@ -23,7 +23,7 @@ export type TabReservation = {
     readonly pid: number;
     readonly project: string;
     readonly since: string;
-    readonly purpose: 'wallet' | 'browse';
+    readonly purpose: 'wallet' | 'browse' | 'handoff';
 };
 
 /**
@@ -55,10 +55,18 @@ export class TabReservations {
         return join(this.directory(profile), `tab-${targetId.replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
     }
 
+    /** A watcher must treat an unreadable reservation as protected, including one being written now. */
+    public async protectedFromWatcher(profile: string, targetId: string): Promise<boolean> {
+        try { return Boolean(await readJsonIfExists<TabReservation>(this.file(profile, targetId))); }
+        catch { return true; }
+    }
+
     /** Reserves a tab for a user (refused while a live reservation of it exists). */
     public async reserve(profile: string, entry: Omit<TabReservation, 'version' | 'pid' | 'since'>): Promise<TabReservation> {
         return desktopExclusive(this.env, async () => {
             if (await walletDesktopBlocked(this.env)) throw new PtbkError('A Wallet desktop takeover is active. Return to its tab before opening another manual viewer.', { kind: 'conflict' });
+            if (entry.purpose === 'handoff' && (await this.rawEndpoints(profile, true)).length)
+                throw new PtbkError('A task has raw DevTools access to this browser. Safe handoff is unavailable until that access ends.', { kind: 'conflict' });
             return this.reserveTab(profile, entry);
         });
     }

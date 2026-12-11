@@ -1,5 +1,6 @@
 import { EXIT, PtbkError } from '../../common/errors.js';
 import { renderChatList, runChatClient } from '../../ui/chat-client.js';
+import { handoffLine, listBrowserHandoffs, liveBrowserHandoff } from '../../ui/browser-handoffs.js';
 import { CANCELLED } from '../../ui/prompts.js';
 import { defaultChatAgent } from '../../chats/service.js';
 import { explicitChatAgent, openChatSource, pickChatAgent, waitForReply } from '../chats.js';
@@ -46,8 +47,13 @@ export default async function chat(context: CommandContext): Promise<number> {
             return EXIT.success;
         }
         await source.read(detail.summary.name);
-        if (flag(context, 'json')) printJson(detail);
-        else terminal.write(`${detail.summary.name} (${detail.summary.status})\n${detail.messages.map((item) => `\n${item.sender} ${item.at}\n${item.text}${item.choices?.length ? `\n» ${item.choices.join('\n» ')}` : ''}`).join('\n')}\n`);
+        const browser = source.browserHandoffs ? await listBrowserHandoffs(source.browserHandoffs, { chat: detail.summary.name }).catch(() => undefined) : undefined;
+        if (flag(context, 'json')) printJson(browser?.handoffs.length ? { ...detail, browserHandoffs: browser.handoffs } : detail);
+        else {
+            terminal.write(`${detail.summary.name} (${detail.summary.status})\n${detail.messages.map((item) => `\n${item.sender} ${item.at}\n${item.text}${item.choices?.length ? `\n» ${item.choices.join('\n» ')}` : ''}`).join('\n')}\n`);
+            for (const handoff of browser?.handoffs.filter(liveBrowserHandoff) ?? []) terminal.write(`Browser handoff · ${handoffLine(handoff, true)}\n`);
+            if (browser?.handoffs.some(liveBrowserHandoff)) terminal.write('To act, open this chat in an interactive CLI (Ctrl+B) or the App.\n');
+        }
         return EXIT.success;
     }
     const agents = await source.agents();

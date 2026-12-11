@@ -110,7 +110,7 @@ export type TaskPromptInput = {
     /** Project check command. */
     readonly check?: string;
     /** Whether the ptbk MCP tools are available. */
-    readonly tools: { readonly team: boolean; readonly askUser: boolean; readonly browser: boolean; readonly computer?: boolean; readonly claimFiles?: boolean; readonly wallet?: boolean; readonly actions?: boolean; readonly prerequisite?: boolean };
+    readonly tools: { readonly team: boolean; readonly askUser: boolean; readonly browser: boolean; readonly browserHandoff?: boolean; readonly computer?: boolean; readonly claimFiles?: boolean; readonly wallet?: boolean; readonly actions?: boolean; readonly prerequisite?: boolean };
     /** External actions this task already recorded or left unresolved (reconcile before repeating). */
     readonly actions?: string;
     /** Feedback from the previous attempt (repair). */
@@ -230,6 +230,11 @@ export function buildTaskPrompt(input: TaskPromptInput): string {
             'Use the `browser_*` tools of the `ptbk` MCP server for websites. You have full access to the project browser and its profile with its logged-in sessions: every tab, any URL, the complete page (`browser_read`, screenshots you can see), real mouse and keyboard input that also works in rich-text editors, file uploads, page JavaScript (`browser_evaluate`), any DevTools protocol command (`browser_cdp`) and the DevTools endpoint for your own scripts (`browser_devtools_endpoint`). Do in it whatever a person at that browser could, within the authority of this task. Never ask the user to enable, grant or widen browser control, and do not change the browser configuration to work around a tool. Use `browser_request_user_action` only for a separate owner action, such as device approval or personal consent.',
             CAPTCHA_GUIDANCE,
         );
+        if (input.tools.browserHandoff) {
+            rules.push(
+                'When the user asks to leave a form or draft open, or a genuine human decision or review is needed, use browser_offer_handoff for the exact tab already in use. Set waitForReturn when the task depends on this review or the user specifically asked you to leave it open. End that turn with waiting-for-user. The owner chooses whether to take control from the linked chat or task. Do not send secrets and never interpret return as permission to submit.',
+            );
+        }
         if (input.tools.wallet) {
             rules.push(
                 'If a website is already signed in, keep using that session (check that it is the right account). `wallet_accounts` lists the saved logins as nonsecret metadata (service, label, username or email), so choose the account from context instead of asking. When a site requires signing in, open its login page and call `wallet_login`: the project Wallet signs in with a saved login without showing it to you (also pointing you to a stored login of a related service domain such as accounts.google.com), or asks the owner for it through its protected interface. Never ask for usernames or passwords in a chat, never type or read them yourself, and when `wallet_login` reports a waiting request, end your turn with status waiting-for-user. A one-time code you get yourself from an email or channel you can already read; only otherwise call `wallet_login` with `requestCode` so the owner enters it in the Wallet (never in a chat). When authorized work needs a new account, or a password change or reset (for example through an emailed reset link when no password is saved), fill the form\'s other fields and call `wallet_create_login` as the last step: the Wallet generates the password, enters and submits it and keeps it, without asking the owner; never invent or type a password yourself. `wallet_correct_login` corrects a saved login\'s username or label.',
