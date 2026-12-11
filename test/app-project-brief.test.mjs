@@ -14,7 +14,7 @@ const chatId = 'Probrat souhrn projektu';
 const ordinaryId = 'Ordinary';
 
 /** Reuse the same HTTP validation/dispatch and Book parser as a signed engine. */
-async function fixture(t) {
+async function fixture(t, browserLive) {
     const root = await temporaryDirectory(t, 'app project brief');
     let report = { state: 'missing' };
     const refreshed = [];
@@ -40,6 +40,7 @@ async function fixture(t) {
             return { chat: chatId, outcome: 'started' };
         },
         chatList: async () => [...chats.values()].map(({ summary }) => summary),
+        isReportDiscussion: (name) => chats.get(name)?.summary.links.includes(REPORT_REFERENCE) === true,
         chatGet: async (name) => chats.get(name),
         chatRetry: () => { throw new Error('an assistant must not reach this for a hidden thread'); },
         taskReadSnapshot: async () => ({ inventory: [], tasks: [], active: [] }),
@@ -54,7 +55,7 @@ async function fixture(t) {
         },
     };
     const api = new EngineApi({
-        agenda, projectRoot: root, stateDirectory: join(root, 'api'), engineId: () => undefined,
+        agenda, browserLive, projectRoot: root, stateDirectory: join(root, 'api'), engineId: () => undefined,
         hostname: () => 'engine.test', dashboardUrl: () => undefined, security: () => undefined, ui: () => ({}),
     });
     const access = {};
@@ -91,6 +92,29 @@ test('App project brief reads only the stored Markdown and delegates both explic
     assert.equal(entries.status, 200);
     assert.equal(entries.body.items.find((entry) => entry.type === 'message').content, brief.text);
     assert.equal((await discussion({ at: '2026-12-10T17:14:32Z' })).body.code, 'not-found');
+});
+
+test('browser handoff events do not hint at another project member’s brief discussion', async (t) => {
+    const browserTabs = [];
+    const helpRequests = [];
+    const { api, addChat, touch } = await fixture(t, { tabs: async () => browserTabs, requests: () => helpRequests });
+    addChat(chatId, REPORT_REFERENCE, brief.text);
+    const permissions = ['browser.watch', 'chats.read', 'runs.read', 'tasks.read'];
+    const actor = { ...DESKTOP_OWNER, memberId: 'browser-watcher', sessionId: 'session', permissions };
+    const access = {
+        member: () => ({ status: 'active' }),
+        permissionsOf: () => permissions,
+        sessions: () => [{ id: actor.sessionId }],
+    };
+    const stop = new AbortController();
+    const stream = api.eventStream(stop.signal, actor, access);
+    t.after(async () => { stop.abort(); touch(); await stream.return(); });
+    const next = stream.next();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    browserTabs.push({ id: 'hidden-tab', chatId }, { id: 'visible-tab', chatId: ordinaryId });
+    helpRequests.push({ id: 'hidden-request', chatId });
+    touch();
+    assert.deepEqual((await next).value.event, { type: 'browser-tab.changed', tabId: 'visible-tab' });
 });
 
 test('App project brief and its discussions are private, including chat listings, reads, writes and streams', async (t) => {

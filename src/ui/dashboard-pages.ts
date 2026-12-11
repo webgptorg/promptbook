@@ -29,6 +29,7 @@ import { canShowImage, imageSequence, type ImageOverlay } from './terminal-image
 import { symbols, type TerminalProfile } from './terminal.js';
 import type { WalletView } from '../wallet/wallet.js';
 import type { TabControlView } from '../browser/tab-control.js';
+import { handoffLine, handoffsForTask, liveBrowserHandoff, pendingBrowserHandoffs, snapshotBrowserHandoffs, waitingChatTargets } from './browser-handoffs.js';
 import type { HistoryDetail, HistoryView } from '../project/history.js';
 import { ACTION_GROUPINGS, ACTION_SORTS, type ActionGrouping, type ActionRow, type ActionSort, type ActionView } from '../engine/action-impact.js';
 import type { ActionLinks, ActionSummary } from '../engine/action-log.js';
@@ -399,6 +400,10 @@ export type PageContext = {
     readonly viewers?: ReadonlyMap<string, { readonly url: string; readonly state: string }>;
     /** This client can present live tab control (a local terminal attached to the engine). */
     readonly tabControl?: boolean;
+    /** Whether the engine has task-scoped browser handoffs. */
+    readonly taskBrowserHandoffs?: boolean;
+    /** Unused viewer invitation for this terminal, if opening the system browser failed. */
+    readonly browserHandoffLink?: (id: string) => string | undefined;
 };
 
 /**
@@ -406,7 +411,7 @@ export type PageContext = {
  *
  * @private terminal dashboard pages
  */
-export type PageBody = { readonly title: string; readonly context: string; readonly body: string[]; readonly anchor?: number; readonly legend: string };
+export type PageBody = { readonly title: string; readonly context: string; readonly body: string[]; readonly anchor?: number; readonly legend: string; readonly browserHandoffRows?: ReadonlyArray<{ readonly row: number; readonly id?: string }> };
 
 /**
  * Recent errors listed on the Harnesses page.
@@ -901,9 +906,11 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
         }
         case 'chats': {
             const chats = snapshot.chats.recent;
+            const browser = pendingBrowserHandoffs(snapshot).filter((handoff) => handoff.chat || handoff.chatId);
+            const browserChats = new Set(browser.map(({ chat, chatId }) => chat ?? chatId));
             const body = chats.map(
                 (chat, index) =>
-                    `${choice(index)} ${chat.status === 'waiting-for-user' ? style.warning(`${marks.warn} `) : ''}${chat.title ?? chat.name}${chat.unread ? style.accent(` · ${chat.unread} unread`) : ''}${style.muted(` · ${chat.title && chat.title !== chat.name ? `{${chat.name}} · ` : ''}${chat.members.join(', ')}${chat.links.length ? ` · ${chat.links.join(', ')}` : ''}`)}`,
+                    `${choice(index)} ${chat.status === 'waiting-for-user' ? style.warning(`${marks.warn} `) : ''}${chat.title ?? chat.name}${browserChats.has(chat.name) ? style.warning(' · browser handoff') : ''}${chat.unread ? style.accent(` · ${chat.unread} unread`) : ''}${style.muted(` · ${chat.title && chat.title !== chat.name ? `{${chat.name}} · ` : ''}${chat.members.join(', ')}${chat.links.length ? ` · ${chat.links.join(', ')}` : ''}`)}`,
             );
             if (!chats.length) body.push(style.muted('No chats yet; press N to start one (Chatter first).'));
             const waiting = snapshot.chats.waiting;
@@ -915,12 +922,16 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
                     if (chat.awaiting?.choices?.length) body.push(`    ${style.muted('Choices:')} ${chat.awaiting.choices.join(' | ')}`);
                 }
             }
+            if (browser.length) {
+                body.push('', style.bold(`Browser handoffs (${browser.length})`));
+                for (const handoff of browser) body.push(style.warning(truncate(`  {${handoff.chat ?? handoff.chatId}} · ${handoffLine(handoff, true)}`, width - 2)));
+            }
             return {
                 title: 'Chats',
-                context: `${snapshot.chats.total} chat${snapshot.chats.total === 1 ? '' : 's'}${snapshot.chats.total > chats.length ? `, latest ${chats.length}` : ''} · ${snapshot.chats.unread} unread · ${waiting.length} waiting for you`,
+                context: `${snapshot.chats.total} chat${snapshot.chats.total === 1 ? '' : 's'}${snapshot.chats.total > chats.length ? `, latest ${chats.length}` : ''} · ${snapshot.chats.unread} unread · ${waitingChatTargets(snapshot).length} waiting for you`,
                 body,
                 anchor: page.focus,
-                legend: `↑↓ choose · Enter open · N new chat (Chatter first) · A answer the waiting one · ${back}`,
+                legend: `↑↓ choose · Enter open · N new chat (Chatter first) · A open waiting chat · ${back}`,
             };
         }
         case 'tasks': {
@@ -928,6 +939,7 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
             const presentation = taskPresentation(context, page);
             const items = presentation.items;
             const body: string[] = [];
+            const browserHandoffRows: Array<{ readonly row: number; readonly id?: string }> = [];
             let anchor = 0;
             items.forEach((item, index) => {
                 const when = item.until ? `next ${formatShortTime(Date.parse(item.until))}` : item.lastDone ? `done ${formatShortTime(Date.parse(item.lastDone))}` : '';
@@ -952,6 +964,18 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
                     // Each task keeps its own latest outcome or error (there is no separate results page).
                     const result = snapshot.results.recent.find((candidate) => candidate.ref === item.ref);
                     if (result) body.push(`    ${style.muted('Result')} ${result.outcome.startsWith('completed') ? style.success(result.outcome) : result.outcome === 'failed' ? style.error(result.outcome) : style.warning(result.outcome)} ${style.muted(formatShortTime(Date.parse(result.endedAt)))} ${truncate(result.summary, width - 30)}${result.commit ? style.muted(` · ${result.commit.slice(0, 8)}`) : ''}`);
+                    if (context.taskBrowserHandoffs && !engine) {
+                        const handoffs = handoffsForTask(snapshotBrowserHandoffs(snapshot) ?? [], item.ref);
+                        const live = handoffs.filter(liveBrowserHandoff);
+                        browserHandoffRows.push({ row: body.length });
+                        body.push(`    ${style.accent('Browser tabs · B opens controls')}`);
+                        for (const handoff of (live.length ? live : handoffs.slice(0, 1))) {
+                            browserHandoffRows.push({ row: body.length, id: handoff.id });
+                            body.push(`      ${(liveBrowserHandoff(handoff) ? style.warning : style.muted)(handoffLine(handoff))}`);
+                            const link = context.browserHandoffLink?.(handoff.id);
+                            if (link) body.push(...wrap(`        Viewer: ${link}`, width - 4).map((line) => style.muted(line)));
+                        }
+                    }
                     // The task's pending question is the same one its chat shows; answering here answers it there.
                     const wait = item.waitingFor;
                     const requestId = wait?.kind === 'wallet' ? wait.requestId : undefined;
@@ -975,7 +999,8 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
                 context: `${filtered ? `${items.length} of ${context.inventory.length} tasks · filtered by ${describeTaskFilter(page.filter)}` : `${items.length} tasks${presentation.supporting && presentation.firstSupporting === undefined ? ` + ${presentation.supporting} supporting` : ''}`} · ${page.sort === 'smart' ? 'smart order: current, coming up, recent, distant, history' : `sorted by ${page.sort}`}${page.descending ? ' (reversed)' : ''} · viewer order only, never scheduling`,
                 body,
                 anchor,
-                legend: `↑↓ choose · Enter ${page.detail ? 'hide' : 'show'} details · ${items[page.focus]?.waitingChat ? 'A open chat · ' : ''}${walletLink}${items[page.focus]?.source ? 'E edit source · O external activity · ' : ''}S sort (${TASK_SORT_FIELDS.length}) · D reverse · F find · R status · G agent · K kind · P purpose · W ${page.showSupporting ? 'hide' : 'show'} system work${filtered ? ' · X clear filter' : ''} · T Tasker · ${back}`,
+                browserHandoffRows,
+                legend: `↑↓ choose · Enter ${page.detail ? 'hide' : 'show'} details · ${context.taskBrowserHandoffs && items[page.focus]?.source ? 'B Browser tabs · ' : ''}${items[page.focus]?.waitingChat ? 'A open chat · ' : ''}${walletLink}${items[page.focus]?.source ? 'E edit source · O external activity · ' : ''}S sort (${TASK_SORT_FIELDS.length}) · D reverse · F find · R status · G agent · K kind · P purpose · W ${page.showSupporting ? 'hide' : 'show'} system work${filtered ? ' · X clear filter' : ''} · T Tasker · ${back}`,
             };
         }
         case 'usage': {

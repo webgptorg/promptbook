@@ -24,11 +24,13 @@ import type { AppSecurityFacts } from '../connection.js';
 import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
 import { MEMBER_PROFILE_ROUTES } from '../../vendor/member-profile.js';
 import { PROJECT_BRIEF_ROUTES } from '../../vendor/project-brief.js';
+import { BROWSER_HANDOFF_ROUTES } from '../../vendor/browser-handoff.js';
 import type { AccessStore, Actor, MemberProfileChange, Permission, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
 import { EngineApiState, textDigest, type AgentVisibility } from './state.js';
 import { engineUpdateStatus } from './engine-updates.js';
 import { memberHandlers, memberView, MEMBER_ACTIONS } from './members.js';
 import { walletDesktopRoutes, walletLiveRoutes, type WalletLive } from '../web/wallet-live.js';
+import { browserLiveRoutes, canSeeBrowserWork, type BrowserLive } from '../web/browser-live.js';
 import { walletHandlers } from './wallet.js';
 import { taskHandlers, taskKeyOf } from './tasks.js';
 import { tasksByWalletRequest } from '../../engine/task-waits.js';
@@ -83,6 +85,7 @@ const BOOK_LANGUAGE_INFO = {
 export type EngineApiDeps = {
     readonly agenda?: Agenda;
     readonly walletLive?: WalletLive;
+    readonly browserLive?: BrowserLive;
     readonly hasBrowser?: () => boolean;
     readonly onboarding?: OnboardingSession;
     readonly recovery?: ProjectHarnessRecovery;
@@ -171,12 +174,17 @@ function isReportDiscussion(summary: ChatSummary): boolean {
     return summary.links.includes(REPORT_REFERENCE);
 }
 
+/** Revalidates a long-lived stream's session and current grants without replacing its initial permission check. */
+function latestActor(actor?: Actor, access?: AccessStore): Actor | undefined {
+    if (!actor || !access || actor === DESKTOP_OWNER) return actor;
+    const member = access.member(actor.memberId);
+    if (!member || member.status !== 'active' || !access.sessions(actor.memberId).some(session => session.id === actor.sessionId)) return undefined;
+    return { ...actor, permissions: access.permissionsOf(member), role: member.role };
+}
+
 /** Rechecks a permission and the session for long-lived streams instead of retaining the request's original grants. */
 function canStillRead(permission: Permission, actor?: Actor, access?: AccessStore): boolean {
-    if (!actor?.permissions.includes(permission)) return false;
-    if (!access || actor === DESKTOP_OWNER) return true;
-    const member = access.member(actor.memberId);
-    return Boolean(member?.status === 'active' && access.permissionsOf(member).includes(permission) && access.sessions(actor.memberId).some((session) => session.id === actor.sessionId));
+    return Boolean(actor?.permissions.includes(permission) && latestActor(actor, access)?.permissions.includes(permission));
 }
 
 /** Bounds even a chunked upload before the shared HTTP adapter parses its multipart body. */
@@ -341,7 +349,8 @@ export class EngineApi {
     private get capabilities(): readonly { readonly id: string; readonly version: number }[] {
         const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : [])];
         if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 },
-            ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }, ...(this.deps.walletLive.hasDesktop ? [{ id: 'wallet-desktop', version: 1 }] : [])] : [])];
+            ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }, ...(this.deps.walletLive.hasDesktop ? [{ id: 'wallet-desktop', version: 1 }] : [])] : []),
+            ...(this.deps.browserLive && this.deps.hasBrowser?.() ? [{ id: 'browser-tab', version: 1 }] : [])];
         return this.deps.onboarding ? [...base, { id: 'files', version: 1 }] : base;
     }
 
@@ -355,6 +364,19 @@ export class EngineApi {
         if (additionalRoute) {
             const bounded = additionalRoute.body ? await boundBody(request, 4_096) : request;
             return bounded ? await serveEngineApiRoute(transport, additionalRoute, {}, bounded) : problemResponse('payload-too-large');
+        }
+        for (const route of BROWSER_HANDOFF_ROUTES) {
+            if (route.method !== request.method) continue;
+            const control = route.id === 'controlBrowserTab';
+            const parts = routePath.slice(api.ENGINE_API_PREFIX.length).match(control ? /^\/browser-tabs\/([^/]+)\/control$/ : /^\/chats\/([^/]+)\/entries$/);
+            if (!routePath.startsWith(`${api.ENGINE_API_PREFIX}/`) || !parts?.[1]) continue;
+            try {
+                const params = { [control ? 'tabId' : 'chatId']: decodeURIComponent(parts[1]) };
+                return await serveEngineApiRoute(transport, route, params, request);
+            } catch (error) {
+                if (!(error instanceof URIError)) throw error;
+                return problemResponse('validation-failed');
+            }
         }
         const uploads = request.method === 'POST' && routePath === api.ENGINE_API_PREFIX + '/files';
         const answer = request.method === 'POST' && routePath === api.ENGINE_API_PREFIX + '/onboarding/answer';
@@ -387,10 +409,16 @@ export class EngineApi {
 
     /** Validates, authorizes and runs one operation. */
     private async dispatch(route: ContractRoute, request: ContractTransportRequest, signal: AbortSignal, actor: Actor, access: AccessStore): Promise<Outcome> {
-        const live = (walletLiveRoutes.has(route.id) || walletDesktopRoutes.has(route.id)) && this.deps.hasBrowser?.() ? this.deps.walletLive : undefined;
-        if (!live && route.capability && !this.capabilities.some((capability) => capability.id === route.capability?.id && capability.version === route.capability.version)) return fail('capability-not-supported');
-        const handler = live ? async (ctx:Context) => live.route(route.id,ctx.actor,ctx.params,ctx.body,ctx.signal) : this.handlers[route.id];
-        if (!handler || (route.draft && !live)) return fail('not-found');
+        const browser = this.deps.browserLive;
+        const sessionId = String(request.params?.sessionId ?? '');
+        const browserEnabled = this.deps.hasBrowser?.();
+        const tabRoute = browser && browserLiveRoutes.has(route.id) && (browserEnabled || browser.owns(sessionId)) &&
+            (!walletLiveRoutes.has(route.id) || !this.deps.walletLive?.owns(sessionId));
+        const wallet = !tabRoute && (walletLiveRoutes.has(route.id) || walletDesktopRoutes.has(route.id)) && browserEnabled ? this.deps.walletLive : undefined;
+        if (!tabRoute && !wallet && route.capability && !this.capabilities.some((capability) => capability.id === route.capability?.id && capability.version === route.capability.version)) return fail('capability-not-supported');
+        const handler = tabRoute ? async (ctx: Context) => browser.route(route.id, ctx.actor, ctx.params, ctx.query, ctx.signal) :
+            wallet ? async (ctx: Context) => wallet.route(route.id, ctx.actor, ctx.params, ctx.body, ctx.signal) : this.handlers[route.id];
+        if (!handler || (route.draft && !tabRoute && !wallet)) return fail('not-found');
         const errors: { path: string; message: string }[] = [];
         const parse = (part: 'params' | 'query' | 'body', schema: ContractRoute['params'], value: unknown): unknown => {
             if (!schema) return value;
@@ -423,9 +451,13 @@ export class EngineApi {
         } catch (error) {
             outcome = this.problemOf(error, route);
         }
-        if (live && outcome.kind === 'ok' && route.id !== 'getBrowserSession') {
-            const action = {openBrowserSignIn:'browser.sign-in.open', handBackBrowserTab:'browser.control.hand-back', endBrowserSession:'browser.session.end'}[route.id];
-            if (action) await access.recordAudit(action,actor,'browser-session',String((outcome.data as {id:string}).id));
+        if ((tabRoute || wallet) && outcome.kind === 'ok') {
+            const action = {
+                openBrowserSignIn: 'browser.sign-in.open', watchBrowserTab: 'browser.watch', controlBrowserTab: 'browser.control.take',
+                takeBrowserControl: 'browser.control.take', handBackBrowserTab: 'browser.control.hand-back',
+                endBrowserSession: 'browser.session.end', dismissBrowserHelpRequest: 'browser.help.dismiss',
+            }[route.id];
+            if (action) await access.recordAudit(action, actor, route.id === 'dismissBrowserHelpRequest' ? 'browser-help-request' : 'browser-session', String((outcome.data as { id: string }).id));
         }
         if (outcome.kind === 'ok') {
             const success = Object.values(route.responses)[0];
@@ -718,8 +750,11 @@ export class EngineApi {
     /** Live changes as `agent.status`, `agent.changed` and `chat.changed` events until the client leaves. */
     private async *eventStream(signal: AbortSignal, actor?: Actor, access?: AccessStore): AsyncGenerator<StreamItem> {
         const agenda = this.deps.agenda;
+        const freshActor = (): Actor | undefined => latestActor(actor, access);
         const canRead = (permission: Permission): boolean => canStillRead(permission, actor, access);
         const canSeeReportDiscussion = (): boolean => canRead('settings.manage') && canRead('chats.read');
+        const reportDiscussion = (chatId: string): boolean => agenda?.isReportDiscussion?.(chatId) === true;
+        const canSeeBrowserChat = (chatId: string | null): boolean => !chatId || !reportDiscussion(chatId) || canSeeReportDiscussion();
         let updateRevision = this.deps.updates?.revision;
         let toolRevision = this.deps.aiTools?.revision ?? 0;
         if (!agenda) {
@@ -740,6 +775,22 @@ export class EngineApi {
         };
         let previousUpdate = engineUpdates();
         let previous = await this.eventDigest(canSeeReportDiscussion);
+        const browserDigest = async () => {
+            const live = this.deps.browserLive;
+            const tabs = new Map<string, { digest: string; chatId: string | null }>();
+            const requests = new Map<string, { digest: string; chatId: string | null }>();
+            if (!live || !canRead('browser.watch')) return { tabs, requests };
+            const allTabs = await live.tabs().catch(() => []);
+            const current = freshActor();
+            for (const tab of allTabs) {
+                if (canSeeBrowserWork(current, tab) && canSeeBrowserChat(tab.chatId)) tabs.set(tab.id, { digest: textDigest(JSON.stringify(tab)), chatId: tab.chatId });
+            }
+            for (const item of live.requests()) {
+                if (canSeeBrowserWork(current, item) && canSeeBrowserChat(item.chatId)) requests.set(item.id, { digest: textDigest(JSON.stringify(item)), chatId: item.chatId });
+            }
+            return { tabs, requests };
+        };
+        let previousBrowser = await browserDigest();
         const lastStepEmit = new Map<string, number>();
         let stepWake = Infinity;
         while (!signal.aborted) {
@@ -762,6 +813,22 @@ export class EngineApi {
             since = agenda.currentRevision;
             await pause(Math.min(STREAM_POLL_MS, Math.max(0, stepWake - Date.now())), signal);
             const next = await this.eventDigest(canSeeReportDiscussion);
+            if (this.deps.browserLive && canRead('browser.watch')) {
+                const nextBrowser = await browserDigest();
+                for (const [tabId, tab] of nextBrowser.tabs) {
+                    if (canSeeBrowserChat(tab.chatId) && previousBrowser.tabs.get(tabId)?.digest !== tab.digest) yield { id: null, event: { type: 'browser-tab.changed', tabId } };
+                }
+                for (const [tabId, tab] of previousBrowser.tabs) {
+                    if (canSeeBrowserChat(tab.chatId) && !nextBrowser.tabs.has(tabId)) yield { id: null, event: { type: 'browser-tab.changed', tabId } };
+                }
+                for (const [requestId, item] of nextBrowser.requests) {
+                    if (!canSeeBrowserChat(item.chatId)) continue;
+                    const before = previousBrowser.requests.get(requestId);
+                    if (before?.digest !== item.digest) yield { id: null, event: { type: 'browser-help.changed', requestId } };
+                    if (!before && item.chatId && canSeeBrowserChat(item.chatId)) yield { id: null, event: { type: 'chat.changed', chatId: item.chatId } };
+                }
+                previousBrowser = nextBrowser;
+            }
             const now = new Date().toISOString();
             for (const [id, value] of next.agents) if (previous.agents.get(id) !== value) yield { id: null, event: { type: 'agent.changed', agentId: id } };
             for (const id of previous.agents.keys()) if (!next.agents.has(id)) yield { id: null, event: { type: 'agent.changed', agentId: id } };
@@ -1071,11 +1138,20 @@ export class EngineApi {
             const found = await this.chatByName(String(params.chatId));
             return found ? ok(await this.chat(found.summary, found.detail)) : fail('not-found');
         },
-        listChatEntries: async ({ params, query, state }) => {
+        listChatEntries: async ({ actor, params, query, state }) => {
             const found = await this.chatByName(String(params.chatId));
             if (!found) return fail('not-found');
+            const entries = await this.entries(found.summary, found.detail, state);
+            for (const item of this.deps.browserLive?.requests() ?? []) {
+                if (item.chatId !== found.summary.name || !canSeeBrowserWork(actor, item)) continue;
+                const event = { type: 'browser-help', id: `browser-help-${item.id}`, chatId: item.chatId, createdAt: item.createdAt, requestId: item.id };
+                // Initial participants can have a filesystem timestamp newer than imported conversation messages.
+                // Place the request by the actual message timeline, without moving those participant entries.
+                const following = entries.findIndex(entry => entry.type === 'message' && Date.parse(String(entry.createdAt)) > Date.parse(item.createdAt));
+                entries.splice(following < 0 ? entries.length : following, 0, event);
+            }
             // Newest first: the first page is the end of the thread.
-            return page((await this.entries(found.summary, found.detail, state)).reverse(), query);
+            return page(entries.reverse(), query);
         },
         createChat: async ({ body, state }) => {
             const input = body as { agentId?: string; title?: string; requestKey?: string };

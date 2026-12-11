@@ -25,7 +25,7 @@ export async function openChatSource(
     if (lookup.state === 'unreachable') {
         throw new PtbkError('The recorded ptbk service does not answer, so chats cannot be written safely.', { kind: 'technical', project: project.root, reason: lookup.reason, next: ['Run `ptbk status` to inspect it, or `ptbk restart`.'] });
     }
-    if (lookup.state === 'running') return { source: controlChatSource((method, params) => lookup.client.request(method, params ?? {}), 'cli'), service: true };
+    if (lookup.state === 'running') return { source: controlChatSource((method, params, signal) => lookup.client.request(method, params ?? {}, method.startsWith('tab-') ? 60_000 : undefined, signal), 'cli'), service: true };
     const settings = await loadSettings(project, { env: context.env, cli: settingOverrides(context) });
     const local = await LocalChats.open(project, settings, context.env);
     return { source: local.source({ replies: options.replies ?? true, onActivity: options.onActivity, onReplyError: options.onReplyError }), service: false, local };

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
  *
  * Usage: `node scripts/vendor-app-platform.mjs <path to a webgptorg/app checkout with bun install done>`
  *
- * Add `--member-profile-only` or `--project-brief-only` to refresh independently negotiated routes without
+ * Add `--member-profile-only`, `--browser-handoff-only` or `--project-brief-only` to refresh focused routes without
  * replacing the engine-pinned base snapshot.
  *
  * The checkout's own code runs only as Bun's bundler input; nothing is executed from it.
@@ -42,14 +42,22 @@ const focused = {
             "import { ME_ROUTES } from '../../../packages/engine-api/src/me';",
             "export { MemberDisplayName } from '../../../packages/engine-api/src/me';",
             'export const MEMBER_PROFILE_ROUTES = [ME_ROUTES.getMyProfile, ME_ROUTES.updateMyProfile];',
-        ].join('\n'),
+        ],
+    },
+    '--browser-handoff-only': {
+        name: 'browser-handoff',
+        source: [
+            "import { LIVE_ROUTES } from '../../../packages/engine-api/src/capabilities/live';",
+            "import { CHAT_ROUTES } from '../../../packages/engine-api/src/chats';",
+            'export const BROWSER_HANDOFF_ROUTES = [LIVE_ROUTES.controlBrowserTab, CHAT_ROUTES.listChatEntries];',
+        ],
     },
     '--project-brief-only': {
         name: 'project-brief',
         source: [
             "import { PROJECT_BRIEF_ROUTES as routes } from '../../../packages/engine-api/src/capabilities/project-brief';",
             'export const PROJECT_BRIEF_ROUTES = Object.values(routes);',
-        ].join('\n'),
+        ],
     },
 }[process.argv[3]];
 if (focused) {
@@ -57,7 +65,7 @@ if (focused) {
     await rm(work, { recursive: true, force: true });
     await mkdir(work, { recursive: true });
     try {
-        await writeFile(join(work, `${focused.name}.ts`), focused.source);
+        await writeFile(join(work, `${focused.name}.ts`), focused.source.join('\n'));
         run('bun', ['build', `${focused.name}.ts`, '--target=node', '--format=esm', '--outfile', `out/${file}`], work);
         const bundle = await readFile(join(work, 'out', file), 'utf8');
         await writeFile(join(vendor, file), [
@@ -67,7 +75,7 @@ if (focused) {
             '// Uses the engine-api and zod licenses in THIRD_PARTY_LICENSES.md.',
             bundle,
         ].join('\n'));
-        process.stdout.write(`Vendored ${focused.name}@1 from webgptorg/app ${commit.slice(0, 12)}.\n`);
+        process.stdout.write(`Vendored ${focused.name} from webgptorg/app ${commit.slice(0, 12)}.\n`);
     } finally {
         await rm(work, { recursive: true, force: true });
     }
@@ -117,8 +125,8 @@ for (const name of ['engine-api', 'protocol', 'release-tools', 'gateway-pages'])
 
 // The declarations are written by hand for the surface the engine uses, so they survive regeneration.
 const declarations = await readFile(join(vendor, 'app-platform.d.ts'), 'utf8');
-// Separately negotiated capabilities can outlive a re-pin of the base snapshot.
-const focusedFiles = await Promise.all(['member-profile.d.ts', 'member-profile.js', 'project-brief.d.ts', 'project-brief.js'].map(async name => {
+// Separately negotiated routes can outlive a re-pin of the base snapshot.
+const focusedFiles = await Promise.all(['member-profile', 'browser-handoff', 'project-brief'].flatMap(name => [`${name}.d.ts`, `${name}.js`]).map(async name => {
     const content = await readFile(join(vendor, name)).catch(error => {
         if (error?.code === 'ENOENT') return undefined;
         throw error;
