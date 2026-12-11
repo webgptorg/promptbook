@@ -46,7 +46,7 @@ function pointerArgument(input: Readonly<Record<string, unknown>>): PointerTarge
  * @private project browser
  */
 export type AgentWallet = {
-    readonly login: (page: SignInPage, request: { readonly account?: string; readonly reason?: string; readonly ignoreRelated?: boolean; readonly method?: 'password' | 'manual'; readonly requestCode?: boolean }) => Promise<WalletLoginResult>;
+    readonly login: (page: SignInPage, request: Omit<Parameters<WalletSubEngine['login']>[1], 'task' | 'agent'>) => Promise<WalletLoginResult>;
     /** Nonsecret metadata of the saved logins (service, label, username/email), optionally for one site. */
     readonly accounts: WalletSubEngine['accounts'];
     /** A generated password entered into the page's sign-up or password form and saved for the page's actual origin. */
@@ -58,11 +58,10 @@ export type AgentWallet = {
 };
 
 /**
- * How an agent completes a one-time code step: autonomously from a channel it can already read, otherwise through the
- * Wallet's protected owner input (never a chat).
+ * How an agent completes a one-time code step without reading or transporting a secret itself.
  */
 const CODE_GUIDANCE =
-    "For a one-time code: when it arrives in an email or another channel you can already read, get it there and enter it yourself (a code is used once, it is no credential). Otherwise call wallet_login again on this page with requestCode set to true: the owner enters the code in the Wallet's protected input; never ask for it in a chat.";
+    "For a one-time code, call wallet_login with attemptOnly: true on the actual code page so the Wallet can try an authorized inbox. Never read or copy the code yourself. If that did not work, check other authorized sign-in routes. When none remain, use requestCode: true on the original service's code page, or request protected manual takeover from the original service for a provider's challenge. Never ask for a code in a chat.";
 
 /**
  * What the agent learns from a Wallet login request (redacted: never a username or password).
@@ -76,19 +75,22 @@ function walletMessage(result: WalletLoginResult): string {
         case 'challenge':
             return `For "${result.account}" at ${result.origin}, the site asks for another step (${result.note ?? 'for example a two-factor code or an approval'}). ${CODE_GUIDANCE} Use browser_request_user_action only for an approval only the account owner can give. Choose "stay signed in" or "trust this device" when permitted and verify the required access.`;
         case 'provider-available':
-            return `${result.origin} offers sign-in through ${result.providers.join(', ')}. If several accounts are offered and the task does not identify one, request manual sign-in. Use the site's button and the authorized account${result.account ? ` (${result.account})` : ''} in this project browser. Follow the provider popup or redirect, then return to the original tab and verify the service and account. A button label alone does not establish the provider's identity. Do not enter provider credentials on the original site or accept new permissions outside the task. If the task calls for a site password, call wallet_login with method=password. If a human is needed, return to the service tab and call wallet_login with method=manual.`;
+            return `${result.origin} offers sign-in through ${result.providers.join(', ')}. No owner request was created. Keep the original service tab. Follow the site's actual button, popup or redirect and verify the provider's real origin. Prefer a suitable existing session; on the verified provider's login page call wallet_login with attemptOnly: true to use a matching saved login or find another route. Use only a clearly authorized account${result.account ? ` (${result.account} on the original service)` : ''}. Never guess an account, create one or grant new access without authorization. If a route is unavailable, return to its service and check another distinct offered route. Do not repeat a route or follow a cycle. Verify the intended account at the original service after sign-in. If the providers fail and there is a matching untried site login, try method: "password" with attemptOnly: true on the original site. Request the exact human step only after viable routes are exhausted.`;
         case 'no-login-form':
             return `The current page of ${result.origin} shows no login form. If the site is already signed in, just continue; otherwise open its login page and call wallet_login again.`;
         case 'related':
-            return `The Wallet has no login for ${result.origin} itself, but for the related service domain${result.logins.length === 1 ? '' : 's'} ${result.logins.map((login) => `${login.origin} ("${login.account}")`).join(', ')}. Open that site's own sign-in page (usually through this site's Sign in link, which leads there) and call wallet_login again on it; never ask for the credentials. If that login does not apply to this site, call wallet_login here again with ignoreRelated set to true.`;
+            return `The Wallet has no login for ${result.origin} itself, but for the related service domain${result.logins.length === 1 ? '' : 's'} ${result.logins.map((login) => `${login.origin} ("${login.account}")`).join(', ')}. Follow a verified sign-in link from the service and call wallet_login with attemptOnly: true on that domain. Do not transfer credentials between domains. If this route does not apply, return to the original service and continue with the other viable routes; set ignoreRelated: true if you need to call wallet_login there again.`;
         case 'code-needed':
-            return `${result.origin} asks for a one-time code. ${CODE_GUIDANCE}`;
+            return `${result.origin} asks for a one-time code. The Wallet could not use a matching code from an authorized inbox. Do not retry the same lookup or read the code yourself. Check other authorized routes. If none work, use requestCode: true on the original service's code page, or method: "manual" from the original service for a provider's challenge. Never ask for a code in a chat.`;
         case 'approval-needed':
             return `${result.origin} waits for this sign-in to be approved in its app or on another device; the Wallet has nothing to enter. Check the page again shortly: it usually continues by itself once approved. If the owner needs to take over, call wallet_login with method=manual on the original service tab to open a protected Wallet request.`;
         case 'code-entered':
+            if (result.source === 'email') return `The Wallet used a matching email code for ${result.origin}. Verify access to the intended account at the original service.`;
             return `The Wallet entered the one-time code the owner supplied, and ${result.origin} accepted it${result.note ? ` (${result.note})` : ''}. Verify the page shows what the task needs.`;
         case 'ambiguous':
-            return `The Wallet has several logins for ${result.origin}: ${result.accounts.map((account) => `"${account}"`).join(', ')}. Call wallet_login again with account set to the one the task requires.`;
+            return `The Wallet has several logins for ${result.origin}: ${result.accounts.map((account) => `"${account}"`).join(', ')}. If the task identifies the right account, retry with account set and attemptOnly: true, otherwise check other viable routes before requesting a choice.`;
+        case 'deferred':
+            return `${result.reason} No owner request was created. Check other authorized routes. If none work, return to the original service and use method: "password" with attemptOnly: false for a required site credential, requestCode: true for its own code, or method: "manual" for protected takeover.`;
         case 'waiting':
             if (result.problem === 'field') return `${result.reason} A protected Wallet request was created for the owner (request ${result.action}); never ask for these values in a chat. End your turn now with status waiting-for-user: the task resumes once they are added, then open the login page again and call wallet_login (the Wallet fills them; you never see them).`;
             if (result.problem === 'code') return `${result.reason} A protected Wallet request was created for the owner (request ${result.action}); never ask for the code in a chat. End your turn now with status waiting-for-user: the task resumes once the code is entered, then call wallet_login again on the same code page (the Wallet enters the code; you never see it).`;
@@ -106,7 +108,7 @@ function walletMessage(result: WalletLoginResult): string {
 function createdLoginMessage(result: WalletCreateLoginResult): string {
     switch (result.status) {
         case 'saved':
-            return `The Wallet generated a password, entered it on ${result.origin}, submitted the form and ${result.updated ? 'updated' : 'saved'} the login "${result.account}" (the password is not available to you)${result.note ? `; ${result.note}` : ''}. Check on the page that the website accepted it, finish its confirmation steps yourself (an emailed link or code you can read) and record the effect with record_external_action. Later sign-ins use wallet_login.`;
+            return `The Wallet generated a password, entered it on ${result.origin}, submitted the form and ${result.updated ? 'updated' : 'saved'} the login "${result.account}" (the password is not available to you)${result.note ? `; ${result.note}` : ''}. Check on the page that the website accepted it. Use wallet_login for any one-time code step and later sign-ins, and record the effect with record_external_action.`;
         case 'no-form':
             return `The current page of ${result.origin} shows no form for a new password that the Wallet can fill${result.note ? ` (${result.note})` : ''}; nothing was saved. Open the sign-up or password page, fill its other fields yourself and call wallet_create_login again.`;
         case 'captcha':
@@ -270,7 +272,7 @@ export function browserTools(fleet: Pick<BrowserScope, 'acquire'>, chats: TaskCh
                       },
                       async (input) => {
                           const listed = wallet.accounts(typeof input.site === 'string' && input.site.trim() ? input.site : undefined);
-                          if (listed.state !== 'ready') return `The Wallet is ${listed.state} on this computer, so its logins cannot be listed now; wallet_login creates a protected request for the owner when a login is needed.`;
+                          if (listed.state !== 'ready') return `The Wallet is ${listed.state} on this computer, so its logins cannot be listed now. Check existing sessions and offered providers before requesting protected input.`;
                           if (!listed.accounts.length) return 'The Wallet has no saved login for this.';
                           return listed.accounts.map((login) => `- ${login.origin}: "${login.label}"${login.username ? ` (${login.username})` : ''}${login.related ? ' — related service domain' : ''}`).join('\n');
                       },
@@ -279,21 +281,25 @@ export function browserTools(fleet: Pick<BrowserScope, 'acquire'>, chats: TaskCh
                       {
                           name: 'wallet_login',
                           description:
-                              "When the website open in your current tab requires signing in (and is not signed in already): the project's Wallet signs in with a saved login of that page's actual origin, without showing you the credentials. Open the site's login page first. Reuse an authorized signed-in session or the site's offered identity provider if available. For a necessary human step, the Wallet supports manual sign-in in the project browser; never ask for usernames or passwords in a chat and never type them yourself. A new account or a changed password goes through wallet_create_login.",
+                              "Try the project Wallet on the current sign-in page or one-time code step. Ordinary calls explore without notifying the owner. Reuse an authorized session or follow a verified identity-provider route when offered. The Wallet enters its saved credentials only on their own origin and does not show you passwords or codes. Request protected owner input only after the authorized routes fail.",
                           properties: {
                               account: { type: 'string', description: 'Account the task requires (label or username), when the task names one.' },
                               reason: { type: 'string', description: 'Why the task needs this login (shown to the owner).' },
                               ignoreRelated: { type: 'boolean', description: "Set to true only after a related service domain's login (reported earlier) turned out not to apply to this site." },
-                              method: { type: 'string', enum: ['password', 'manual'], description: 'Omit to discover sign-in through a provider in the current profile. Use password for a direct site login, or manual on the original service when the owner needs to take over.' },
-                              requestCode: { type: 'boolean', description: 'On a one-time code page: set to true when you cannot obtain the code yourself from an email or channel you can read; the owner then enters it in protected Wallet input.' },
+                              method: { type: 'string', enum: ['password', 'manual'], description: 'Omit to discover sign-in through a provider. Use password to try a direct login, then set attemptOnly: false if a site credential is still required. Use manual on the original service if the owner must take over.' },
+                              attemptOnly: { type: 'boolean', description: 'Defaults to true except for explicit manual takeover or requestCode. Keep true on provider and related-domain pages and on the first attempt at a code step.' },
+                              requestCode: { type: 'boolean', description: "On the original service's one-time code page, set to true only when the protected automatic code attempt and other eligible routes did not work. The owner enters it in protected Wallet input." },
                           },
                       },
                       async (input) => {
                           const instance = await browser(input);
-                          const result = await wallet.login(instance.walletPage(), { account: typeof input.account === 'string' ? input.account : undefined, reason: typeof input.reason === 'string' ? input.reason : undefined, ignoreRelated: input.ignoreRelated === true, method: input.method === 'password' || input.method === 'manual' ? input.method : undefined, requestCode: input.requestCode === true });
+                          const method = input.method === 'password' || input.method === 'manual' ? input.method : undefined;
+                          const requestCode = input.requestCode === true;
+                          const attemptOnly = typeof input.attemptOnly === 'boolean' ? input.attemptOnly : method !== 'manual' && !requestCode;
+                          const result = await wallet.login(instance.walletPage(), { account: typeof input.account === 'string' ? input.account : undefined, reason: typeof input.reason === 'string' ? input.reason : undefined, ignoreRelated: input.ignoreRelated === true, method, attemptOnly, requestCode });
                           if (result.status === 'waiting') wallet.onWait(result.action);
                           const message = walletMessage(result);
-                          return result.status === 'signed-in' || result.status === 'code-entered' ? `${message}\n\n${await instance.read()}` : { text: message, isError: result.status === 'failed' };
+                          return result.status === 'signed-in' || (result.status === 'code-entered' && result.source !== 'email') ? `${message}\n\n${await instance.read()}` : { text: message, isError: result.status === 'failed' };
                       },
                   ),
                   tool(

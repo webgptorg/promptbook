@@ -405,7 +405,10 @@ async function main() {
         }
     } else if (prompt.includes('WALLET_LOGIN')) {
         await callTool('browser_open', { url: process.env.FAKE_LOGIN_URL });
-        const result = await callTool('wallet_login', { reason: 'The fixture site needs its account.' });
+        const probe = await callTool('wallet_login', { reason: 'The fixture site needs its account.' });
+        const result = /No owner request was created/.test(probe)
+            ? await callTool('wallet_login', { method: 'password', attemptOnly: false, reason: 'The fixture site needs its account.' })
+            : probe;
         if (/protected Wallet request/.test(result)) {
             message(`${result}\nPTBK_RESULT ${JSON.stringify({ status: 'waiting-for-user', summary: 'waiting for a Wallet login' })}`);
         } else {

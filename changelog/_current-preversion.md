@@ -14,6 +14,8 @@
 
 # Unreleased
 
+- Try authorized provider sessions and project Wallet logins without opening an owner request on a dead-end sign-in route. Ask for the missing protected step from the original service after checking alternatives. Use a uniquely matched, fresh email verification code from an already signed-in Gmail session in the project browser when the Wallet can verify the match.
+
 - Add file paste and drop to App chat and the browser setup brief. Chat uploads become ordinary project chat assets once sent; the Console accepts copied file lists and terminal drops, and the native setup wizard accepts pasted or dropped files without adding a button.
 
 - Watch or take over a task’s browser tab from its chat or task. The engine can keep an unfinished draft open in the very same tab while the user reviews it. Closing the viewer does not return control, and continuing never treats a handoff as permission to submit.

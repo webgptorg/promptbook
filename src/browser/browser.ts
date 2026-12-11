@@ -18,6 +18,7 @@ import { BROWSER_STARTUP_TIMEOUT_MS, BrowserPools, profileOwnerPid, type PoolRec
 import { TabReservations } from './tab-reservations.js';
 import { parseKeyPress, type KeyPress } from './input.js';
 import { CAPTCHA_GUIDANCE, PENDING_CAPTCHA_SCRIPT } from './verification.js';
+import { GMAIL_ORIGIN, gmailLoginSearch, gmailMailboxScript, gmailResultsScript, gmailThreadScript, loginSenderDomain, selectLoginEmailCode, type LoginEmail } from './email-code.js';
 import { progressiveDelay, WAITING_POLICIES } from '../engine/progressive-waiting.js';
 import {
     MAX_PAGE_TEXT,
@@ -43,7 +44,7 @@ import {
     newPasswordFormScript,
     type NewPasswordScan,
 } from './page-scripts.js';
-import { fieldAnswers, originMatches, type NewPasswordAttempt, type SignInAttempt, type SignInCredentials, type SignInPage } from '../wallet/wallet.js';
+import { fieldAnswers, originMatches, type EmailCodeChallenge, type EmailCodeLookup, type NewPasswordAttempt, type SignInAttempt, type SignInCredentials, type SignInPage } from '../wallet/wallet.js';
 
 /**
  * Window size of a headless browser (a desktop layout, as a person at a desktop sees websites).
@@ -494,8 +495,12 @@ export class ProjectBrowser {
     /** The open tabs of the shared browser with the task of this engine working in each (for choosing a tab to control). */
     public async pages(): Promise<Array<BrowserTab & { readonly task?: string; readonly reserved: boolean }>> {
         const connection = await this.connect();
-        const reserved = await this.reservedTabs();
-        return (await listPages(connection)).map((page) => ({ ...page, ...(this.ownerOf(page.targetId) ? { task: this.ownerOf(page.targetId)!.scope } : {}), reserved: reserved.has(page.targetId) }));
+        const pages = await listPages(connection);
+        const profile = this.connectedProfile;
+        const reservations = new Map((profile ? await this.reservations.list(profile) : []).map((entry) => [entry.targetId, entry.purpose]));
+        // A protected mail search or message can put mailbox details and the code itself in a tab's URL or title.
+        return pages.filter((page) => reservations.get(page.targetId) !== 'internal-wallet')
+            .map((page) => ({ ...page, ...(this.ownerOf(page.targetId) ? { task: this.ownerOf(page.targetId)!.scope } : {}), reserved: reservations.has(page.targetId) }));
     }
 
     /** Observe one still agent-owned tab without selecting, resizing or interacting with it. Never observe a human lease. */
@@ -1592,16 +1597,13 @@ export class TaskBrowser {
     public async protocol(method: string, params: Readonly<Record<string, unknown>>, scope: 'page' | 'browser'): Promise<string> {
         if (!/^[A-Z][A-Za-z]*\.[a-z][A-Za-z]*$/.test(method.trim())) throw new PtbkError('Name a DevTools protocol method such as Page.printToPDF or Emulation.setGeolocationOverride.', { kind: 'usage' });
         const { connection, sessionId } = await this.active();
-        if (scope === 'browser') {
-            if (await walletDesktopBlocked(this.env)) throw new PtbkError('Browser-wide DevTools commands are unavailable during protected Wallet desktop control. Use your own tabs.', { kind: 'conflict' });
-            // While a user controls a tab of this browser, browser-wide commands cannot reach it: none naming it, none
-            // attaching to every target and none ending the browser under the user.
-            const reserved = await this.browser.reservedTabs();
-            const text = JSON.stringify(params);
-            const reaching = [...reserved].find((targetId) => text.includes(targetId));
-            const sweeping = reserved.size > 0 && /^(Target\.(setAutoAttach|attachToBrowserTarget|exposeDevToolsProtocol|setDiscoverTargets|getTargets)|Browser\.(close|crash|crashGpuProcess)|Storage\.clear)/.test(method.trim());
-            if (reaching || sweeping) throw new PtbkError(`${method.trim()} would reach a tab the user controls now; it is not available until they hand it back. Use your own tabs.`, { kind: 'conflict' });
-        }
+        if (scope === 'browser' && await walletDesktopBlocked(this.env)) throw new PtbkError('Browser-wide DevTools commands are unavailable during protected Wallet desktop control. Use your own tabs.', { kind: 'conflict' });
+        // A page session can also issue Target commands. Protect reservations regardless of the requested CDP scope.
+        const reserved = await this.browser.reservedTabs();
+        const text = JSON.stringify(params);
+        const reaching = [...reserved].find((targetId) => text.includes(targetId));
+        const sweeping = reserved.size > 0 && /^(Target\.(setAutoAttach|attachToBrowserTarget|exposeDevToolsProtocol|setDiscoverTargets|getTargets)|Browser\.(close|crash|crashGpuProcess)|Storage\.clear)/.test(method.trim());
+        if (reaching || sweeping) throw new PtbkError(`${method.trim()} can reach a protected browser session and is not available now. Use your own tabs.`, { kind: 'conflict' });
         const result = await withTimeout(connection.send(method.trim(), { ...params }, scope === 'browser' ? undefined : sessionId), SCRIPT_TIMEOUT_MS, method);
         return truncate(JSON.stringify(result, null, 2), MAX_PAGE_TEXT);
     }
@@ -1653,22 +1655,121 @@ export class TaskBrowser {
      * never recorded, returned or left readable in the page (password fields are cleared afterwards).
      */
     public walletPage(): SignInPage {
+        const target = this.targetId;
         return {
-            target: this.targetId,
+            target,
             browser: this.name,
             inspect: async () => {
                 const scan = await this.scanLogin();
-                return { origin: scan.origin, providers: scan.providers, form: scan.captcha ? 'captcha' : scan.password ? 'password' : scan.username ? 'username' : scan.otp ? 'code' : scan.approval ? 'approval' : 'none' };
+                return { origin: scan.origin, providers: scan.providers, form: scan.captcha ? 'captcha' : scan.password ? 'password' : scan.username ? 'username' : scan.otp ? 'code' : scan.approval ? 'approval' : 'none', ...(target && target === this.targetId && scan.emailChallenge ? { emailChallenge: scan.emailChallenge } : {}) };
             },
             takeOver: async () => (this.browser.headful ? (await this.bringToFront(), this.name) : undefined),
             signIn: async (credentials) => await this.walletSignIn(credentials),
-            enterCode: async (origin, code) => await this.walletEnterCode(origin, code),
+            enterCode: async (origin, code, challenge) => await this.walletEnterCode(origin, code, challenge, target),
+            findEmailCode: async (lookup) => await this.walletFindEmailCode(lookup),
             newPasswordForm: async () => {
                 const [scan, form] = [await this.scanLogin(), await this.evaluate<NewPasswordScan>(newPasswordFormScript())];
                 return form.fresh.length ? { asksCurrent: form.current, captcha: scan.captcha, ...(form.minLength ? { minLength: form.minLength } : {}), ...(form.maxLength ? { maxLength: form.maxLength } : {}) } : undefined;
             },
             submitNewPassword: async (entry) => await this.walletSubmitNewPassword(entry),
         };
+    }
+
+    /** Searches an already signed-in Gmail in this acquired profile using a reserved, unrecorded background tab. */
+    private async walletFindEmailCode({ origin, recipient, notBefore, signal }: EmailCodeLookup): Promise<string | undefined> {
+        const connection = await this.browser.connect();
+        const profile = this.browser.profile;
+        if (!profile || signal.aborted) return undefined;
+        const unprotectDesktop = await protectDesktop(this.env, 'The Wallet is checking a protected email verification message.');
+        const generation = shortId(16);
+        let target: string | undefined;
+        let reserved = false;
+        let openedMailbox = false;
+        try {
+            signal.throwIfAborted();
+            const created = await withTimeout(connection.send('Target.createTarget', { url: 'about:blank', background: true }), 2_500, 'Protected mailbox tab creation');
+            if (typeof created.targetId !== 'string') return undefined;
+            target = created.targetId;
+            await this.browser.reservations.reserve(profile, { targetId: target, generation, instanceId: this.browser.instanceId, project: this.browser.projectRoot, purpose: 'internal-wallet' });
+            reserved = true;
+            this.browser.invalidateReservations();
+            // Existing raw CDP holders cannot be restricted retrospectively. Never open the inbox in that case.
+            if ((await this.browser.reservations.rawEndpoints(profile, true)).length) return undefined;
+            await delay(RESERVATION_CACHE_MS);
+            signal.throwIfAborted();
+            const session = String((await withTimeout(connection.send('Target.attachToTarget', { targetId: target, flatten: true }), 2_500, 'Protected mailbox connection')).sessionId);
+            const navigate = async (url: string): Promise<void> => {
+                signal.throwIfAborted();
+                await withTimeout(connection.send('Page.navigate', { url }, session), 2_500, 'Protected mailbox navigation');
+            };
+            const read = async <T>(expression: string): Promise<T | undefined> => {
+                signal.throwIfAborted();
+                const result = await withTimeout(connection.send('Runtime.evaluate', { expression, returnByValue: true }, session), 2_500, 'Protected mailbox search').catch(() => undefined);
+                return (result?.result as { value?: T } | undefined)?.value;
+            };
+            const waitFor = async <T>(probe: () => Promise<T | undefined>, milliseconds: number): Promise<T | undefined> => {
+                const deadline = Date.now() + milliseconds;
+                do {
+                    const value = await probe();
+                    if (value !== undefined) return value;
+                    await delay(250);
+                } while (!signal.aborted && Date.now() < deadline);
+                return undefined;
+            };
+            // Resolve the intended existing account in the private tab. Never use a default or fall back to another mailbox.
+            openedMailbox = true;
+            await navigate(`${GMAIL_ORIGIN}/mail/u/?authuser=${encodeURIComponent(recipient)}`);
+            const mailbox = await waitFor(async () => (await read<string | null>(gmailMailboxScript(recipient))) ?? undefined, 5_000);
+            if (!mailbox || !/^\/mail\/u\/\d+\/$/.test(mailbox)) return undefined;
+            const sender = loginSenderDomain(origin);
+            const searchHash = `#search/${encodeURIComponent(gmailLoginSearch(sender, recipient, notBefore))}`;
+            const search = `${GMAIL_ORIGIN}${mailbox}${searchHash}`;
+            const resultCount = async (): Promise<number | undefined> => await waitFor(async () => {
+                const count = await read<number>(gmailResultsScript(recipient, searchHash));
+                return typeof count === 'number' && count > 0 ? count : undefined;
+            }, 3_000);
+            await navigate(search);
+            let count = await resultCount();
+            if (!count) {
+                signal.throwIfAborted();
+                await withTimeout(connection.send('Page.reload', {}, session), 2_500, 'Refreshing protected mailbox search');
+                count = await resultCount();
+            }
+            if (!count || count > 3) return undefined;
+            const messages: LoginEmail[] = [];
+            for (let row = 0; row < count; row++) {
+                if (row > 0) {
+                    await navigate(search);
+                    if ((await resultCount()) !== count) return undefined;
+                }
+                if ((await read<number>(gmailResultsScript(recipient, searchHash, row))) !== count) return undefined;
+                const thread = await waitFor(async () => {
+                    const evidence = await read<LoginEmail[] | null>(gmailThreadScript(recipient, searchHash, notBefore));
+                    return evidence?.length ? evidence : undefined;
+                }, 2_000);
+                if (!thread) return undefined;
+                messages.push(...thread);
+            }
+            return selectLoginEmailCode(messages, sender, recipient, notBefore);
+        } finally {
+            let closed = false;
+            if (target) {
+                const close = async (browser: CdpConnection): Promise<boolean> => {
+                    const result = await withTimeout(browser.send('Target.closeTarget', { targetId: target }), 2_000, 'Closing protected mailbox').catch(() => undefined);
+                    if (result?.success === true) return true;
+                    const targets = await withTimeout(listPages(browser), 2_000, 'Checking protected mailbox closure').catch(() => undefined);
+                    return Boolean(targets && !targets.some((page) => page.targetId === target));
+                };
+                closed = await close(connection);
+                if (!closed && openedMailbox) {
+                    const activeBrowser = await withTimeout(this.browser.connect(), 2_000, 'Reconnecting to close protected mailbox').catch(() => undefined);
+                    if (activeBrowser) closed = await close(activeBrowser);
+                }
+                if (reserved && (closed || !openedMailbox)) await this.browser.reservations.release(profile, target, generation).catch(() => false);
+                this.browser.invalidateReservations();
+            }
+            if (!openedMailbox || closed) await unprotectDesktop();
+        }
     }
 
     /**
@@ -1818,6 +1919,7 @@ export class TaskBrowser {
                 if (after.otp) return { result: 'challenge', note: 'the site asks for a one-time code' };
                 if (after.approval) return APPROVAL_ASKED;
             }
+            if (after.blank || !/^https?:\/\//.test(after.origin)) return { result: 'no-form', note: 'the browser did not return a page where sign-in could be checked' };
             return { result: 'signed-in' };
         } finally {
             const cleared = await this.evaluate<boolean>(clearLoginFieldsScript()).catch(() => false);
@@ -1831,27 +1933,99 @@ export class TaskBrowser {
      * (not recorded), and verifies the result: the code field shown again means the site did not accept it, and an
      * approval asked for next is a further step.
      */
-    private async walletEnterCode(origin: string, code: string): Promise<SignInAttempt> {
+    private async walletEnterCode(origin: string, code: string, challenge?: EmailCodeChallenge, target?: string): Promise<SignInAttempt> {
         const unprotectDesktop = await protectDesktop(this.env, 'The Wallet is entering a protected one-time code.');
         this.markWalletFrameProtection(true);
+        let releaseGuard: (() => Promise<boolean>) | undefined;
+        let mayContainCode = false;
         try {
+            if (challenge) {
+                const profile = this.browser.profile;
+                if (!profile) return { result: 'no-form' };
+                const generation = shortId(16);
+                // Block new raw CDP grants during the submission too. This is a reserved marker, not the live login tab.
+                const marker = `wallet-email-${generation}`;
+                await this.browser.reservations.reserve(profile, { targetId: marker, generation, instanceId: this.browser.instanceId, project: this.browser.projectRoot, purpose: 'internal-wallet' });
+                this.browser.invalidateReservations();
+                releaseGuard = async () => await this.browser.reservations.release(profile, marker, generation);
+                if ((await this.browser.reservations.rawEndpoints(profile, true)).length) return { result: 'no-form' };
+                await delay(RESERVATION_CACHE_MS);
+            }
             await this.recorder.pause('Wallet one-time code entry (the code is not recorded)');
             const scan = await this.scanLogin();
-            if (!originMatches(origin, scan.origin)) return { result: 'no-form', note: `the page moved to ${scan.origin}` };
+            if (challenge ? scan.origin !== origin || !target || this.targetId !== target || scan.emailChallenge?.key !== challenge.key : !originMatches(origin, scan.origin)) return { result: 'no-form', note: 'the sign-in page changed' };
             if (!scan.otp) return { result: 'no-form', note: 'no one-time code field is shown' };
             if (scan.captcha) return CAPTCHA_ASKED;
-            await this.enterLoginField('code', code);
-            await this.submitLogin();
+            if (challenge) {
+                // Bind both entry and submission to the exact form object. A replaced document destroys the object.
+                const { connection, sessionId } = await this.active();
+                if (this.targetId !== target) return { result: 'no-form' };
+                const found = await connection.send('Runtime.evaluate', { expression: `(() => { const scan = ${loginFormScript()}; return scan.origin === ${JSON.stringify(origin)} && !scan.captcha && scan.emailChallenge?.key === ${JSON.stringify(challenge.key)} ? document.querySelector('[data-ptbk-wallet="code"]') : null; })()` }, sessionId);
+                const objectId = (found.result as { objectId?: string } | undefined)?.objectId;
+                if (!objectId) return { result: 'no-form' };
+                try {
+                    mayContainCode = true;
+                    const inserted = await connection.send('Runtime.callFunctionOn', {
+                        objectId,
+                        functionDeclaration: `function(value, origin) {
+                            const form = this.form;
+                            const submit = form?.querySelector('button[type="submit"], input[type="submit"], button:not([type])');
+                            const action = () => (submit?.hasAttribute('formaction') ? submit.formAction : form.action);
+                            const originalAction = form && action();
+                            const valid = (enabled = false) => this.isConnected && this.ownerDocument === document && !this.disabled && !this.readOnly && location.origin === origin && this.form === form && form?.isConnected &&
+                                (submit ? submit.form === form && (!enabled || !submit.disabled) : !form.querySelector('button[type="submit"], input[type="submit"], button:not([type])')) &&
+                                (submit?.getAttribute('formmethod') || form.method).toLowerCase() === 'post' &&
+                                /^(|_self)$/i.test(submit?.getAttribute('formtarget') || form.target) &&
+                                action() === originalAction && new URL(originalAction).origin === origin;
+                            if (!valid()) return false;
+                            const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+                            set.call(this, value);
+                            try {
+                                this.dispatchEvent(new Event('input', { bubbles: true }));
+                                this.dispatchEvent(new Event('change', { bubbles: true }));
+                                if (!valid(true) || this.value !== value) return false;
+                                if (submit) HTMLFormElement.prototype.requestSubmit.call(form, submit);
+                                else HTMLFormElement.prototype.requestSubmit.call(form);
+                                return true;
+                            } finally {
+                                set.call(this, '');
+                            }
+                        }`,
+                        arguments: [{ value: code }, { value: origin }],
+                        returnByValue: true,
+                    }, sessionId);
+                    if ((inserted.result as { value?: boolean } | undefined)?.value !== true) return { result: 'no-form' };
+                } finally {
+                    await connection.send('Runtime.releaseObject', { objectId }, sessionId).catch(() => undefined);
+                }
+                if (this.targetId !== target) return { result: 'no-form' };
+                await delay(SUBMIT_SETTLE_MS);
+                await this.settle(15_000);
+            } else {
+                mayContainCode = true;
+                await this.enterLoginField('code', code);
+                await this.submitLogin();
+            }
             const after = await this.scanSubmitted();
             if (after.captcha) return CAPTCHA_ASKED;
+            if (after.blank || !/^https?:\/\//.test(after.origin) || (target && this.targetId !== target)) return { result: 'no-form', note: 'the browser did not return a page where the code result could be checked' };
             if (after.otp && originMatches(origin, after.origin)) return { result: 'rejected', note: 'the site asks for a code again' };
             if (after.password && originMatches(origin, after.origin)) return { result: 'rejected', note: 'the site returned to its login form' };
             if (after.approval) return APPROVAL_ASKED;
             return { result: 'signed-in' };
         } finally {
-            const cleared = await this.evaluate<boolean>(clearLoginFieldsScript()).catch(() => false);
-            // Do not reopen whole-desktop access when clearing protected values could not be verified.
-            try { await this.recorder.resume(); } finally { if (cleared) { await unprotectDesktop(); this.markWalletFrameProtection(false); } }
+            const cleared = !mayContainCode || await this.evaluate<boolean>(clearLoginFieldsScript()).catch(() => false);
+            // Do not reopen desktop access or live viewing when clearing protected values could not be verified.
+            try { await this.recorder.resume(); } finally {
+                if (cleared) {
+                    if (releaseGuard) {
+                        await releaseGuard().catch(() => false);
+                        this.browser.invalidateReservations();
+                    }
+                    await unprotectDesktop();
+                    this.markWalletFrameProtection(false);
+                }
+            }
         }
     }
 
