@@ -3,6 +3,7 @@
 import { ResizablePanelsAuto } from '@common/components/ResizablePanelsAuto/ResizablePanelsAuto';
 import type { ChatMessage } from '@promptbook-local/components';
 import { Chat } from '@promptbook-local/components';
+import { $getCurrentDate } from '@promptbook-local/utils';
 import { useMemo, useState } from 'react';
 
 /**
@@ -21,7 +22,7 @@ export default function TextareaToChatPage() {
                 id: 'textarea-message',
                 sender: 'USER',
                 content: textareaContent,
-                createdAt: new Date(),
+                createdAt: $getCurrentDate(),
                 isComplete: true,
             },
         ];
@@ -45,6 +46,7 @@ export default function TextareaToChatPage() {
                 <div className="h-full">
                     <Chat
                         title="Chat Preview"
+                        layout="STANDALONE"
                         participants={[
                             {
                                 name: 'USER',

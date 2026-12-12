@@ -1,3 +1,6 @@
+-   Restored the Playground preview build. Keep the server DOM library out of the browser bundle and
+    use the current chat message and browser launch options in the examples.
+
 -   Fixed Agents Server reliability around durable chat job recovery, unknown host routing, and unavailable
     AgentKit knowledge sources. Keep real registry and indexing failures visible while avoiding repeated
     error reports for expected rejections and never marking an incomplete knowledge index as ready.
