@@ -7,8 +7,8 @@ import { HEARTBEAT_INTERVAL_MS, buildHeartbeat, hostFigures, nextHeartbeatSeq, s
 import { loadEngineIdentity, type EngineIdentity } from './identity.js';
 import type { TestTlsOptions } from './net.js';
 import { CONFORMANCE_BUILD } from './build.js';
-import { engineVersion, forgetRegistration, parseAppLink, readRegistration, registerEngine, storeRegistration, type StoredRegistration } from './registration.js';
-import { DEFAULT_DASHBOARD_URL, appSettings, isTunnelMode, type AppSettings, type RelayEndpoint } from './settings.js';
+import { engineVersion, forgetRegistration, parseAppLink, readRegistration, registerEngine, storePairing, storeRegistration, type RegistrationOutcome, type StoredRegistration } from './registration.js';
+import { DEFAULT_DASHBOARD_URL, appSettings, isTunnelMode, ownerHandoffEnabled, type AppSettings, type RelayEndpoint } from './settings.js';
 import { RelayLink } from './tunnel/relay-link.js';
 import { AccessStore, type Actor } from './web/access.js';
 import { SESSION_COOKIE_NAME } from './web/gateway.js';
@@ -117,7 +117,15 @@ export type AppPairingOutcome =
  * @private App connection
  */
 export type SetupLinkOutcome =
-    | { readonly kind: 'issued'; readonly url: string; readonly expiresAt: string; readonly engineId: string; readonly fingerprint: string }
+    | {
+          readonly kind: 'issued';
+          readonly url: string;
+          readonly expiresAt: string;
+          readonly engineId: string;
+          readonly fingerprint: string;
+          /** The pairing tab holds the handoff secret (ADR 0023) and opens the setup page itself, so nothing else opens it. */
+          readonly handoff?: true;
+      }
     | { readonly kind: 'not-ready'; readonly missing: string }
     | { readonly kind: 'owner-exists'; readonly hostname: string };
 
@@ -171,6 +179,10 @@ export class AppConnection {
     private clockSkew?: { readonly seconds: number; readonly measuredAt: string };
     private heartbeat?: AppHeartbeatView;
     private heartbeatTimer?: NodeJS.Timeout;
+    /** Sends a heartbeat now, or right after the one in flight. */
+    private beatNow?: () => void;
+    /** Whether the last readiness check found `ownerHandoff: "ready"`. */
+    private handoffSignalled = false;
     private dashboardUrl = DEFAULT_DASHBOARD_URL;
     private running = false;
     /** Serializes start, reload and stop. */
@@ -220,7 +232,7 @@ export class AppConnection {
                 result = { outcome: 'refused', code: outcome.code, message: outcome.message };
                 return;
             }
-            await storeRegistration(this.options.directory, outcome.registration);
+            await this.storePairing(outcome);
             this.disconnect();
             await this.load();
             result = { outcome: 'linked', app: this.view() };
@@ -231,6 +243,7 @@ export class AppConnection {
     /** Forgets the pairing and closes remote access through the relay. */
     public async unpair(): Promise<AppConnectionView> {
         await this.serialize(async () => {
+            await this.access?.retainOwnerHandoff(undefined);
             await forgetRegistration(this.options.directory);
             this.disconnect();
             await this.load(false);
@@ -316,7 +329,7 @@ export class AppConnection {
             await this.serialize(async () => {
                 if (!this.running || this.identity !== identity) return;
                 try {
-                    await storeRegistration(this.options.directory, outcome.registration);
+                    await this.storePairing(outcome);
                     this.registration = outcome.registration;
                     this.options.log?.(`Linked to your Promptbook account as ${outcome.registration.hostname}.`, 'info');
                     await this.connect(identity, outcome.registration, settings.relays);
@@ -337,7 +350,21 @@ export class AppConnection {
             if (this.access && !this.access.hasOwner) this.options.log?.('No owner yet. Run `ptbk connect --setup-link` in this project to get the setup link.', 'info');
             this.options.log?.(`Ready: https://${hostname}/`, 'info');
         }
+        // The pairing tab waits for exactly this beat (ADR 0023); the next interval may be a minute away.
+        const handoff = this.ownerHandoffReady();
+        if (handoff && !this.handoffSignalled) this.beatNow?.();
+        this.handoffSignalled = handoff;
         this.options.onChange();
+    }
+
+    /** Persists a fresh pairing through the running engine's single access store. */
+    private async storePairing(outcome: Extract<RegistrationOutcome, { kind: 'registered' }>): Promise<void> {
+        await storePairing(this.options.directory, outcome, ownerHandoffEnabled(this.options.env) ? () => this.projectAccess() : undefined);
+    }
+
+    /** `ownerHandoff: "ready"`: a live handoff slot, no owner, and an address that serves `/setup`. */
+    private ownerHandoffReady(): boolean {
+        return Boolean(this.access?.ownerHandoffLive) && ownerHandoffEnabled(this.options.env) && this.notReadyReason() === undefined;
     }
 
     /** What still keeps browsers from opening the engine's address, if anything. */
@@ -363,7 +390,7 @@ export class AppConnection {
         const registration = this.registration!;
         if (access.hasOwner) return { kind: 'owner-exists', hostname: registration.hostname };
         const { secret, expiresAt } = await access.createSetupSecret();
-        return { kind: 'issued', url: `https://${registration.hostname}/setup#${secret}`, expiresAt: expiresAt.toISOString(), engineId: this.identity?.engineId ?? registration.engineId, fingerprint: this.identity?.fingerprint.formatted ?? '' };
+        return { kind: 'issued', url: `https://${registration.hostname}/setup#${secret}`, expiresAt: expiresAt.toISOString(), engineId: this.identity?.engineId ?? registration.engineId, fingerprint: this.identity?.fingerprint.formatted ?? '', ...(this.ownerHandoffReady() ? { handoff: true as const } : {}) };
     }
 
     /**
@@ -409,15 +436,16 @@ export class AppConnection {
     }
 
     /** Opens the engine's own origin (access state and certificate) for the linked hostname. */
-    private async openOrigin(identity: EngineIdentity, registration: StoredRegistration): Promise<void> {
+    private async openOrigin(identity: EngineIdentity, registration: StoredRegistration): Promise<StoredRegistration> {
         const web = this.options.web;
-        if (!web) return;
+        if (!web) return registration;
         const access = await this.projectAccess();
+        await access.retainOwnerHandoff(ownerHandoffEnabled(this.options.env) ? registration.handoffId : undefined);
         if (registration.ownerDisplayNameSuggestion !== undefined) {
             const { ownerDisplayNameSuggestion, ...linked } = registration;
             await access.stageOwnerDisplayNameSuggestion(ownerDisplayNameSuggestion);
             await storeRegistration(this.options.directory, linked);
-            this.registration = linked;
+            this.registration = registration = linked;
         }
         this.access = access;
         web.onAccess?.(access);
@@ -442,6 +470,7 @@ export class AppConnection {
             audit: web.audit,
         });
         await this.origin.start();
+        return registration;
     }
 
     /** Relay state changed: let the certificate manager order once a tunnel is ready, then tell the engine. */
@@ -453,8 +482,9 @@ export class AppConnection {
     }
 
     /** Starts the relay links and the heartbeat loop. */
-    private async connect(identity: EngineIdentity, registration: StoredRegistration, override: readonly RelayEndpoint[] | undefined): Promise<void> {
-        await this.openOrigin(identity, registration);
+    private async connect(identity: EngineIdentity, storedRegistration: StoredRegistration, override: readonly RelayEndpoint[] | undefined): Promise<void> {
+        // Opening the origin consumes the display-name hint. Track that exact registration in the heartbeat loop.
+        const registration = await this.openOrigin(identity, storedRegistration);
         const version = engineVersion();
         const relays = override ?? registration.relays.map((id) => ({ id, port: 443 }));
         this.links = relays.map(
@@ -472,6 +502,7 @@ export class AppConnection {
         );
         for (const link of this.links) link.start();
         let beating = false;
+        let beatAgain = false;
         const beat = async (): Promise<void> => {
             if (beating) return;
             beating = true;
@@ -485,7 +516,7 @@ export class AppConnection {
                 const memberKey = registration.memberKey ? decodeBase64Url(registration.memberKey) : undefined;
                 if (access && memberKey) await access.settle();
                 const acknowledgments = access?.acks() ?? [];
-                const input = { engineId: identity.engineId, seq, ts: new Date().toISOString(), version, uptimeS: Math.floor(process.uptime()), ...host, ...figures, members };
+                const input = { engineId: identity.engineId, seq, ts: new Date().toISOString(), version, uptimeS: Math.floor(process.uptime()), ...host, ...figures, members, ...(this.ownerHandoffReady() ? { ownerHandoff: 'ready' as const } : {}) };
                 const v2 = Boolean(access && memberKey);
                 const body = v2 ? protocol.buildHeartbeatV2({ ...input, accessRequests: access!.accessRequests().length, acks: acknowledgments }) : buildHeartbeat(input);
                 const { revocations, ...result } = await sendHeartbeat({ identity, dashboardUrl: registration.dashboardUrl, body, env: this.options.env, tls: this.options.tls, v2 });
@@ -506,6 +537,15 @@ export class AppConnection {
                 beating = false;
             }
             this.options.onChange();
+            // A beat asked for while this one was in flight carries what changed since it was built.
+            if (beatAgain && this.registration === registration) {
+                beatAgain = false;
+                void beat();
+            }
+        };
+        this.beatNow = () => {
+            if (beating) beatAgain = true;
+            else void beat();
         };
         void beat();
         this.heartbeatTimer = setInterval(() => void beat(), this.heartbeatIntervalMs());
@@ -525,6 +565,8 @@ export class AppConnection {
         this.registering = undefined;
         clearInterval(this.heartbeatTimer);
         this.heartbeatTimer = undefined;
+        this.beatNow = undefined;
+        this.handoffSignalled = false;
         for (const link of this.links) link.stop();
         this.links = [];
         this.origin?.stop();
