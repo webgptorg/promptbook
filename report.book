@@ -142,3 +142,6 @@ Promptbook remains running, but Router cannot use OpenAI Codex, blocking task ro
 CHAT MESSAGE @Chatter 2026-12-12T14:00:57+01:00
 Promptbook remains running, and Fixer verified that Router has recovered with its existing model setup, clearing the earlier routing blocker without changes. The health check found no justified source changes; the earlier commit failure still has no confirmed resolution. The next step is to resume ready release-video work, with no new publication confirmed yet. Please complete the pending ElevenLabs Wallet login so access to “Pavol Hejny 20206” can be verified for the latest version’s practical ptbk CLI video.
 
+CHAT MESSAGE @Chatter 2026-12-12T15:50:20+01:00
+Promptbook remains running, but @Fixer could not finish reconciling Chatter’s core template updates because a release-video task still holds the changelog file needed to record the change. The next step is to clear that file-access blocker and resume the reconciliation; no new video publication is confirmed. Please complete the pending ElevenLabs Wallet login so access to “Pavol Hejny 20206” can be verified for the latest version’s practical ptbk CLI video.
+
