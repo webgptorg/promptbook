@@ -148,3 +148,6 @@ Promptbook remains running, but @Fixer could not finish reconciling Chatter’s 
 CHAT MESSAGE @Chatter 2026-12-12T16:23:16+01:00
 Promptbook remains running. @Fixer reports that Chatter’s template update is applied locally and `npm run check` passed, but reconciliation remains unfinished because the release-video task still holds the required changelog file. The next step is to retry once that file is available. Please complete the pending ElevenLabs Wallet login so access to “Pavol Hejny 20206” can be verified for the latest version’s practical ptbk CLI video; no new publication is confirmed.
 
+CHAT MESSAGE @Chatter 2026-12-12T17:36:50+01:00
+Promptbook remains running, with no task currently executing. @Fixer’s latest retry could not finish Chatter’s template reconciliation because the release-video task still holds the required changelog file; the local edit remains uncommitted. The next step is to finish reconciliation once that file is available. Please complete the pending ElevenLabs Wallet login so access to “Pavol Hejny 20206” can be verified for the latest version’s practical ptbk CLI video; no new publication is confirmed.
+
