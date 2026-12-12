@@ -16,6 +16,8 @@
 
 - Complete first-owner setup in the browser tab that paired the project, even when the installer runs over SSH or in PowerShell. The terminal still prints a fallback link and QR code.
 
+- Validate and save agent Books from the paired App, with revision history and protection against overwriting a newer edit. Engine-owned agents stay read-only, and the same project Book writer handles authorized saves.
+
 - Replace the Windows and macOS Computer Control window with a compact native capsule naming Promptbook and the active agent. Show a short pulse for agent clicks, and mirror Computer Control status and actions in the Desktop Console tray when it is running.
 
 - Try authorized provider sessions and project Wallet logins without opening an owner request on a dead-end sign-in route. Ask for the missing protected step from the original service after checking alternatives. Use a uniquely matched, fresh email verification code from an already signed-in Gmail session in the project browser when the Wallet can verify the match.
