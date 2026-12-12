@@ -1,28 +1,13 @@
-import { isAgentsServerSqliteMode } from '../../database/agentsServerDatabaseMode';
-import {
-    listEnvironmentRegisteredServers,
-    listRegisteredServersUsingServiceRole,
-    type ServerRecord,
-} from '../../utils/serverRegistry';
+import type { ServerRecord } from '../../utils/serverRegistry';
+import { listRegisteredServersUsingServiceRole } from '../../utils/serverRegistryNode';
 
 /**
- * Loads registered servers while preserving the middleware fallback behavior on failure.
+ * Loads the same authoritative Node-side registry used for tenant table routing.
  *
- * @returns Registered servers, or an empty list when unavailable.
+ * @returns Registered servers, or a rejected promise when the lookup fails.
  *
  * @private function of createMiddlewareRequestContext
  */
-export async function loadRegisteredServers(): Promise<Array<ServerRecord>> {
-    try {
-        if (isAgentsServerSqliteMode()) {
-            // Note: Edge middleware cannot open the standalone SQLite registry. `SERVERS`
-            //       supplies the domain list required for its host-routing decisions.
-            return listEnvironmentRegisteredServers();
-        }
-
-        return await listRegisteredServersUsingServiceRole();
-    } catch (error) {
-        console.error('Error loading server registry in middleware:', error);
-        return [];
-    }
+export function loadRegisteredServers(): Promise<Array<ServerRecord>> {
+    return listRegisteredServersUsingServiceRole();
 }

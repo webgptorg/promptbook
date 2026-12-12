@@ -25,9 +25,9 @@ export type DurableUserChatJobWorkerTickResult = {
 async function runDurableUserChatJobWorkerTickForCurrentServer(options: {
     preferredJobId?: string;
 }): Promise<DurableUserChatJobWorkerTickResult> {
-    await recoverExpiredRunningUserChatJobs();
+    const recoveredCount = await recoverExpiredRunningUserChatJobs();
     const processedJob = await processNextLocalUserChatJob({ preferredJobId: options.preferredJobId });
-    return { didMutate: Boolean(processedJob?.didMutate) };
+    return { didMutate: recoveredCount > 0 || Boolean(processedJob?.didMutate) };
 }
 
 /**

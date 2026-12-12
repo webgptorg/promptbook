@@ -5,9 +5,11 @@ import { recordUserChatMessageInChatHistory } from './recordUserChatMessageInCha
 import type { UserChatJobRecord } from './UserChatJobRecord';
 import { isUserChatNotFoundScopeError } from './UserChatScopeError';
 import { finalizeUserChatJob } from './finalizeUserChatJob';
+import { getUserChatJob } from './getUserChatJob';
 import { updateUserChatAssistantMessage } from './updateUserChatAssistantMessage';
 import { USER_CHAT_SOURCES } from './UserChatSource';
 import { resolveMessageLifecycleStateFromJobStatus } from './userChatMessageLifecycle';
+import { resolveTerminalUserChatJobStatusFromMessage, resolveUserChatMessageToolCalls } from './userChatJobState';
 
 /**
  * Persists the final assistant-message state together with the durable job status.
@@ -33,44 +35,123 @@ export async function persistUserChatJobTerminalState(options: {
      */
     executedAt?: NonNullable<ChatMessage['createdAt']>;
     generationDurationMs?: number;
-}): Promise<void> {
-    let updatedChat: Awaited<ReturnType<typeof updateUserChatAssistantMessage>> | null = null;
+    /**
+     * Compare-and-set guard for expiry recovery. The job transition must win before changing the message.
+     */
+    expiredLease?: {
+        attemptCount: number;
+        leaseExpiresAt: string;
+    };
+}): Promise<boolean | undefined> {
+    const finalize = () =>
+        finalizeUserChatJob({
+            jobId: options.job.id,
+            status: options.status,
+            provider: options.provider,
+            failureReason: options.failureReason,
+            failureDetails: options.failureDetails,
+            ...(options.expiredLease
+                ? {
+                      expectedState: {
+                          status: 'RUNNING',
+                          attemptCount: options.expiredLease.attemptCount,
+                          expiredLeaseAt: options.expiredLease.leaseExpiresAt,
+                      },
+                  }
+                : {}),
+        });
 
-    try {
-        updatedChat = await updateUserChatAssistantMessage({
+    const recoveredJob = options.expiredLease ? await finalize() : null;
+    if (options.expiredLease && !recoveredJob) {
+        return false;
+    }
+
+    const writeTerminalMessage = () =>
+        updateUserChatAssistantMessage({
             userId: options.job.userId,
             agentPermanentId: options.job.agentPermanentId,
             chatId: options.job.chatId,
             assistantMessageId: options.job.assistantMessageId,
-            mutateMessage: (message) => ({
-                ...message,
-                content: options.content ?? message.content,
-                isComplete: true,
-                lifecycleState: resolveMessageLifecycleStateFromJobStatus(options.status),
-                lifecycleError: options.failureReason ?? undefined,
-                ongoingToolCalls: undefined,
-                toolCalls: options.toolCalls ?? message.toolCalls,
-                completedToolCalls: options.toolCalls ?? message.completedToolCalls,
-                createdAt: options.executedAt ?? message.createdAt,
-                generationDurationMs: options.generationDurationMs ?? message.generationDurationMs,
-                progressCard: undefined,
-                availableTools: options.availableTools ?? message.availableTools,
-                prompt: options.prompt ?? message.prompt,
-            }),
+            mutateMessage: (message) => {
+                if (options.expiredLease && resolveTerminalUserChatJobStatusFromMessage(message)) {
+                    return message;
+                }
+
+                const toolCalls =
+                    options.toolCalls ?? (options.expiredLease ? resolveUserChatMessageToolCalls(message) : undefined);
+                return {
+                    ...message,
+                    content: options.content ?? message.content,
+                    isComplete: true,
+                    lifecycleState: resolveMessageLifecycleStateFromJobStatus(options.status),
+                    lifecycleError: options.failureReason ?? undefined,
+                    ongoingToolCalls: undefined,
+                    toolCalls: toolCalls ?? message.toolCalls,
+                    completedToolCalls: toolCalls ?? message.completedToolCalls,
+                    createdAt: options.executedAt ?? message.createdAt,
+                    generationDurationMs: options.generationDurationMs ?? message.generationDurationMs,
+                    progressCard: undefined,
+                    availableTools: options.availableTools ?? message.availableTools,
+                    prompt: options.prompt ?? message.prompt,
+                };
+            },
         });
+
+    let updatedChat: Awaited<ReturnType<typeof updateUserChatAssistantMessage>> | null = null;
+    try {
+        const updated = await writeTerminalMessage().catch(async (error) => {
+            if (!recoveredJob || isUserChatNotFoundScopeError(error)) {
+                throw error;
+            }
+
+            // The expiry transition already committed, so the active-job scanner will not retry
+            // this message. Retry once, unless a newer attempt or terminal update took over.
+            const currentJob = await getUserChatJob({
+                jobId: recoveredJob.id,
+                userId: options.job.userId,
+                agentPermanentId: options.job.agentPermanentId,
+                chatId: options.job.chatId,
+            });
+            if (
+                !currentJob ||
+                currentJob.status !== recoveredJob.status ||
+                currentJob.attemptCount !== recoveredJob.attemptCount ||
+                currentJob.updatedAt !== recoveredJob.updatedAt
+            ) {
+                return null;
+            }
+
+            return writeTerminalMessage();
+        });
+
+        if (updated === null) {
+            return false;
+        }
+        updatedChat = updated;
     } catch (error) {
         if (!isUserChatNotFoundScopeError(error)) {
             throw error;
         }
     }
 
-    await finalizeUserChatJob({
-        jobId: options.job.id,
-        status: options.status,
-        provider: options.provider,
-        failureReason: options.failureReason,
-        failureDetails: options.failureDetails,
-    });
+    if (!options.expiredLease) {
+        await finalize();
+    } else if (recoveredJob && updatedChat) {
+        // The worker may have persisted the actual terminal message just before the recovery won
+        // the job transition. Preserve that result and only repair the same recovery outcome.
+        const message = updatedChat.messages.find(({ id }) => id === options.job.assistantMessageId);
+        const status = message && resolveTerminalUserChatJobStatusFromMessage(message);
+        if (status && status !== options.status) {
+            await finalizeUserChatJob({
+                jobId: recoveredJob.id,
+                status,
+                provider: recoveredJob.provider,
+                failureReason: message?.lifecycleError,
+                expectedState: { status: recoveredJob.status, attemptCount: recoveredJob.attemptCount },
+            });
+            return false;
+        }
+    }
 
     if (options.status === 'COMPLETED' && updatedChat) {
         const completedChat = updatedChat;
@@ -90,14 +171,8 @@ export async function persistUserChatJobTerminalState(options: {
                     sender: 'MODEL',
                     content: typeof completedMessage.content === 'string' ? completedMessage.content : '',
                 },
-                source:
-                    completedChat.source === USER_CHAT_SOURCES.EMAIL
-                        ? 'EMAIL'
-                        : 'AGENT_PAGE_CHAT',
-                actorType:
-                    completedChat.source === USER_CHAT_SOURCES.EMAIL
-                        ? 'ANONYMOUS'
-                        : 'TEAM_MEMBER',
+                source: completedChat.source === USER_CHAT_SOURCES.EMAIL ? 'EMAIL' : 'AGENT_PAGE_CHAT',
+                actorType: completedChat.source === USER_CHAT_SOURCES.EMAIL ? 'ANONYMOUS' : 'TEAM_MEMBER',
             });
 
             await sendUserChatPushNotification({
@@ -127,4 +202,6 @@ export async function persistUserChatJobTerminalState(options: {
             }
         }
     }
+
+    return options.expiredLease ? true : undefined;
 }

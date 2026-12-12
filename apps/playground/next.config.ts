@@ -20,26 +20,14 @@ const nextConfig: NextConfig = {
         },
     },
 
-    /*/
-    // Note: In case you need to use Webpack instead of Turbopack
-    webpack(config) {
-        // Use TsconfigPathsPlugin for all path alias resolution
-        config.resolve.plugins = config.resolve.plugins || [];
-        config.resolve.plugins.push(
-            new TsconfigPathsPlugin({
-                configFile: path.resolve(__dirname, 'tsconfig.json'),
-                extensions: config.resolve.extensions,
-            }),
-        );
-
-        config.module.rules.push({
-            test: /\.txt$/,
-            use: 'raw-loader',
-        });
-
+    webpack(config, { isServer }) {
+        // [😷] Playground imports local sources directly, bypassing the published packages' browser stubs.
+        // Markdown uses the real browser DOM on the client and still needs jsdom for server rendering.
+        if (!isServer) {
+            config.resolve.alias = { ...config.resolve.alias, 'jsdom$': false };
+        }
         return config;
     },
-    /**/
 };
 
 export default nextConfig;

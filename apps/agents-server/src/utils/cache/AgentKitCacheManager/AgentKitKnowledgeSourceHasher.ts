@@ -14,7 +14,8 @@ const KNOWLEDGE_SOURCE_HASH_TIMEOUT_MS = 30_000;
  *
  * @private function of AgentKitCacheManager
  */
-const VECTOR_STORE_HASH_VERSION = 'vector-store-v1';
+// Existing hashes can point to partially ingested stores and are deliberately not reused.
+const VECTOR_STORE_HASH_VERSION = 'vector-store-v2';
 
 /**
  * Constant for vector store source hash table.
@@ -91,13 +92,8 @@ export class AgentKitKnowledgeSourceHasher {
 
         for (const source of knowledgeSources) {
             if (!this.isRemoteKnowledgeSource(source)) {
-                if (this.isVerbose) {
-                    console.info('[🤰]', 'Skipping knowledge source for hash (unsupported)', {
-                        agentName,
-                        source,
-                    });
-                }
-                continue;
+                // The durable key must describe every source. Inline and other sources are still prepared normally.
+                return null;
             }
 
             const cachedRecord = await this.getKnowledgeSourceCacheRecord(source);
@@ -114,7 +110,6 @@ export class AgentKitKnowledgeSourceHasher {
                     if (this.isVerbose) {
                         console.info('[🤰]', 'Reusing cached knowledge source hash', {
                             agentName,
-                            source,
                             sourceHash: cachedRecord.hash,
                         });
                     }
@@ -130,17 +125,19 @@ export class AgentKitKnowledgeSourceHasher {
                 agentName,
             });
 
-            if (hashResult) {
-                contentHashes.push(hashResult.hash);
-
-                await this.upsertKnowledgeSourceCacheRecord({
-                    source,
-                    hash: hashResult.hash,
-                    etag: metadata?.etag ?? hashResult.etag ?? null,
-                    lastModified: metadata?.lastModified ?? hashResult.lastModified ?? null,
-                    sizeBytes: hashResult.sizeBytes,
-                });
+            if (!hashResult) {
+                // Hashing is only an advisory cache probe. Surface failure once at final preparation instead.
+                return null;
             }
+
+            contentHashes.push(hashResult.hash);
+            await this.upsertKnowledgeSourceCacheRecord({
+                source,
+                hash: hashResult.hash,
+                etag: hashResult.etag ?? null,
+                lastModified: hashResult.lastModified ?? null,
+                sizeBytes: hashResult.sizeBytes,
+            });
         }
 
         const vectorStoreHash = this.buildVectorStoreHash(contentHashes);
@@ -179,7 +176,6 @@ export class AgentKitKnowledgeSourceHasher {
         if (this.isVerbose) {
             console.info('[🤰]', 'Hashing knowledge source content', {
                 agentName,
-                source,
                 timeoutMs,
             });
         }
@@ -188,13 +184,7 @@ export class AgentKitKnowledgeSourceHasher {
             const response = await fetch(source, { signal: controller.signal });
 
             if (!response.ok) {
-                console.error('[🤰]', 'Failed to download knowledge source for hashing', {
-                    agentName,
-                    source,
-                    status: response.status,
-                    statusText: response.statusText,
-                    elapsedMs: Date.now() - startedAtMs,
-                });
+                void response.body?.cancel().catch(() => undefined);
                 return null;
             }
 
@@ -206,7 +196,6 @@ export class AgentKitKnowledgeSourceHasher {
             if (this.isVerbose) {
                 console.info('[🤰]', 'Hashed knowledge source content', {
                     agentName,
-                    source,
                     sizeBytes: buffer.byteLength,
                     etag,
                     lastModified,
@@ -220,15 +209,7 @@ export class AgentKitKnowledgeSourceHasher {
                 etag,
                 lastModified,
             };
-        } catch (error) {
-            if (this.isVerbose) {
-                console.error('[🤰]', 'Error hashing knowledge source content', {
-                    agentName,
-                    source,
-                    elapsedMs: Date.now() - startedAtMs,
-                    error,
-                });
-            }
+        } catch {
             return null;
         } finally {
             clearTimeout(timeoutId);
@@ -251,7 +232,6 @@ export class AgentKitKnowledgeSourceHasher {
         if (this.isVerbose) {
             console.info('[🤰]', 'Fetching knowledge source metadata', {
                 agentName,
-                source,
                 timeoutMs,
             });
         }
@@ -260,16 +240,6 @@ export class AgentKitKnowledgeSourceHasher {
             const response = await fetch(source, { method: 'HEAD', signal: controller.signal });
 
             if (!response.ok) {
-                if (this.isVerbose) {
-                    console.warn('[🤰]', 'Failed to fetch knowledge source metadata', {
-                        agentName,
-                        source,
-                        status: response.status,
-                        statusText: response.statusText,
-                        elapsedMs: Date.now() - startedAtMs,
-                    });
-                }
-
                 return null;
             }
 
@@ -289,7 +259,6 @@ export class AgentKitKnowledgeSourceHasher {
             if (this.isVerbose) {
                 console.info('[🤰]', 'Fetched knowledge source metadata', {
                     agentName,
-                    source,
                     etag,
                     lastModified,
                     sizeBytes,
@@ -302,16 +271,7 @@ export class AgentKitKnowledgeSourceHasher {
                 lastModified,
                 sizeBytes,
             };
-        } catch (error) {
-            if (this.isVerbose) {
-                console.error('[🤰]', 'Error fetching knowledge source metadata', {
-                    agentName,
-                    source,
-                    elapsedMs: Date.now() - startedAtMs,
-                    error,
-                });
-            }
-
+        } catch {
             return null;
         } finally {
             clearTimeout(timeoutId);
@@ -350,8 +310,7 @@ export class AgentKitKnowledgeSourceHasher {
         if (error) {
             if (this.isVerbose) {
                 console.error('[🤰]', 'Failed to read cached knowledge source hash', {
-                    source,
-                    error,
+                    code: error.code,
                 });
             }
 
@@ -376,24 +335,21 @@ export class AgentKitKnowledgeSourceHasher {
      */
     private async upsertKnowledgeSourceCacheRecord(record: KnowledgeSourceCacheRecord): Promise<void> {
         const supabase = $provideSupabaseForServer();
-        const { error } = await supabase
-            .from(await $getTableName(VECTOR_STORE_SOURCE_HASH_TABLE))
-            .upsert(
-                {
-                    source: record.source,
-                    hash: record.hash,
-                    etag: record.etag,
-                    lastModified: record.lastModified,
-                    sizeBytes: record.sizeBytes,
-                    updatedAt: new Date().toISOString(),
-                },
-                { onConflict: 'source' },
-            );
+        const { error } = await supabase.from(await $getTableName(VECTOR_STORE_SOURCE_HASH_TABLE)).upsert(
+            {
+                source: record.source,
+                hash: record.hash,
+                etag: record.etag,
+                lastModified: record.lastModified,
+                sizeBytes: record.sizeBytes,
+                updatedAt: new Date().toISOString(),
+            },
+            { onConflict: 'source' },
+        );
 
         if (error) {
             console.error('[🤰]', 'Failed to upsert knowledge source hash', {
-                source: record.source,
-                error,
+                code: error.code,
             });
         }
     }

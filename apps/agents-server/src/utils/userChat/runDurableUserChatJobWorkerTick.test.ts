@@ -96,6 +96,14 @@ describe('runDurableUserChatJobWorkerTick', () => {
         expect(processNextLocalUserChatJobMock).toHaveBeenNthCalledWith(1, { preferredJobId: undefined });
     });
 
+    it('processes the next local job and schedules another tick when recovery changed state', async () => {
+        mockServerContexts([createServerRecord('lts')]);
+        recoverExpiredRunningUserChatJobsMock.mockResolvedValueOnce(1);
+
+        await expect(runDurableUserChatJobWorkerTick()).resolves.toEqual({ didMutate: true });
+        expect(processNextLocalUserChatJobMock).toHaveBeenCalledTimes(1);
+    });
+
     it('reports no work when every server tick is idle', async () => {
         mockServerContexts([createServerRecord('lts'), createServerRecord('lts1')]);
 

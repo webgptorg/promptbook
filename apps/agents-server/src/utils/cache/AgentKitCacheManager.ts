@@ -1,6 +1,8 @@
+import { $provideServer } from '@/src/tools/$provideServer';
 import { resolveWebsiteKnowledgeSourcesForServer } from '@/src/utils/knowledge/resolveWebsiteKnowledgeSourcesForServer';
 import type { AgentModelRequirements, string_agent_permanent_id, string_book } from '@promptbook-local/types';
 import { OpenAiAgentKitExecutionTools } from '../../../../../src/llm-providers/openai/OpenAiAgentKitExecutionTools';
+import type { KnowledgePreparationFailure } from '../../../../../src/llm-providers/openai/OpenAiVectorStoreHandler';
 import type { AgentReferenceResolver } from '../../../../../src/book-2.0/agent-source/AgentReferenceResolver';
 import {
     AssistantConfiguration,
@@ -9,10 +11,7 @@ import {
     formatAssistantNameWithHash,
 } from './computeAssistantCacheKey';
 import { AgentKitKnowledgeSourceHasher } from './AgentKitCacheManager/AgentKitKnowledgeSourceHasher';
-import {
-    AgentKitPreparedCache,
-    type AgentKitPreparedCacheEntry,
-} from './AgentKitCacheManager/AgentKitPreparedCache';
+import { AgentKitPreparedCache, type AgentKitPreparedCacheEntry } from './AgentKitCacheManager/AgentKitPreparedCache';
 import { AgentKitVectorStoreCache } from './AgentKitCacheManager/AgentKitVectorStoreCache';
 import { resolveAgentKitModelRequirements } from './AgentKitCacheManager/resolveAgentKitModelRequirements';
 import { withAgentKitSourceCitationPolicy } from './AgentKitCacheManager/withAgentKitSourceCitationPolicy';
@@ -50,6 +49,11 @@ export type AgentKitCacheResult = {
      * Vector store ID attached to the AgentKit agent (if any).
      */
     readonly vectorStoreId?: string;
+
+    /**
+     * Why configured knowledge was not fully prepared, even if chat can continue without it.
+     */
+    readonly knowledgePreparationFailure?: KnowledgePreparationFailure;
 };
 
 /**
@@ -118,7 +122,13 @@ export class AgentKitCacheManager {
             modelRequirements?: AgentModelRequirements;
         } = {},
     ): Promise<AgentKitCacheResult> {
-        const { includeDynamicContext = true, agentId, onCacheMiss, agentReferenceResolver, modelRequirements } = options;
+        const {
+            includeDynamicContext = true,
+            agentId,
+            onCacheMiss,
+            agentReferenceResolver,
+            modelRequirements,
+        } = options;
         const configuration = extractAssistantConfiguration(agentSource, { includeDynamicContext });
         const assistantCacheKey = computeAssistantCacheKey(configuration);
 
@@ -137,6 +147,7 @@ export class AgentKitCacheManager {
             assistantCacheKey,
             configuration,
             agentName,
+            agentId,
             baseTools,
             onCacheMiss,
             agentReferenceResolver,
@@ -150,6 +161,7 @@ export class AgentKitCacheManager {
             vectorStoreHash: preparedAgentKitCacheEntry.vectorStoreHash,
             configuration,
             vectorStoreId: preparedAgentKitCacheEntry.preparedAgent.vectorStoreId,
+            knowledgePreparationFailure: preparedAgentKitCacheEntry.preparedAgent.knowledgePreparationFailure,
         };
     }
 
@@ -167,6 +179,7 @@ export class AgentKitCacheManager {
         readonly assistantCacheKey: string;
         readonly configuration: AssistantConfiguration;
         readonly agentName: string;
+        readonly agentId?: string_agent_permanent_id;
         readonly baseTools: OpenAiAgentKitExecutionTools;
         readonly onCacheMiss?: () => void | Promise<void>;
         readonly agentReferenceResolver?: AgentReferenceResolver;
@@ -177,13 +190,23 @@ export class AgentKitCacheManager {
             agentReferenceResolver: options.agentReferenceResolver,
             modelRequirements: options.modelRequirements,
         });
-        const preparedAgentKitCacheKey = this.preparedCache.createCacheKey(
-            options.assistantCacheKey,
-            resolvedModelRequirements,
-        );
+        const { id, tablePrefix, publicUrl } = await $provideServer();
+        const serverNamespace = JSON.stringify([id, tablePrefix, id === null ? null : publicUrl.origin]);
+        const preparedAgentKitCacheKey = this.preparedCache.createCacheKey({
+            assistantCacheKey: options.assistantCacheKey,
+            modelRequirements: resolvedModelRequirements,
+            serverNamespace,
+            provider: options.baseTools,
+        });
 
         return this.preparedCache.getOrCreate({
             cacheKey: preparedAgentKitCacheKey,
+            knowledgeFailureKey: this.preparedCache.createKnowledgeFailureKey({
+                agentIdentifier: options.agentId ?? options.agentName,
+                knowledgeSources: resolvedModelRequirements.knowledgeSources ?? [],
+                serverNamespace,
+                provider: options.baseTools,
+            }),
             onCacheHit: (cachedEntry) => {
                 if (this.isVerbose) {
                     console.info('[🤰]', 'AgentKit cache hit (prepared agent)', {
@@ -271,9 +294,15 @@ export class AgentKitCacheManager {
             knowledgeSources: preparedKnowledgeSources,
             tools,
             vectorStoreId: cachedVectorStoreId ?? undefined,
+            shouldReportKnowledgeFailures: false,
         });
 
-        if (!cachedVectorStoreId && preparedAgent.vectorStoreId && vectorStoreHash) {
+        if (
+            !cachedVectorStoreId &&
+            preparedAgent.vectorStoreId &&
+            !preparedAgent.knowledgePreparationFailure &&
+            vectorStoreHash
+        ) {
             await this.vectorStoreCache.cacheVectorStore({
                 vectorStoreHash,
                 vectorStoreId: preparedAgent.vectorStoreId,

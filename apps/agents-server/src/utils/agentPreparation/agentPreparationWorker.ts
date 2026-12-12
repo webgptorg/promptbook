@@ -1,5 +1,8 @@
+import { SUPABASE_TABLE_PREFIX } from '@/config';
 import { $provideSupabaseForServer } from '@/src/database/$provideSupabaseForServer';
 import { $provideOpenAiAgentKitExecutionToolsForServer } from '@/src/tools/$provideOpenAiAgentKitExecutionToolsForServer';
+import { $provideServer } from '@/src/tools/$provideServer';
+import { runWithServerContextOverride } from '@/src/tools/serverContextOverride';
 import { createServerAgentReferenceResolver } from '@/src/utils/agentReferenceResolver/createServerAgentReferenceResolver';
 import { AgentKitCacheManager } from '@/src/utils/cache/AgentKitCacheManager';
 import {
@@ -9,6 +12,8 @@ import {
 import { getFederatedServers } from '@/src/utils/getFederatedServers';
 import { resolveInternalServerOrigin } from '@/src/utils/resolveInternalServerOrigin';
 import { retryWithBackoff } from '@/src/utils/retryWithBackoff';
+import { createServerPublicUrl } from '@/src/utils/serverRegistry';
+import { listRegisteredServersUsingServiceRole } from '@/src/utils/serverRegistryNode';
 import { AgentCollectionInSupabase } from '@promptbook-local/core';
 import { serializeError } from '@promptbook-local/utils';
 import {
@@ -17,10 +22,7 @@ import {
     AGENT_PREPARATION_WAKEUP_BUFFER_MS,
 } from './agentPreparationConstants';
 import { incrementAgentPreparationMetric, logAgentPreparation } from './agentPreparationMetrics';
-import {
-    createAgentPreparationRepository,
-    type AgentPreparationRepository,
-} from './agentPreparationRepository';
+import { createAgentPreparationRepository, type AgentPreparationRepository } from './agentPreparationRepository';
 import {
     isRetryableAgentPreparationError,
     normalizeAgentPreparationTablePrefix,
@@ -123,8 +125,21 @@ async function runAgentPreparationWorkerTick(): Promise<void> {
     isAgentPreparationWorkerTickRunning = true;
 
     try {
+        const registeredServers = await listRegisteredServersUsingServiceRole();
         for (const tablePrefix of ACTIVE_TABLE_PREFIXES) {
-            await processDueAgentPreparationJobsForPrefix(tablePrefix);
+            const registeredServer = registeredServers.find((server) => server.tablePrefix === tablePrefix);
+            if (!registeredServer && (registeredServers.length !== 0 || tablePrefix !== SUPABASE_TABLE_PREFIX)) {
+                // A server removed from the registry must never borrow the ambient request's namespace.
+                continue;
+            }
+            const server = {
+                id: registeredServer?.id ?? null,
+                tablePrefix,
+                publicUrl: registeredServer
+                    ? createServerPublicUrl(registeredServer.domain)
+                    : new URL(resolveInternalServerOrigin()),
+            };
+            await runWithServerContextOverride(server, () => processDueAgentPreparationJobsForPrefix(tablePrefix));
         }
     } catch (error) {
         console.error('[pre-index] Worker tick failed:', serializeError(error as Error));
@@ -160,7 +175,7 @@ async function createBackgroundAgentReferenceResolver(
     tablePrefix: string,
     collection: AgentCollectionInSupabase,
 ): Promise<Awaited<ReturnType<typeof createServerAgentReferenceResolver>>> {
-    const localServerUrl = resolveInternalServerOrigin();
+    const localServerUrl = (await $provideServer()).publicUrl.href.replace(/\/+$/g, '');
 
     let federatedServers: string[] = [];
     try {
@@ -223,7 +238,12 @@ async function processClaimedAgentPreparationJob(
         }
 
         if (agentSnapshot.agentHash !== claimedJob.targetFingerprint) {
-            await rescheduleClaimedJobForLatestFingerprint(tablePrefix, repository, claimedJob, agentSnapshot.agentHash);
+            await rescheduleClaimedJobForLatestFingerprint(
+                tablePrefix,
+                repository,
+                claimedJob,
+                agentSnapshot.agentHash,
+            );
             return;
         }
 
@@ -244,7 +264,7 @@ async function processClaimedAgentPreparationJob(
             isVerbose: false,
         });
         const fallbackAgentReferenceResolver = await createBackgroundAgentReferenceResolver(tablePrefix, collection);
-        const localServerUrl = resolveInternalServerOrigin();
+        const localServerUrl = (await $provideServer()).publicUrl.href.replace(/\/+$/g, '');
         const resolvedAgentContext = await resolveCachedServerAgentContext({
             collection,
             agentIdentifier: claimedJob.agentPermanentId,
@@ -260,9 +280,9 @@ async function processClaimedAgentPreparationJob(
         const agentKitCacheManager = new AgentKitCacheManager({ isVerbose: true });
         const startedAt = Date.now();
 
-        await retryWithBackoff(
-            async () => {
-                await agentKitCacheManager.getOrCreateAgentKitAgent(
+        const preparation = await retryWithBackoff(
+            () =>
+                agentKitCacheManager.getOrCreateAgentKitAgent(
                     resolvedAgentContext.resolvedAgentSource,
                     resolvedAgentContext.resolvedAgentName,
                     openAiTools,
@@ -271,8 +291,7 @@ async function processClaimedAgentPreparationJob(
                         agentId: claimedJob.agentPermanentId,
                         modelRequirements: preparedAgentModelRequirements.modelRequirements,
                     },
-                );
-            },
+                ),
             {
                 retries: 2,
                 initialDelayMs: 1_000,
@@ -291,6 +310,26 @@ async function processClaimedAgentPreparationJob(
                 },
             },
         );
+
+        const knowledgeFailure = preparation.value.knowledgePreparationFailure;
+        if (knowledgeFailure) {
+            const reasons = Array.from(
+                new Set(
+                    knowledgeFailure.failures.map((entry) =>
+                        entry.reason === 'http_error' ? `HTTP ${entry.status}` : entry.reason,
+                    ),
+                ),
+            ).join(', ');
+            await markClaimedAgentPreparationFailed(
+                tablePrefix,
+                repository,
+                claimedJob,
+                new Error(
+                    `Knowledge preparation incomplete (${knowledgeFailure.failedCount}/${knowledgeFailure.sourceCount} sources: ${reasons}).`,
+                ),
+            );
+            return;
+        }
 
         const durationMs = Date.now() - startedAt;
         await markClaimedAgentPreparationPrepared(tablePrefix, repository, claimedJob, durationMs);

@@ -2,6 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_TABLE_PREFIX } from '../../../config';
 import { resolveCustomDomainAgent, type CustomDomainResolution } from '../../utils/customDomainRouting';
 import { resolveRegisteredServerByHost, type ServerRecord } from '../../utils/serverRegistry';
+import { isIpAddressHost, isLocalDevelopmentHost } from '../../utils/serverRequestHost';
+import type { MiddlewareRoutingFailure } from '../createServerRoutingFailureResponse';
 
 /**
  * In-memory cache TTL for resolved custom-domain host mappings.
@@ -9,6 +11,16 @@ import { resolveRegisteredServerByHost, type ServerRecord } from '../../utils/se
  * @private function of createMiddlewareRequestContext
  */
 const CUSTOM_DOMAIN_RESOLUTION_CACHE_TTL_MS = 120_000;
+
+/**
+ * How briefly a confirmed miss may be reused while a newly configured alias propagates.
+ */
+const CUSTOM_DOMAIN_MISS_CACHE_TTL_MS = 10_000;
+
+/**
+ * Bounds the cache even when a client sends a large number of distinct hosts.
+ */
+const CUSTOM_DOMAIN_RESOLUTION_CACHE_MAX_ENTRIES = 512;
 
 /**
  * Upper bound for one custom-domain resolution pass in middleware.
@@ -35,6 +47,7 @@ type ResolveMiddlewareServerRoutingOptions = {
     readonly pathname: string;
     readonly registeredServers: ReadonlyArray<ServerRecord>;
     readonly supabase: SupabaseClient | null;
+    readonly isSqlite: boolean;
 };
 
 /**
@@ -42,11 +55,14 @@ type ResolveMiddlewareServerRoutingOptions = {
  *
  * @private function of createMiddlewareRequestContext
  */
-type MiddlewareServerRoutingContext = {
-    readonly canQueryServerTables: boolean;
-    readonly customDomainResolution: CustomDomainResolution | null;
-    readonly tablePrefixForRequest: string;
-};
+type MiddlewareServerRoutingContext =
+    | {
+          readonly kind: 'ready';
+          readonly canQueryServerTables: boolean;
+          readonly customDomainResolution: CustomDomainResolution | null;
+          readonly tablePrefixForRequest: string;
+      }
+    | { readonly kind: 'routing-failure'; readonly failure: MiddlewareRoutingFailure };
 
 /**
  * Cached custom-domain resolution records keyed by normalized request host.
@@ -87,6 +103,8 @@ export async function resolveMiddlewareServerRouting(
     const normalizedHost = normalizeMiddlewareHost(options.host);
     const registeredServer = resolveRegisteredServerByHost(options.host, options.registeredServers);
     const hasRegisteredServers = options.registeredServers.length > 0;
+    const usesLocalRouting =
+        isLocalDevelopmentHost(options.host) || (options.isSqlite && isIpAddressHost(options.host));
     let customDomainResolution: CustomDomainResolution | null = null;
     let effectiveTablePrefix: string | null = null;
 
@@ -95,6 +113,7 @@ export async function resolveMiddlewareServerRouting(
     } else if (
         options.host &&
         hasRegisteredServers &&
+        !usesLocalRouting &&
         options.supabase &&
         !shouldSkipCustomDomainResolution(normalizedHost, options.pathname)
     ) {
@@ -110,13 +129,18 @@ export async function resolveMiddlewareServerRouting(
                 effectiveTablePrefix = customDomainResolution.server.tablePrefix;
             }
         } catch (error) {
-            console.error('Error resolving custom domain host in middleware:', error);
+            return { kind: 'routing-failure', failure: { kind: 'custom-domain-unavailable', error } };
         }
     } else if (!hasRegisteredServers && options.host) {
         effectiveTablePrefix = SUPABASE_TABLE_PREFIX;
     }
 
+    if (hasRegisteredServers && effectiveTablePrefix === null && !usesLocalRouting) {
+        return { kind: 'routing-failure', failure: { kind: 'unknown-host' } };
+    }
+
     return {
+        kind: 'ready',
         canQueryServerTables: Boolean(options.supabase && (!hasRegisteredServers || effectiveTablePrefix !== null)),
         customDomainResolution,
         tablePrefixForRequest:
@@ -268,7 +292,8 @@ function readCachedCustomDomainResolution(host: string): CustomDomainResolution 
         return undefined;
     }
 
-    if (Date.now() - cachedResolution.loadedAt >= CUSTOM_DOMAIN_RESOLUTION_CACHE_TTL_MS) {
+    const ttl = cachedResolution.resolution ? CUSTOM_DOMAIN_RESOLUTION_CACHE_TTL_MS : CUSTOM_DOMAIN_MISS_CACHE_TTL_MS;
+    if (Date.now() - cachedResolution.loadedAt >= ttl) {
         cachedCustomDomainResolutionByHost.delete(host);
         return undefined;
     }
@@ -285,6 +310,13 @@ function readCachedCustomDomainResolution(host: string): CustomDomainResolution 
  * @private function of createMiddlewareRequestContext
  */
 function writeCachedCustomDomainResolution(host: string, resolution: CustomDomainResolution | null): void {
+    if (cachedCustomDomainResolutionByHost.size >= CUSTOM_DOMAIN_RESOLUTION_CACHE_MAX_ENTRIES) {
+        const oldestHost = cachedCustomDomainResolutionByHost.keys().next().value;
+        if (oldestHost !== undefined) {
+            cachedCustomDomainResolutionByHost.delete(oldestHost);
+        }
+    }
+
     cachedCustomDomainResolutionByHost.set(host, {
         loadedAt: Date.now(),
         resolution,
@@ -298,7 +330,7 @@ function writeCachedCustomDomainResolution(host: string, resolution: CustomDomai
  * @param host - Raw request host header.
  * @param supabase - Middleware Supabase client.
  * @param registeredServers - Cached server registry rows.
- * @returns Resolved mapping or `null` when unresolved or timed out.
+ * @returns Resolved mapping or `null` on a confirmed miss. A timeout is a dependency failure.
  *
  * @private function of createMiddlewareRequestContext
  */
@@ -308,8 +340,11 @@ async function resolveCustomDomainAgentWithTimeout(
     registeredServers: ReadonlyArray<ServerRecord>,
 ): Promise<CustomDomainResolution | null> {
     let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
-    const timeoutPromise = new Promise<null>((resolve) => {
-        timeoutHandle = setTimeout(() => resolve(null), CUSTOM_DOMAIN_RESOLUTION_TIMEOUT_MS);
+    const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutHandle = setTimeout(
+            () => reject(new Error('Custom domain routing lookup timed out')),
+            CUSTOM_DOMAIN_RESOLUTION_TIMEOUT_MS,
+        );
     });
 
     try {

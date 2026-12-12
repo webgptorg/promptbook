@@ -6,6 +6,7 @@ import {
     generateContentSecurityPolicyNonce,
 } from './middleware/contentSecurityPolicy';
 import { createMiddlewareRequestContext } from './middleware/createMiddlewareRequestContext';
+import { createServerRoutingFailureResponse } from './middleware/createServerRoutingFailureResponse';
 import { resolveAccessControlResponse } from './middleware/resolveAccessControlResponse';
 import { resolveMiddlewareResponse } from './middleware/resolveMiddlewareResponse';
 
@@ -21,9 +22,16 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
     //       rendered by the server (theme bootstrap, custom JavaScript, analytics) are allowed to run.
     const contentSecurityPolicyNonce = generateContentSecurityPolicyNonce();
     const requestHeaders = new Headers(request.headers);
+    // Only the verified custom-domain rewrite may add this internal routing hint.
+    requestHeaders.delete('x-promptbook-server');
     applyContentSecurityPolicyToRequestHeaders(requestHeaders, contentSecurityPolicyNonce);
 
     const middlewareRequestContext = await createMiddlewareRequestContext(request);
+    if (middlewareRequestContext.kind === 'routing-failure') {
+        const response = createServerRoutingFailureResponse(middlewareRequestContext.failure);
+        applyContentSecurityPolicyHeader(response, contentSecurityPolicyNonce);
+        return response;
+    }
     const applyResponseHeaders = async (response: NextResponse): Promise<void> => {
         applyContentSecurityPolicyHeader(response, contentSecurityPolicyNonce);
         await applyVisibilityHeaders({
@@ -59,6 +67,8 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
  * Next.js matcher configuration for this middleware.
  */
 export const config = {
+    // The persistent standalone registry uses SQLite, which the Edge runtime cannot open.
+    runtime: 'nodejs',
     matcher: [
         /*
          * Match all request paths except for the ones starting with:

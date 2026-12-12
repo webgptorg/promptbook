@@ -20,7 +20,7 @@ export async function GET() {
         if (!globalForBrowser._browserInstance || !globalForBrowser._browserInstance.isConnected()) {
             console.log('Launching new browser instance...');
             globalForBrowser._browserInstance = await chromium.launch({
-                executablePath: await locateChrome(),
+                executablePath: (await locateChrome()) ?? undefined,
                 headless: false,
             });
         }

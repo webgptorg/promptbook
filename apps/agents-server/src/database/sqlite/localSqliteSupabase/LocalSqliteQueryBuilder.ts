@@ -367,22 +367,25 @@ export class LocalSqliteQueryBuilder implements PromiseLike<LocalSqliteQueryResu
             ...this.extractOrFilterColumns(),
         ]);
 
-        const rowids = this.selectMatchingRowids();
-
-        if (rowids.length > 0 && updateColumns.length > 0) {
-            const assignments = updateColumns.map((column) => `${quoteIdentifier(column)} = ?`).join(', ');
-            const values = updateColumns.map((column) =>
-                serializeValue(this.tableName, column, this.mutationValues[column]),
-            );
-            const rowidPlaceholders = rowids.map(() => '?').join(', ');
-            this.database
-                .prepare(
-                    `UPDATE ${quoteIdentifier(
-                        this.tableName,
-                    )} SET ${assignments} WHERE rowid IN (${rowidPlaceholders})`,
-                )
-                .run(...values, ...rowids);
+        if (updateColumns.length === 0) {
+            return this.createMutationResponse(this.selectMatchingRowids());
         }
+
+        const assignments = updateColumns.map((column) => `${quoteIdentifier(column)} = ?`).join(', ');
+        const values = updateColumns.map((column) =>
+            serializeValue(this.tableName, column, this.mutationValues[column]),
+        );
+        const where = this.createWhereClause();
+        // Keep the filters on the write itself so compare-and-set conditions cannot be bypassed
+        // by another SQLite connection changing rows after a separate select.
+        const rowids = this.database
+            .prepare(
+                `UPDATE ${quoteIdentifier(this.tableName)} SET ${assignments} ${
+                    where.sql
+                } RETURNING rowid AS "__rowid"`,
+            )
+            .all(...values, ...where.values)
+            .map((row) => row.__rowid as number | bigint);
 
         return this.createMutationResponse(rowids);
     }

@@ -5,6 +5,7 @@ import { isAgentsServerSqliteMode } from '../database/agentsServerDatabaseMode';
 import { resolveInternalServerOrigin } from '../utils/resolveInternalServerOrigin';
 import { createServerPublicUrl } from '../utils/serverRegistry';
 import { listRegisteredServersUsingServiceRole } from '../utils/serverRegistryNode';
+import { isIpAddressHost, isLocalDevelopmentHost } from '../utils/serverRequestHost';
 import { resolveServerSelection } from '../utils/serverSelection';
 import { getServerContextOverride } from './serverContextOverride';
 
@@ -153,46 +154,4 @@ function resolveFallbackPublicUrl(host: string | null): URL {
     }
 
     return new URL(resolveInternalServerOrigin());
-}
-
-/**
- * Checks whether the current request is a localhost-style development request.
- *
- * @param host - Raw request host.
- * @returns `true` when the host points to localhost or loopback.
- */
-function isLocalDevelopmentHost(host: string | null): boolean {
-    if (!host) {
-        return false;
-    }
-
-    const normalizedHost = host.trim().toLowerCase();
-
-    return (
-        normalizedHost === 'localhost' ||
-        normalizedHost.startsWith('localhost:') ||
-        normalizedHost === '127.0.0.1' ||
-        normalizedHost.startsWith('127.0.0.1:') ||
-        normalizedHost === '[::1]' ||
-        normalizedHost.startsWith('[::1]:')
-    );
-}
-
-/**
- * Checks whether the current request host is a raw IP address.
- *
- * @param host - Raw request host.
- * @returns `true` when the host is IPv4 or IPv6.
- */
-function isIpAddressHost(host: string | null): boolean {
-    if (!host) {
-        return false;
-    }
-
-    const hostname = host
-        .trim()
-        .replace(/^\[(.+)\](?::\d+)?$/u, '$1')
-        .replace(/:\d+$/u, '');
-
-    return /^\d{1,3}(?:\.\d{1,3}){3}$/u.test(hostname) || hostname.includes(':');
 }
