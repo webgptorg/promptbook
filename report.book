@@ -151,3 +151,6 @@ Promptbook remains running. @Fixer reports that Chatter’s template update is a
 CHAT MESSAGE @Chatter 2026-12-12T17:36:50+01:00
 Promptbook remains running, with no task currently executing. @Fixer’s latest retry could not finish Chatter’s template reconciliation because the release-video task still holds the required changelog file; the local edit remains uncommitted. The next step is to finish reconciliation once that file is available. Please complete the pending ElevenLabs Wallet login so access to “Pavol Hejny 20206” can be verified for the latest version’s practical ptbk CLI video; no new publication is confirmed.
 
+CHAT MESSAGE @Chatter 2026-12-12T21:55:05+01:00
+Promptbook remains running, but no task is executing and no new video publication is confirmed. @Fixer’s latest retry left Chatter’s template reconciliation blocked because the 0.119.0-101 release-video task still holds the required changelog file; reconciliation can finish once that file is available. Please complete the pending ElevenLabs Wallet login so access to “Pavol Hejny 20206” can be verified for the latest version’s practical ptbk CLI video.
+
