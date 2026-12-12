@@ -1,15 +1,16 @@
 'use strict';
-const { app, clipboard, BrowserWindow, WebContentsView, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, session, shell } = require('electron');
+const { app, BrowserWindow, WebContentsView, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, session, shell } = require('electron');
 const { fork } = require('node:child_process');
-const { readFile, access, mkdtemp, writeFile, rm } = require('node:fs/promises');
+const { readFile, access, mkdtemp, writeFile, rm, stat } = require('node:fs/promises');
 const { createHash, randomUUID } = require('node:crypto');
-const { join, resolve, basename, delimiter } = require('node:path');
+const { join, resolve, basename, delimiter, isAbsolute } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { terminalArguments, terminalSize } = require('./model.cjs');
 const { createPromptServer } = require('./prompt-server.cjs');
 const { DesktopUpdates } = require('./updates.cjs');
 const { PROJECT_ORIGIN, PROJECTS_ORIGIN, loadAppBundle } = require('./app-protocol.cjs');
 const { createWindowsIcons } = require('./windows-icons.cjs');
+const { endPipeViewer, installLiveBrowserIPC, isViewerWindow, viewerSession } = require('./live-browser.cjs');
 
 /** The isolated, persistent session for each local project. Two windows can attach to the same engine. */
 const projects = new Map();
@@ -17,12 +18,17 @@ const windows = new Map();
 const pending = new Map();
 const isMac = process.platform === 'darwin';
 const windowsIcons = createWindowsIcons(join(app.isPackaged ? process.resourcesPath : __dirname, 'icons'), nativeTheme);
+const bindLiveBrowser = installLiveBrowserIPC(ipcMain);
+const liveBrowserPreload = join(__dirname, 'live-browser-preload.cjs');
 const shellUrl = pathToFileURL(join(__dirname, 'renderer', 'index.html')).href;
 const desktopUpdates = new DesktopUpdates({ current: app.getVersion(), platform: process.platform, arch: process.arch, packaged: app.isPackaged,
     changed: (update) => { for (const entry of windows.values()) emit(entry, { type: 'update', update }); } });
-let tray, bridge, runtime, clipboardDirectory, bundle;
+let tray, bridge, runtime, attachmentDirectory, bundle;
 let requestId = 0;
 let refreshingTray = false;
+let computerTray, trayImageKey;
+let changingComputerControl = false;
+let computerTrayEpoch = 0;
 let checkingFromMenu = false;
 let quitInProgress = false;
 let quitting = false;
@@ -183,6 +189,30 @@ function showLauncher(entry, action = 'projects') {
     emit(entry, { type: 'launcher', action, root: entry.root });
 }
 
+/** A native browser window on the same sandbox and pipe as the project. Its close button cancels the session. */
+function configureBrowserPopup(window, details, endpoint) {
+    const contents = window.webContents;
+    let active = viewerSession(details.url, true);
+    window.setMenuBarVisibility(false);
+    bindLiveBrowser(contents, endpoint, true);
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.on('will-attach-webview', (event) => event.preventDefault());
+    const guard = (event) => {
+        const id = viewerSession(event.url, true);
+        if (!id) event.preventDefault();
+        else active = id;
+    };
+    contents.on('will-navigate', guard);
+    contents.on('will-redirect', guard);
+    contents.on('did-navigate', (_event, target) => { active = viewerSession(target, true) ?? active; });
+    contents.on('did-navigate-in-page', (_event, target, isMainFrame) => {
+        if (isMainFrame) active = viewerSession(target, true) ?? active;
+    });
+    window.once('closed', () => {
+        if (active) void endPipeViewer(endpoint, active);
+    });
+}
+
 /** Verify the project on every attachment. A later selection always wins over an earlier, slower connection. */
 async function openProject(entry, root) {
     hideDashboard(entry);
@@ -194,11 +224,14 @@ async function openProject(entry, root) {
     if (entry.window.isDestroyed() || entry.generation !== generation) return;
     const binding = projectSession(root);
     binding.endpoint = endpoint;
-    const view = new WebContentsView({ webPreferences: { session: binding.session, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false } });
+    const projectPreferences = { session: binding.session, sandbox: true, contextIsolation: true, nodeIntegration: false,
+        webviewTag: false, preload: liveBrowserPreload };
+    const view = new WebContentsView({ webPreferences: projectPreferences });
     entry.view = view;
     entry.root = root;
     entry.instance = endpoint.instanceId;
     const content = view.webContents;
+    bindLiveBrowser(content, endpoint);
     const navigate = (target, popup) => {
         const url = new URL(target);
         if (url.origin === PROJECTS_ORIGIN) {
@@ -215,7 +248,17 @@ async function openProject(entry, root) {
     };
     content.on('will-navigate', (event) => { if (!navigate(event.url, false)) event.preventDefault(); });
     content.on('will-redirect', (event) => { if (new URL(event.url).origin !== PROJECT_ORIGIN) event.preventDefault(); });
-    content.setWindowOpenHandler(({ url }) => { setImmediate(() => { if (!content.isDestroyed()) navigate(url, true); }); return { action: 'deny' }; });
+    content.setWindowOpenHandler((details) => {
+        if (isViewerWindow(details)) {
+            return { action: 'allow', overrideBrowserWindowOptions: { parent: entry.window, width: 1200, height: 800,
+                minWidth: 420, minHeight: 300, autoHideMenuBar: true, show: true, title: 'Promptbook',
+                backgroundColor: nativeTheme.shouldUseDarkColors ? '#18181b' : '#f8fafc',
+                ...(!isMac && { icon: windowsIcons.current().window }), webPreferences: projectPreferences } };
+        }
+        setImmediate(() => { if (!content.isDestroyed()) navigate(details.url, true); });
+        return { action: 'deny' };
+    });
+    content.on('did-create-window', (window, details) => configureBrowserPopup(window, details, endpoint));
     content.on('will-attach-webview', (event) => event.preventDefault());
     entry.window.contentView.addChildView(view);
     resizeProject(entry);
@@ -246,19 +289,93 @@ function createWindow(launch = {}) {
     return entry;
 }
 
-/** macOS tints the transparent template to match the menu bar, independently of the app's selected theme. */
-function trayIcon() {
-    if (!isMac) return windowsIcons.current().tray;
-    const logo = app.isPackaged ? join(process.resourcesPath, 'tray.png') : join(__dirname, '../../design/logo-blue-transparent-256.png');
+/** Map the momentary physical-input interruption to the same tray glyph as a manual pause. */
+function computerTrayBadge() {
+    return computerTray?.state === 'human-paused' ? 'paused' : computerTray?.state;
+}
+
+/** Small state glyph in negative space, so macOS can tint it and Windows can keep its themed logo. */
+function trayBitmap(source, size, scale, badge) {
+    const pixels = size * scale;
+    const bitmap = source.resize({ width: pixels, height: pixels }).toBitmap();
+    const darkShell = nativeTheme.shouldUseDarkColorsForSystemIntegratedUI ?? nativeTheme.shouldUseDarkColors;
+    const ink = isMac ? [0, 0, 0, 255] : badge === 'stopped'
+        ? (darkShell ? [99, 121, 255, 255] : [44, 35, 185, 255])
+        : (darkShell ? [255, 192, 102, 255] : [203, 117, 20, 255]);
+    for (let y = 0; y < pixels; y++) {
+        for (let x = 0; x < pixels; x++) {
+            const offset = (y * pixels + x) * 4;
+            if (isMac) bitmap.fill(0, offset, offset + 3);
+            if (!badge) continue;
+            const dx = (x + 0.5) / scale - (size - 3.25);
+            const dy = (y + 0.5) / scale - (size - 3.25);
+            const radius = Math.hypot(dx, dy);
+            if (radius > 3.2) continue;
+            const mark = badge === 'paused' ? Math.abs(dx) >= 0.45 && Math.abs(dx) <= 1.9 && Math.abs(dy) <= 2
+                : badge === 'stopped' ? Math.abs(dx) <= 1.7 && Math.abs(dy) <= 1.7 : radius <= 1.95;
+            if (mark) bitmap.set(ink, offset);
+            else bitmap.fill(0, offset, offset + 4);
+        }
+    }
+    return nativeImage.createFromBitmap(bitmap, { width: pixels, height: pixels });
+}
+
+/** macOS menu bar keeps its monochrome template and Windows keeps the selected system-theme artwork. */
+function trayIcon(badge = computerTrayBadge()) {
+    const base = windowsIcons.current().tray;
+    if (!isMac && !badge) return base;
+    const logo = isMac ? (app.isPackaged ? join(process.resourcesPath, 'tray.png') : join(__dirname, '../../design/logo-blue-transparent-256.png')) : base;
     const source = nativeImage.createFromPath(logo);
-    const bitmap = source.toBitmap();
-    // Template images use black pixels and the logo's original alpha mask (BGRA).
-    for (let offset = 0; offset < bitmap.length; offset += 4) bitmap.fill(0, offset, offset + 3);
-    const monochrome = nativeImage.createFromBitmap(bitmap, source.getSize());
-    const icon = monochrome.resize({ width: 18, height: 18 });
-    icon.addRepresentation({ scaleFactor: 2, dataURL: monochrome.resize({ width: 36, height: 36 }).toDataURL() });
-    icon.setTemplateImage(true);
+    if (source.isEmpty()) return logo;
+    const size = isMac ? 18 : 16;
+    const icon = trayBitmap(source, size, 1, badge);
+    icon.addRepresentation({ scaleFactor: 2, dataURL: trayBitmap(source, size, 2, badge).toDataURL() });
+    if (isMac) icon.setTemplateImage(true);
     return icon;
+}
+
+/** Avoid replacing the native image unless its underlying theme artwork or badge changed. */
+function refreshTrayImage() {
+    if (!tray || tray.isDestroyed() || quitting) return;
+    const badge = computerTrayBadge();
+    const key = `${isMac ? 'mac' : windowsIcons.current().tray}:${badge ?? ''}`;
+    if (key === trayImageKey) return;
+    tray.setImage(trayIcon(badge));
+    trayImageKey = key;
+}
+
+/** Present the actual native state; never confuse an unlocked but idle session with agent activity. */
+function computerTrayLabel(control) {
+    const agent = [...(control.agent ?? '').replace(/\p{Cc}/gu, ' ').replace(/\s+/gu, ' ').trim()].slice(0, 64).join('');
+    const title = agent ? `Promptbook · ${agent}` : 'Promptbook · Computer Control';
+    const state = { active: 'Using this computer', 'human-paused': 'You have control', paused: 'Control paused', stopped: 'Control stopped' }[control.state];
+    return `${title} — ${state}`;
+}
+
+/** Keep these actions in the native tray; they do not grant any renderer a new desktop capability. */
+function computerTrayMenu(control) {
+    if (!control) return [];
+    const actions = [{ label: computerTrayLabel(control).replace(/&/g, '&&'), enabled: false }];
+    const resume = ['paused', 'stopped'].includes(control.state);
+    actions.push({ label: resume ? 'Resume Computer Control' : 'Pause Computer Control', click: () => void runComputerTrayAction(control, resume ? 'resume' : 'pause') });
+    if (control.state !== 'stopped') actions.push({ label: 'Stop Computer Control', click: () => void runComputerTrayAction(control, 'stop') });
+    return [...actions, { type: 'separator' }];
+}
+
+/** Guard concurrent menu clicks and discard any lookups that started before the action. */
+async function runComputerTrayAction(control, action) {
+    if (changingComputerControl || quitting || quitInProgress) return;
+    changingComputerControl = true;
+    computerTrayEpoch++;
+    try {
+        await controller('tray-computer-action', { ...control, action });
+    } catch (error) {
+        if (!quitting) await dialog.showMessageBox({ type: 'warning', message: 'Computer Control could not be changed.', detail: error.message });
+    } finally {
+        changingComputerControl = false;
+        computerTrayEpoch++;
+        void refreshTray();
+    }
 }
 
 /** Graceful or explicitly forced host-wide quit, using current registry/controller state on every pass. */
@@ -303,42 +420,51 @@ async function quitAll() {
 /** Shell-only theme changes can arrive between Electron theme notifications. */
 function refreshWindowsIcons() {
     if (process.platform === 'win32' && tray && !quitting && !tray.isDestroyed()) {
-        windowsIcons.refresh(tray, windows.values());
+        windowsIcons.refresh({ setImage: refreshTrayImage }, windows.values());
     }
 }
 
-/** Refreshes tray labels from the same global observation as the terminal dashboard. */
+/** Refresh tray labels from the same host observation as the Console, plus current native desktop state. */
 async function refreshTray() {
     refreshWindowsIcons();
-    if (!tray || refreshingTray || quitting) return;
+    if (!tray || tray.isDestroyed() || refreshingTray || quitting || quitInProgress) return;
     refreshingTray = true;
-    let host;
-    let problem;
-    try { host = await controller('observe'); } catch (error) { problem = error.message; }
-    const items = [
-        { label: 'Open Promptbook', click: () => { const window = [...windows.values()][0]?.window; if (window) window.show(); else createWindow(); } },
-        { label: 'New window', click: () => createWindow() },
-        { label: 'New project…', click: () => createWindow({ init: true }) },
-        { type: 'separator' },
-        ...(host?.rows || []).map((row) => ({ label: `${row.projectName} — ${row.state || row.status}`, enabled: row.status !== 'initializing', click: () => createWindow({ root: row.projectRoot }) })),
-        ...(problem || host?.problem ? [{ label: 'Discovery unavailable — open to inspect', click: () => createWindow() }] : []),
-        { type: 'separator' },
-        { label: 'About Promptbook', click: () => app.showAboutPanel() },
-        { label: 'Check for updates…', click: checkForDesktopUpdates },
-        { label: quitInProgress ? 'Stopping engines…' : 'Quit Promptbook and engines…', enabled: !quitInProgress, click: () => void quitAll() },
-    ];
-    for (const entry of windows.values()) {
-        if (!entry.view || !host || host.problem) continue;
-        const row = host.rows.find((item) => item.projectRoot === entry.root);
-        if (row?.status !== 'live' || row.engine?.instanceId !== entry.instance) {
-            if (row?.status === 'live') {
-                void openProject(entry, entry.root).catch((error) => { showLauncher(entry); emit(entry, { type: 'error', message: error.message }); });
-            } else showLauncher(entry);
+    const epoch = computerTrayEpoch;
+    try {
+        let host;
+        let problem;
+        try { host = await controller('tray-observe'); } catch (error) { problem = error.message; }
+        if (tray.isDestroyed() || quitting || quitInProgress) return;
+        if (epoch === computerTrayEpoch && !changingComputerControl) computerTray = host?.computer;
+        refreshTrayImage();
+        const items = [
+            ...computerTrayMenu(computerTray),
+            { label: 'Open Promptbook', click: () => { const window = [...windows.values()][0]?.window; if (window) window.show(); else createWindow(); } },
+            { label: 'New window', click: () => createWindow() },
+            { label: 'New project…', click: () => createWindow({ init: true }) },
+            { type: 'separator' },
+            ...(host?.rows || []).map((row) => ({ label: `${row.projectName} — ${row.state || row.status}`, enabled: row.status !== 'initializing', click: () => createWindow({ root: row.projectRoot }) })),
+            ...(problem || host?.problem ? [{ label: 'Discovery unavailable — open to inspect', click: () => createWindow() }] : []),
+            { type: 'separator' },
+            { label: 'About Promptbook', click: () => app.showAboutPanel() },
+            { label: 'Check for updates…', click: checkForDesktopUpdates },
+            { label: quitInProgress ? 'Stopping engines…' : 'Quit Promptbook and engines…', enabled: !quitInProgress, click: () => void quitAll() },
+        ];
+        for (const entry of windows.values()) {
+            if (!entry.view || !host || host.problem) continue;
+            const row = host.rows.find((item) => item.projectRoot === entry.root);
+            if (row?.status !== 'live' || row.engine?.instanceId !== entry.instance) {
+                if (row?.status === 'live') {
+                    void openProject(entry, entry.root).catch((error) => { showLauncher(entry); emit(entry, { type: 'error', message: error.message }); });
+                } else showLauncher(entry);
+            }
         }
+        tray.setContextMenu(Menu.buildFromTemplate(items));
+        tray.setToolTip(computerTray ? computerTrayLabel(computerTray) : `Promptbook — ${host?.rows.filter((row) => row.status === 'live').length || 0} engine(s)`);
+    } finally {
+        refreshingTray = false;
+        if (epoch !== computerTrayEpoch && !changingComputerControl) void refreshTray();
     }
-    tray.setContextMenu(Menu.buildFromTemplate(items));
-    tray.setToolTip(`Promptbook — ${host?.rows.filter((row) => row.status === 'live').length || 0} engine(s)`);
-    refreshingTray = false;
 }
 
 ipcMain.handle('desktop:observe', async (event) => { owner(event); return { ...await controller('observe'), home: app.getPath('home'), version: app.getVersion() }; });
@@ -373,16 +499,24 @@ ipcMain.handle('desktop:attachments', async (event) => {
     const result = await dialog.showOpenDialog(entry.window, { properties: ['openFile', 'multiSelections'] });
     return result.canceled ? [] : result.filePaths.map((path) => ({ type: 'attachment', kind: /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(path) ? 'image' : 'file', path, name: basename(path) }));
 });
-ipcMain.handle('desktop:clipboard-image', async (event) => {
+ipcMain.handle('desktop:stage-attachment', async (event, file) => {
     owner(event);
-    const image = clipboard.readImage();
-    if (image.isEmpty()) return [];
-    const bytes = image.toPNG();
-    if (bytes.length > 32 * 1024 * 1024) throw new Error('The clipboard image is too large. Save it as a file and attach it.');
-    clipboardDirectory ||= mkdtemp(join(app.getPath('temp'), 'ptbk-desktop-paste-'));
-    const path = join(await clipboardDirectory, `${randomUUID()}.png`);
-    await writeFile(path, bytes, { mode: 0o600 });
-    return [{ type: 'attachment', kind: 'image', path, name: 'clipboard-image.png' }];
+    if (!file || !['image', 'file'].includes(file.kind) || typeof file.name !== 'string') throw new Error('Invalid attachment.');
+    const name = file.name.split(/[\\/]/).at(-1).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 255) || 'attachment';
+    const attachment = { type: 'attachment', kind: file.kind, name };
+    if (typeof file.path === 'string' && isAbsolute(file.path)) {
+        const info = await stat(file.path).catch(() => undefined);
+        if (!info?.isFile()) throw new Error(`${name} is not a readable file.`);
+        if (info.size > 50 * 1024 * 1024) throw new Error(`${name} exceeds the 50 MB attachment limit.`);
+        return { ...attachment, path: file.path };
+    }
+    if (!(file.bytes instanceof ArrayBuffer)) throw new Error('Invalid attachment.');
+    if (file.bytes.byteLength > 50 * 1024 * 1024) throw new Error(`${name} exceeds the 50 MB attachment limit.`);
+    // Screenshots and other in-memory browser File objects have no local path. Give the CLI writer a private copy.
+    attachmentDirectory ||= mkdtemp(join(app.getPath('temp'), 'ptbk-desktop-paste-'));
+    const path = join(await attachmentDirectory, randomUUID());
+    await writeFile(path, Buffer.from(file.bytes), { mode: 0o600, flag: 'wx' });
+    return { ...attachment, path };
 });
 ipcMain.handle('desktop:terminal', async (event, options) => {
     const entry = owner(event);
@@ -448,7 +582,7 @@ app.on('before-quit', () => {
     quitting = true;
     desktopUpdates.stop();
     if (bridge?.connected) bridge.disconnect();
-    if (clipboardDirectory) void clipboardDirectory.then((directory) => rm(directory, { recursive: true, force: true })).catch(() => {});
+    if (attachmentDirectory) void attachmentDirectory.then((directory) => rm(directory, { recursive: true, force: true })).catch(() => {});
 });
 const ready = app.whenReady().then(startBridge);
 void ready.catch(() => {});

@@ -2,11 +2,12 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { acceptWebSocket, refuseUpgrade, type ServerWebSocket } from '../../common/websocket.js';
-import { api, type ContractResponse, type LiveInput } from '../../vendor/app-platform.js';
-import type { TabControlSession } from '../../browser/tab-control.js';
+import { api, type ContractResponse } from '../../vendor/app-platform.js';
+import type { RemoteTabNavigation, TabControlSession } from '../../browser/tab-control.js';
 import type { Actor } from './access.js';
 import { computerCommand } from '../../computer/agent-tools.js';
 import { WalletDesktopFrameStale, type ComputerControl, type WalletDesktopAccess, type WalletDesktopBlocked } from '../../computer/session.js';
+import { parseWalletLiveBrowserMessage, remoteInput, WALLET_LIVE_BROWSER_VERSION } from './wallet-live-browser.js';
 
 /** The wallet item selected by the owner, checked again by the host before reserving the tab. */
 export type WalletTarget = { kind: 'request'; id: string; step: number } | { kind: 'record'; id: string };
@@ -33,6 +34,8 @@ type DesktopEntry = {
 /** A safe machine-readable result conveys eligibility without native diagnostic details. */
 type DesktopStatus = { state: 'available' | 'unavailable' | 'active'; reason: WalletDesktopBlocked | 'headless' | 'not-pending' | null; leaseId: string | null; endsAt: string | null };
 type EndReason = 'ended' | 'idle' | 'not-attached' | 'expired' | 'revoked' | 'protocol-error' | 'tab-closed' | 'engine-stopped';
+/** Document and CSS geometry corresponding to a single frame, without page data. */
+type ShownFrame = { origin: string; loader: string; width: number; height: number };
 type Entry = {
     id: string;
     owner: string;
@@ -44,7 +47,8 @@ type Entry = {
     inputAt: number;
     reason?: EndReason;
     socket?: ServerWebSocket;
-    shown?: { origin: string; loader: string };
+    shown?: ShownFrame;
+    invalidateFrames?: () => void;
     popup?: TabControlSession;
     timer?: NodeJS.Timeout;
     finishing?: Promise<void>;
@@ -57,6 +61,10 @@ type Entry = {
     busy: boolean;
     origin: string | null;
 };
+/** Keep a short window of acknowledged geometry; the browser can free media credit for a frame it chose not to draw. */
+const RECENT_ACKED_FRAMES = 4;
+/** Disabled navigation does not reveal the history of a blocked page. */
+const NO_NAVIGATION: RemoteTabNavigation = { canGoBack: false, canGoForward: false };
 const PROVIDERS = new Set([
     'https://accounts.google.com',
     'https://appleid.apple.com',
@@ -82,7 +90,7 @@ const DESKTOP_LIMIT_MS = 120_000;
 /** A lost or hidden viewer that stops requesting frames does not keep native control. */
 const DESKTOP_IDLE_MS = 45_000;
 
-/** One private, bounded sign-in session on the existing project browser, tied to the opening gateway session. */
+/** One private bounded sign-in on the project browser, bound to its opening gateway session or authenticated native owner. */
 export class WalletLive {
     private entry?: Entry;
     private opening = false;
@@ -97,6 +105,9 @@ export class WalletLive {
 
     /** Separate engine capability; native host availability remains a per-lease runtime question. */
     public get hasDesktop(): boolean { return Boolean(this.desktopHost); }
+
+    /** A Wallet session keeps its routes separate from ordinary task viewers. */
+    public owns(id: string): boolean { return this.entry?.id === id; }
 
     /** Public contract data contains only the currently permitted origin and opaque resource identities. */
     private resource(e: Entry) {
@@ -269,7 +280,7 @@ export class WalletLive {
         const now = Date.now();
         const d: DesktopEntry = { id: randomUUID(), endsAt: Math.min(now + DESKTOP_LIMIT_MS, e.opened + api.MAX_BROWSER_TAB_SESSION_MS), seenAt: now, inputAt: 0, frameAt: 0, pending: false, closing: false, unhold: [] };
         e.desktop = d;
-        e.shown = undefined;
+        e.invalidateFrames?.();
         let opened = false;
         try {
             // A card capture can be adopting a provider popup. Let it keep that reservation, without sending a frame,
@@ -302,7 +313,7 @@ export class WalletLive {
         d.finishing = (async () => {
             await d.access?.end();
             for (const release of d.unhold) release();
-            e.shown = undefined;
+            e.invalidateFrames?.();
             if (e.desktop === d) e.desktop = undefined;
         })();
         try { await d.finishing; } finally { d.finishing = undefined; }
@@ -312,6 +323,7 @@ export class WalletLive {
     private async finish(e: Entry, reason: EndReason): Promise<void> {
         if (e.reason) return e.finishing;
         e.reason = reason;
+        e.invalidateFrames?.();
         clearInterval(e.timer);
         e.socket?.sendText(JSON.stringify({ type: 'end', reason }));
         e.socket?.close(reason === 'protocol-error' ? 1008 : 1000);
@@ -345,11 +357,13 @@ export class WalletLive {
         if (e.socket || e.reason || e.desktop || !e.binding.tab.authorized(e.grant)) return refuseUpgrade(socket, 409, 'Conflict');
         if (Date.now() >= e.attachBy || request.headers['sec-websocket-protocol'] !== api.LIVE_CHANNEL_SUBPROTOCOL)
             return refuseUpgrade(socket, 403, 'Forbidden');
-        let hello = false,
+        let version: 1 | 2 | undefined,
             visible = false,
             seq = 0,
             width = 1280,
             height = 800,
+            desiredWidth = 1280,
+            desiredHeight = 800,
             inputCount = 0,
             windowAt = Date.now(),
             frames = false;
@@ -358,8 +372,19 @@ export class WalletLive {
             channel: ServerWebSocket | undefined,
             pump: NodeJS.Timeout | undefined;
         let lastOrigin: string | null | undefined,
-            lastViewport = '';
+            lastViewport = '',
+            lastNavigation: RemoteTabNavigation | undefined,
+            lastCaptureAt = 0,
+            frameGeneration = 0;
         const credits = new Set<number>();
+        const sentFrames = new Map<number, ShownFrame>();
+        const ackedFrames = new Map<number, ShownFrame>();
+        const invalidateFrames = () => {
+            frameGeneration++;
+            e.shown = undefined;
+            sentFrames.clear();
+            ackedFrames.clear();
+        };
         const active = () => !e.reason && channel && !channel.closed && e.socket === channel;
         const desktopPastOpening = () => Boolean(e.desktop?.access || e.desktop?.closing);
         const send = (message: unknown) => {
@@ -373,23 +398,40 @@ export class WalletLive {
             void this.finish(e, 'revoked');
             return false;
         };
+        const withinInputBudget = () => {
+            const now = Date.now();
+            if (now - windowAt >= 1000) {
+                windowAt = now;
+                inputCount = 0;
+            }
+            return ++inputCount <= api.MAX_LIVE_INPUT_PER_S;
+        };
+        const navigateStatus = (navigation: RemoteTabNavigation = NO_NAVIGATION) => {
+            if (version !== WALLET_LIVE_BROWSER_VERSION || (lastNavigation?.canGoBack === navigation.canGoBack && lastNavigation?.canGoForward === navigation.canGoForward)) return;
+            lastNavigation = navigation;
+            send({ type: 'navigation', ...navigation });
+        };
         const frame = async (): Promise<void> => {
-            if (!active() || !authorized() || !hello || !visible || frames || e.busy || e.desktop || credits.size >= api.MAX_UNACKED_FRAMES) return;
+            if (!active() || !authorized() || !version || !visible || frames || e.busy || e.desktop || credits.size >= api.MAX_UNACKED_FRAMES) return;
             if (channel!.pending > api.MAX_LIVE_SEND_BUFFER_BYTES) {
                 await this.finish(e, 'protocol-error');
                 return;
             }
             frames = true;
+            lastCaptureAt = Date.now();
+            let generation = frameGeneration;
             try {
                 const root = e.binding.tab;
                 if (e.popup?.over) {
                     e.popup = undefined;
-                    e.shown = undefined;
+                    invalidateFrames();
+                    generation = frameGeneration;
                 }
                 if (!e.popup) {
                     const [popup] = await root.signInPopups();
                     if (popup) {
-                        e.shown = undefined;
+                        invalidateFrames();
+                        generation = frameGeneration;
                         const child = await root.openSignInPopup(popup.targetId);
                         if (!active() || e.busy || desktopPastOpening()) {
                             await child.endUse();
@@ -401,15 +443,23 @@ export class WalletLive {
                     }
                 }
                 const tab = e.popup ?? root;
-                const snap = await tab.remoteFrame(e.popup ? e.popupGrant! : e.grant, allowed, true);
-                if (!active() || e.busy || e.desktop || !authorized() || !visible) return;
+                const grant = e.popup ? e.popupGrant! : e.grant;
+                const browserChrome = version === WALLET_LIVE_BROWSER_VERSION;
+                if (!active() || e.busy || e.desktop || !authorized() || !visible || generation !== frameGeneration) return;
+                if (browserChrome) await tab.remoteResize(grant, desiredWidth, desiredHeight);
+                if (!active() || e.busy || e.desktop || !authorized() || !visible || generation !== frameGeneration) return;
+                const snap = await tab.remoteFrame(grant, allowed, true, browserChrome);
+                if (!active() || e.busy || e.desktop || !authorized() || !visible || generation !== frameGeneration) return;
                 e.origin = snap.origin ?? null;
                 if (lastOrigin !== e.origin) {
                     send(e.origin ? { type: 'navigated', origin: e.origin } : { type: 'blocked', origin: null, reason: 'origin-not-allowed' });
                     lastOrigin = e.origin;
+                    invalidateFrames();
                 }
-                e.shown = undefined;
+                navigateStatus(snap.navigation);
+                if (!browserChrome) e.shown = undefined;
                 if (!snap.jpeg || !snap.origin || !snap.loader || !snap.width || !snap.height) return;
+                if (browserChrome && (width !== snap.width || height !== snap.height)) invalidateFrames();
                 width = snap.width;
                 height = snap.height;
                 if (lastViewport !== width + 'x' + height) {
@@ -418,16 +468,19 @@ export class WalletLive {
                 }
                 const encoded = api.encodeLiveMedia({ kind: 'tab-frame-jpeg', seq: ++seq, timestamp: Date.now(), payload: snap.jpeg });
                 if (encoded.kind === 'ok') {
-                    e.shown = { origin: snap.origin, loader: snap.loader };
+                    const shown = { origin: snap.origin, loader: snap.loader, width, height };
+                    if (browserChrome) sentFrames.set(seq, shown);
+                    else e.shown = shown;
                     credits.add(seq);
                     channel!.sendBinary(Buffer.from(encoded.bytes));
                 }
             } catch {
-                e.shown = undefined;
+                invalidateFrames();
                 if (active() && !e.desktop) {
                     lastOrigin = null;
                     e.origin = null;
                     send({ type: 'blocked', origin: null, reason: 'browser-page' });
+                    navigateStatus();
                 }
             } finally {
                 frames = false;
@@ -439,14 +492,14 @@ export class WalletLive {
         };
         const receive = async (text: string): Promise<void> => {
             if (!active() || !authorized()) return;
-            const parsed = api.parseLiveClientMessage(text);
-            if (parsed.kind !== 'ok') return this.finish(e, 'protocol-error');
-            const m = parsed.message;
-            if (!hello) {
-                if (m.type !== 'hello' || !m.versions.includes(1)) return this.finish(e, 'protocol-error');
-                hello = true;
+            const m = parseWalletLiveBrowserMessage(text, version ?? 1);
+            if (!m) return this.finish(e, 'protocol-error');
+            if (!version) {
+                if (m.type !== 'hello') return this.finish(e, 'protocol-error');
+                version = m.versions.includes(WALLET_LIVE_BROWSER_VERSION) ? WALLET_LIVE_BROWSER_VERSION : m.versions.includes(1) ? 1 : undefined;
+                if (!version) return this.finish(e, 'protocol-error');
                 e.tabReady = true;
-                send({ type: 'hello', version: 1 });
+                send({ type: 'hello', version });
                 send({ type: 'state', mode: 'controlling', agent: 'none', others: 1, viewport: { width, height } });
                 return;
             }
@@ -455,41 +508,79 @@ export class WalletLive {
                     return this.finish(e, 'protocol-error');
                 case 'end':
                     return this.finish(e, 'ended');
-                case 'frame-ack':
+                case 'frame-ack': {
                     credits.delete(m.seq);
+                    const shown = sentFrames.get(m.seq);
+                    if (shown) {
+                        sentFrames.delete(m.seq);
+                        ackedFrames.set(m.seq, shown);
+                        for (const id of ackedFrames.keys()) {
+                            if (ackedFrames.size <= RECENT_ACKED_FRAMES) break;
+                            ackedFrames.delete(id);
+                        }
+                    }
                     return;
+                }
                 case 'view':
                     visible = m.visible;
                     if (!visible) {
-                        e.shown = undefined;
+                        invalidateFrames();
                         return;
                     }
                     if (e.desktop) return;
-                    await (e.popup ?? e.binding.tab).resize(e.popup ? e.popupGrant! : e.grant, { width: m.width, height: m.height, scale: 1 });
+                    if (version === WALLET_LIVE_BROWSER_VERSION) {
+                        if (m.width !== desiredWidth || m.height !== desiredHeight) invalidateFrames();
+                        desiredWidth = m.width;
+                        desiredHeight = m.height;
+                    } else {
+                        await (e.popup ?? e.binding.tab).resize(e.popup ? e.popupGrant! : e.grant, { width: m.width, height: m.height, scale: 1 });
+                    }
                     requestFrame();
                     return;
-                case 'input': {
-                    if (Date.now() - windowAt >= 1000) {
-                        windowAt = Date.now();
-                        inputCount = 0;
+                case 'navigate': {
+                    if (!withinInputBudget()) return this.finish(e, 'protocol-error');
+                    if (!visible || e.busy || e.desktop) {
+                        send({ type: 'navigation-refused', reason: 'unavailable' });
+                        return;
                     }
-                    if (++inputCount > api.MAX_LIVE_INPUT_PER_S) return this.finish(e, 'protocol-error');
+                    e.busy = true;
+                    invalidateFrames();
+                    try {
+                        await e.tabFrame;
+                        if (!active() || !authorized()) return;
+                        const tab = e.popup ?? e.binding.tab;
+                        const result = await tab.remoteNavigate(
+                            e.popup ? e.popupGrant! : e.grant, m.action, m.action === 'go' ? m.url : undefined,
+                            allowed, () => Boolean(active()) && !e.desktop && authorized(),
+                        );
+                        if (result === 'ok') e.inputAt = Date.now();
+                        else send({ type: 'navigation-refused', reason: result });
+                    } finally {
+                        e.busy = false;
+                        requestFrame();
+                    }
+                    return;
+                }
+                case 'input': {
+                    if (!withinInputBudget()) return this.finish(e, 'protocol-error');
                     const tab = e.popup ?? e.binding.tab;
-                    if (!visible || e.busy || e.desktop || !e.shown) {
+                    const shown = m.frame === undefined ? e.shown : ackedFrames.get(m.frame);
+                    if (!visible || e.busy || e.desktop || !shown) {
                         send({ type: 'input-refused', reason: 'blocked' });
                         return;
                     }
-                    if (m.event.kind !== 'key' && (m.event.x >= width || m.event.y >= height)) {
+                    if (m.event.kind !== 'key' && (m.event.x >= shown.width || m.event.y >= shown.height)) {
                         send({ type: 'input-refused', reason: 'outside-viewport' });
                         return;
                     }
                     const input = remoteInput(m.event);
+                    const generation = frameGeneration;
                     const sending = tab.remoteInput(
                         e.popup ? e.popupGrant! : e.grant,
-                        e.shown,
+                        shown,
                         input.method,
                         input.params,
-                        () => Boolean(active()) && !e.busy && !e.desktop && authorized(),
+                        () => Boolean(active()) && !e.busy && !e.desktop && generation === frameGeneration && authorized(),
                     );
                     e.tabInput = sending;
                     try {
@@ -504,6 +595,12 @@ export class WalletLive {
             socket,
             {
                 onText: (text) => {
+                    // Closing a popup may write its last command and the WebSocket close frame together. Accept an
+                    // explicit end directly, before the queued input drain can observe a disconnected socket.
+                    if (version && text === '{"type":"end"}' && active() && authorized()) {
+                        void this.finish(e, 'ended');
+                        return;
+                    }
                     if (++pending > api.MAX_LIVE_INPUT_PER_S * 2) {
                         void this.finish(e, 'protocol-error');
                         return;
@@ -524,7 +621,8 @@ export class WalletLive {
                         e.socket = undefined;
                         e.authenticate = undefined;
                         e.tabReady = false;
-                        e.shown = undefined;
+                        invalidateFrames();
+                        e.invalidateFrames = undefined;
                         e.attachBy = Date.now() + api.LIVE_SESSION_ATTACH_MS;
                         void this.finishDesktop(e).catch(() => undefined).finally(() => {
                             if (!e.socket && !e.desktop && e.binding.tab.authorized(e.grant)) e.binding.tab.viewerDetached(e.grant);
@@ -538,57 +636,12 @@ export class WalletLive {
         if (!channel) return;
         e.socket = channel;
         e.authenticate = authenticate;
+        e.invalidateFrames = invalidateFrames;
         e.binding.tab.remoteAttached(e.grant);
         pump = setInterval(() => {
-            if (!hello && Date.now() >= e.attachBy) void this.finish(e, 'not-attached');
-            else requestFrame();
-        }, 220);
+            if (!version && Date.now() >= e.attachBy) void this.finish(e, 'not-attached');
+            else if (Date.now() - lastCaptureAt >= (version === WALLET_LIVE_BROWSER_VERSION ? 100 : 210)) requestFrame();
+        }, 55);
         pump.unref();
     }
-}
-
-/** Map strictly validated live input to page input. Only Shift and the contract's named or printable keys are available. */
-function remoteInput(event: LiveInput): { method: string; params: Record<string, unknown> } {
-    if (event.kind === 'wheel')
-        return {
-            method: 'Input.dispatchMouseEvent',
-            params: { type: 'mouseWheel', x: event.x, y: event.y, deltaX: event.deltaX, deltaY: event.deltaY },
-        };
-    if (event.kind === 'pointer')
-        return {
-            method: 'Input.dispatchMouseEvent',
-            params: {
-                type: { down: 'mousePressed', up: 'mouseReleased', move: 'mouseMoved' }[event.action],
-                button: event.button,
-                x: event.x,
-                y: event.y,
-                clickCount: event.clicks,
-            },
-        };
-    const printable = [...event.key].length === 1;
-    const keys: Record<string, number> = {
-        Enter: 13,
-        Tab: 9,
-        Backspace: 8,
-        Delete: 46,
-        Escape: 27,
-        ArrowLeft: 37,
-        ArrowUp: 38,
-        ArrowRight: 39,
-        ArrowDown: 40,
-        Home: 36,
-        End: 35,
-        PageUp: 33,
-        PageDown: 34,
-    };
-    return {
-        method: 'Input.dispatchKeyEvent',
-        params: {
-            type: event.action === 'up' ? 'keyUp' : printable ? 'keyDown' : 'rawKeyDown',
-            key: event.key,
-            windowsVirtualKeyCode: keys[event.key] ?? 0,
-            modifiers: event.shift ? 8 : 0,
-            ...(event.action === 'down' && printable ? { text: event.key } : {}),
-        },
-    };
 }

@@ -13,7 +13,7 @@ const endedAt='2026-11-13T12:02:00Z';
 const step={kind:'tool',tool:'mcp__ptbk__create_task',text:'Write copy',level:'info'};
 
 /** Full HTTP response validation over real Book parsing with controllable engine activity. */
-async function fixture(t) {
+async function fixture(t, browserLive) {
     const root=await temporaryDirectory(t,'app chat activity');
     const book=parseChatBook(`CHAT Copywriter\nCHAT MEMBER @User\nCHAT MEMBER @Chatter\nLINK {Header task}\n\nCHAT MESSAGE @User ${startedAt}\nWrite copy\n\nCHAT MESSAGE @Chatter ${startedAt} progress\n- Read README.md\n\nLINK {Write copy}\nCHAT MESSAGE @Chatter ${endedAt} final\nDone\n`);
     const summary={name:book.name,title:book.name,path:'chat.book',members:book.members,agent:'@Chatter',status:'open',humanFacing:true,joinable:true,links:book.links,messages:book.messages.length,unread:0};
@@ -25,12 +25,33 @@ async function fixture(t) {
         taskReadSnapshot:async()=>({tasks:[],inventory:[],active:[],results:[]}),chatRetry:()=> 'none',
         get currentRevision(){return revision},waitForChange:async(since,ms)=>{if(since!==revision)return;await new Promise(resolve=>{const done=()=>{clearTimeout(timer);waiters.delete(done);resolve()};const timer=setTimeout(done,ms);waiters.add(done)})}};
     const touch=()=>{revision++;for(const wake of [...waiters])wake()};
-    const api=new EngineApi({agenda,projectRoot:root,stateDirectory:join(root,'api'),engineId:()=>undefined,hostname:()=> 'engine.test',dashboardUrl:()=>undefined,security:()=>undefined,ui:()=>({})});
+    const api=new EngineApi({agenda,browserLive,hasBrowser:()=>Boolean(browserLive),projectRoot:root,stateDirectory:join(root,'api'),engineId:()=>undefined,hostname:()=> 'engine.test',dashboardUrl:()=>undefined,security:()=>undefined,ui:()=>({})});
     const actor={memberId:'owner',sessionId:'session',displayName:'Owner',role:'owner',permissions:[...ALL_PERMISSIONS],stepUpFresh:true};
     const access={recordAudit:async(...entry)=>audit.push(entry)};
     const call=async(path,method='GET',permissions=actor.permissions)=>{const response=await api.handle(new Request(`https://engine.test/api/v1${path}`,{method}),{...actor,permissions},access);return {status:response.status,body:await response.json()}};
     return {api,agenda,detail,summary,call,touch,audit,waiters};
 }
+
+test('App chat handoff is a typed timeline entry and the HTTP takeover validates its expected request', async t => {
+    const calls = [];
+    const browser = {
+        owns: () => false,
+        requests: () => [{ id: 'help-one', chatId: 'Copywriter', taskId: 'writecopy', runId: 'run', createdAt: '2026-11-13T12:01:30Z' },
+            { id: 'help-other', chatId: 'Somewhere else', taskId: 'writecopy', runId: 'run', createdAt: '2026-11-13T12:01:30Z' }],
+        route: async (id, _actor, params, query) => { calls.push({ id, params, query }); return { kind: 'problem', problem: { code: 'browser-help-resolved', status: 409, title: 'Closed', type: 'about:blank' } }; },
+    };
+    const { call } = await fixture(t, browser);
+    const response = await call('/chats/Copywriter/entries');
+    assert.equal(response.status, 200);
+    const items = response.body.items;
+    assert.equal(items[0].id, 'Copywriter#3');
+    assert.deepEqual(items[1], { type: 'browser-help', id: 'browser-help-help-one', chatId: 'Copywriter', createdAt: '2026-11-13T12:01:30Z', requestId: 'help-one' });
+    const restricted = await call('/chats/Copywriter/entries', 'GET', ['chats.read']);
+    assert.ok(!restricted.body.items.some(({ type }) => type === 'browser-help'));
+    assert.equal((await call('/browser-tabs/tab/control?expectedRequestId=bad%20id', 'POST')).status, 400);
+    assert.equal((await call('/browser-tabs/tab/control?expectedRequestId=help-one', 'POST')).status, 409);
+    assert.deepEqual(calls, [{ id: 'controlBrowserTab', params: { tabId: 'tab' }, query: { expectedRequestId: 'help-one' } }]);
+});
 
 test('App chat: strict messages, live work, task IDs, rechecks and chronological links agree in detail and lists',async t=>{
     const {detail,call}=await fixture(t);

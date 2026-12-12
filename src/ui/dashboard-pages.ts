@@ -29,6 +29,7 @@ import { canShowImage, imageSequence, type ImageOverlay } from './terminal-image
 import { symbols, type TerminalProfile } from './terminal.js';
 import type { WalletView } from '../wallet/wallet.js';
 import type { TabControlView } from '../browser/tab-control.js';
+import { handoffLine, handoffsForTask, liveBrowserHandoff, pendingBrowserHandoffs, snapshotBrowserHandoffs, waitingChatTargets } from './browser-handoffs.js';
 import type { HistoryDetail, HistoryView } from '../project/history.js';
 import { ACTION_GROUPINGS, ACTION_SORTS, type ActionGrouping, type ActionRow, type ActionSort, type ActionView } from '../engine/action-impact.js';
 import type { ActionLinks, ActionSummary } from '../engine/action-log.js';
@@ -399,6 +400,10 @@ export type PageContext = {
     readonly viewers?: ReadonlyMap<string, { readonly url: string; readonly state: string }>;
     /** This client can present live tab control (a local terminal attached to the engine). */
     readonly tabControl?: boolean;
+    /** Whether the engine has task-scoped browser handoffs. */
+    readonly taskBrowserHandoffs?: boolean;
+    /** Unused viewer invitation for this terminal, if opening the system browser failed. */
+    readonly browserHandoffLink?: (id: string) => string | undefined;
 };
 
 /**
@@ -406,7 +411,7 @@ export type PageContext = {
  *
  * @private terminal dashboard pages
  */
-export type PageBody = { readonly title: string; readonly context: string; readonly body: string[]; readonly anchor?: number; readonly legend: string };
+export type PageBody = { readonly title: string; readonly context: string; readonly body: string[]; readonly anchor?: number; readonly legend: string; readonly browserHandoffRows?: ReadonlyArray<{ readonly row: number; readonly id?: string }> };
 
 /**
  * Recent errors listed on the Harnesses page.
@@ -482,11 +487,16 @@ export function toolsOf(snapshot: ServiceSnapshot): NonNullable<ServiceSnapshot[
  *
  * @private terminal dashboard pages
  */
-export function pageBody(page: DashboardPage, context: PageContext): PageBody {
+export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (bodyRow: number, index: number) => void): PageBody {
     const { snapshot, terminal } = context;
     const { style } = terminal;
     const marks = symbols(terminal.unicode);
     const pointer = (focused: boolean): string => (focused ? style.accent(marks.pointer) : ' ');
+    /** Registers a selectable row where it is written, including any preceding headings and expanded details. */
+    const choice = (index: number, bodyRow = index): string => {
+        onChoice?.(bodyRow, index);
+        return pointer('focus' in page && index === page.focus);
+    };
     const time = (iso?: string): string => (iso ? formatShortTime(Date.parse(iso)) : style.muted('unknown'));
     const width = Math.max(20, terminal.columns() - 2);
     const back = 'Esc back';
@@ -508,7 +518,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
             if (!rows.length) body.push(style.muted(page.ended ? 'No ended session retained.' : snapshot.phase === 'unknown' ? 'Unavailable: the service runs another ptbk version.' : 'No session is open. A session opens when an agent starts work or replies in a chat.'));
             rows.forEach((session, index) => {
                 if (index === page.focus) anchor = body.length;
-                body.push(`${pointer(index === page.focus)} ${sessionRowLine(session, style)}`);
+                body.push(`${choice(index, body.length)} ${sessionRowLine(session, style)}`);
             });
             if (!page.ended) {
                 const active = activeWork(snapshot).filter((item) => item.kind !== 'chat');
@@ -626,9 +636,8 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
             let anchor = 0;
             /** The row of the next selectable item (the focused one is the scroll anchor). */
             const row = (): string => {
-                const focused = index++ === page.focus;
-                if (focused) anchor = body.length;
-                return pointer(focused);
+                if (index === page.focus) anchor = body.length;
+                return choice(index++, body.length);
             };
             for (const action of wallet.pending) {
                 const tasks = waitingTasks.get(action.id)?.map((task) => task.title) ?? action.tasks;
@@ -700,7 +709,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
         case 'tools': {
             const items = toolsOf(snapshot);
             const body: string[] = [];
-            body.push(...items.map((item, index) => `${pointer(index === page.focus)} ${toolRow(item, style)}`));
+            body.push(...items.map((item, index) => `${choice(index)} ${toolRow(item, style)}`));
             if (!items.length) body.push(style.muted('No tools are configured; press N to add one.'));
             if (snapshot.tools?.waiting) body.push('', style.warning(`New work waits for tools: ${snapshot.tools.waiting.reason}`), `  ${snapshot.tools.waiting.action}`);
             for (const problem of snapshot.tools?.problems ?? []) body.push(style.warning(`Problem: ${problem}`));
@@ -711,7 +720,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
                 context: `${items.length} named tool${items.length === 1 ? '' : 's'} · saved changes are committed immediately and apply to new work at once`,
                 body,
                 anchor: page.focus,
-                legend: `↑↓ choose · Enter details · Space enable/disable · N add · L local models · M modify · [ ] move · D remove · ${back}`,
+                legend: `↑↓ choose · Enter details · Space enable/disable · N add · L local models · M modify · [ move up · ] move down · D remove · ${back}`,
             };
         }
         case 'local-models': {
@@ -724,7 +733,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
             for (const [index, item] of runtimes.entries()) {
                 if (index === page.focus) anchor = body.length;
                 const [head, ...rest] = runtimeDetailLines(item, style);
-                body.push(`${pointer(index === page.focus)} ${head}`, ...rest, '');
+                body.push(`${choice(index, body.length)} ${head}`, ...rest, '');
             }
             body.push(style.muted('Disabling or removing a runtime tool changes only this project; stopping a service or deleting models acts on the shared engine host (other projects and apps may use them).'));
             return {
@@ -761,7 +770,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
             items.forEach((agent, index) => {
                 const queued = queueOf(context.inventory, agent.name);
                 if (index === page.focus) anchor = body.length;
-                body.push(`${pointer(index === page.focus)} ${inlineBadge(agent.name, agent.activity, style, terminal.reducedMotion ? 0 : context.frame)} ${style.muted(`${activityLabel(agent.activity)}${queued.length ? ` · ${queued.length} queued` : ''}${agent.role === 'engine' ? ' · engine-provided' : agent.role === 'core' ? ' · core' : ''}`)}`);
+                body.push(`${choice(index, body.length)} ${inlineBadge(agent.name, agent.activity, style, terminal.reducedMotion ? 0 : context.frame)} ${style.muted(`${activityLabel(agent.activity)}${queued.length ? ` · ${queued.length} queued` : ''}${agent.role === 'engine' ? ' · engine-provided' : agent.role === 'core' ? ' · core' : ''}`)}`);
                 if (index === page.focus && page.detail) {
                     const working = activeWork(snapshot).filter((item) => item.kind !== 'chat' && item.agent.name === agent.name);
                     body.push(...(working.length ? working.map((item) => `    ${style.success('now')} ${item.taskTitle} ${style.muted(`(${item.phase})`)}`) : [style.muted('    Not working on a task now.')]));
@@ -797,6 +806,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
                     body.push(style.muted('Unknown impact · not ranked by a number'));
                 }
                 if (index === page.focus) anchor = body.length;
+                onChoice?.(body.length, index);
                 body.push(actionRowLine(row, index === page.focus, pointer, style));
             });
             if (!view.rows.length) {
@@ -851,7 +861,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
                 const commit = row.commit;
                 const who = commit.kind === 'agent' ? style.accent(`\`${commit.visual}\` `) : commit.kind === 'foreign' ? style.muted(`${commit.author}: `) : '';
                 const refs = commit.refs.length ? style.warning(` (${commit.refs.join(', ')})`) : '';
-                body.push(`${pointer(focused)} ${style.muted(row.graph)} ${style.muted(formatShortTime(Date.parse(commit.at)))} ${who}${commit.kind === 'legacy' ? style.muted('ptbk ') : ''}${terminalSafe(commit.summary)}${refs}`);
+                body.push(`${choice(index, body.length)} ${style.muted(row.graph)} ${style.muted(formatShortTime(Date.parse(commit.at)))} ${who}${commit.kind === 'legacy' ? style.muted('ptbk ') : ''}${terminalSafe(commit.summary)}${refs}`);
                 index++;
             }
             if (view.more) body.push('', style.muted('… older commits are not shown here (git log has the complete history).'));
@@ -882,7 +892,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
             const body = view.entries.map((entry, index) => {
                 const label = entry.type === 'directory' ? style.bold(`${terminalSafe(entry.name)}/`) : entry.type === 'link-outside' ? style.muted(`${terminalSafe(entry.name)} → outside the project (not followed)`) : terminalSafe(entry.name);
                 const details = entry.type === 'file' ? style.muted(` · ${entry.kind} · ${formatBytes(entry.size ?? 0)}${entry.modifiedAt ? ` · ${formatShortTime(Date.parse(entry.modifiedAt))}` : ''}`) : '';
-                return `${pointer(index === page.focus)} ${label}${details}`;
+                return `${entry.type === 'link-outside' ? pointer(index === page.focus) : choice(index)} ${label}${details}`;
             });
             if (!view.entries.length) body.push(style.muted('This folder has no visible entries.'));
             if (view.truncated) body.push('', style.muted('… more entries are not listed.'));
@@ -896,9 +906,11 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
         }
         case 'chats': {
             const chats = snapshot.chats.recent;
+            const browser = pendingBrowserHandoffs(snapshot).filter((handoff) => handoff.chat || handoff.chatId);
+            const browserChats = new Set(browser.map(({ chat, chatId }) => chat ?? chatId));
             const body = chats.map(
                 (chat, index) =>
-                    `${pointer(index === page.focus)} ${chat.status === 'waiting-for-user' ? style.warning(`${marks.warn} `) : ''}${chat.title ?? chat.name}${chat.unread ? style.accent(` · ${chat.unread} unread`) : ''}${style.muted(` · ${chat.title && chat.title !== chat.name ? `{${chat.name}} · ` : ''}${chat.members.join(', ')}${chat.links.length ? ` · ${chat.links.join(', ')}` : ''}`)}`,
+                    `${choice(index)} ${chat.status === 'waiting-for-user' ? style.warning(`${marks.warn} `) : ''}${chat.title ?? chat.name}${browserChats.has(chat.name) ? style.warning(' · browser handoff') : ''}${chat.unread ? style.accent(` · ${chat.unread} unread`) : ''}${style.muted(` · ${chat.title && chat.title !== chat.name ? `{${chat.name}} · ` : ''}${chat.members.join(', ')}${chat.links.length ? ` · ${chat.links.join(', ')}` : ''}`)}`,
             );
             if (!chats.length) body.push(style.muted('No chats yet; press N to start one (Chatter first).'));
             const waiting = snapshot.chats.waiting;
@@ -910,12 +922,16 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
                     if (chat.awaiting?.choices?.length) body.push(`    ${style.muted('Choices:')} ${chat.awaiting.choices.join(' | ')}`);
                 }
             }
+            if (browser.length) {
+                body.push('', style.bold(`Browser handoffs (${browser.length})`));
+                for (const handoff of browser) body.push(style.warning(truncate(`  {${handoff.chat ?? handoff.chatId}} · ${handoffLine(handoff, true)}`, width - 2)));
+            }
             return {
                 title: 'Chats',
-                context: `${snapshot.chats.total} chat${snapshot.chats.total === 1 ? '' : 's'}${snapshot.chats.total > chats.length ? `, latest ${chats.length}` : ''} · ${snapshot.chats.unread} unread · ${waiting.length} waiting for you`,
+                context: `${snapshot.chats.total} chat${snapshot.chats.total === 1 ? '' : 's'}${snapshot.chats.total > chats.length ? `, latest ${chats.length}` : ''} · ${snapshot.chats.unread} unread · ${waitingChatTargets(snapshot).length} waiting for you`,
                 body,
                 anchor: page.focus,
-                legend: `↑↓ choose · Enter open · N new chat (Chatter first) · A answer the waiting one · ${back}`,
+                legend: `↑↓ choose · Enter open · N new chat (Chatter first) · A open waiting chat · ${back}`,
             };
         }
         case 'tasks': {
@@ -923,6 +939,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
             const presentation = taskPresentation(context, page);
             const items = presentation.items;
             const body: string[] = [];
+            const browserHandoffRows: Array<{ readonly row: number; readonly id?: string }> = [];
             let anchor = 0;
             items.forEach((item, index) => {
                 const when = item.until ? `next ${formatShortTime(Date.parse(item.until))}` : item.lastDone ? `done ${formatShortTime(Date.parse(item.lastDone))}` : '';
@@ -931,7 +948,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
                 const engine = item.kind === 'engine';
                 // Supporting system work is muted; a human request on it stays conspicuous.
                 const title = isSupportingWork(item) ? style.muted(item.title) : item.title;
-                body.push(`${pointer(index === page.focus)} ${style.muted(item.readiness.padEnd(16).slice(0, 16))} ${engine ? `${style.muted('[engine]')} ` : ''}${title}${style.muted(`${item.agent ? ` · ${item.agent}` : ''}${item.priority && !engine ? ` · P${item.priority}` : ''}${engine && item.priorityText ? ` · ${item.priorityText} priority` : ''}${item.repeat ? ` · every ${item.repeat}` : ''}${when ? ` · ${when}` : ''}`)}`);
+                body.push(`${choice(index, body.length)} ${style.muted(item.readiness.padEnd(16).slice(0, 16))} ${engine ? `${style.muted('[engine]')} ` : ''}${title}${style.muted(`${item.agent ? ` · ${item.agent}` : ''}${item.priority && !engine ? ` · P${item.priority}` : ''}${engine && item.priorityText ? ` · ${item.priorityText} priority` : ''}${item.repeat ? ` · every ${item.repeat}` : ''}${when ? ` · ${when}` : ''}`)}`);
                 if (index === page.focus && page.detail) {
                     body.push(
                         `    ${style.muted('Status')} ${item.readiness} — ${item.reason}`,
@@ -947,6 +964,18 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
                     // Each task keeps its own latest outcome or error (there is no separate results page).
                     const result = snapshot.results.recent.find((candidate) => candidate.ref === item.ref);
                     if (result) body.push(`    ${style.muted('Result')} ${result.outcome.startsWith('completed') ? style.success(result.outcome) : result.outcome === 'failed' ? style.error(result.outcome) : style.warning(result.outcome)} ${style.muted(formatShortTime(Date.parse(result.endedAt)))} ${truncate(result.summary, width - 30)}${result.commit ? style.muted(` · ${result.commit.slice(0, 8)}`) : ''}`);
+                    if (context.taskBrowserHandoffs && !engine) {
+                        const handoffs = handoffsForTask(snapshotBrowserHandoffs(snapshot) ?? [], item.ref);
+                        const live = handoffs.filter(liveBrowserHandoff);
+                        browserHandoffRows.push({ row: body.length });
+                        body.push(`    ${style.accent('Browser tabs · B opens controls')}`);
+                        for (const handoff of (live.length ? live : handoffs.slice(0, 1))) {
+                            browserHandoffRows.push({ row: body.length, id: handoff.id });
+                            body.push(`      ${(liveBrowserHandoff(handoff) ? style.warning : style.muted)(handoffLine(handoff))}`);
+                            const link = context.browserHandoffLink?.(handoff.id);
+                            if (link) body.push(...wrap(`        Viewer: ${link}`, width - 4).map((line) => style.muted(line)));
+                        }
+                    }
                     // The task's pending question is the same one its chat shows; answering here answers it there.
                     const wait = item.waitingFor;
                     const requestId = wait?.kind === 'wallet' ? wait.requestId : undefined;
@@ -970,7 +999,8 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
                 context: `${filtered ? `${items.length} of ${context.inventory.length} tasks · filtered by ${describeTaskFilter(page.filter)}` : `${items.length} tasks${presentation.supporting && presentation.firstSupporting === undefined ? ` + ${presentation.supporting} supporting` : ''}`} · ${page.sort === 'smart' ? 'smart order: current, coming up, recent, distant, history' : `sorted by ${page.sort}`}${page.descending ? ' (reversed)' : ''} · viewer order only, never scheduling`,
                 body,
                 anchor,
-                legend: `↑↓ choose · Enter ${page.detail ? 'hide' : 'show'} details · ${items[page.focus]?.waitingChat ? 'A open chat · ' : ''}${walletLink}${items[page.focus]?.source ? 'E edit source · O external activity · ' : ''}S sort (${TASK_SORT_FIELDS.length}) · D reverse · F find · R status · G agent · K kind · P purpose · W ${page.showSupporting ? 'hide' : 'show'} system work${filtered ? ' · X clear filter' : ''} · T Tasker · ${back}`,
+                browserHandoffRows,
+                legend: `↑↓ choose · Enter ${page.detail ? 'hide' : 'show'} details · ${context.taskBrowserHandoffs && items[page.focus]?.source ? 'B Browser tabs · ' : ''}${items[page.focus]?.waitingChat ? 'A open chat · ' : ''}${walletLink}${items[page.focus]?.source ? 'E edit source · O external activity · ' : ''}S sort (${TASK_SORT_FIELDS.length}) · D reverse · F find · R status · G agent · K kind · P purpose · W ${page.showSupporting ? 'hide' : 'show'} system work${filtered ? ' · X clear filter' : ''} · T Tasker · ${back}`,
             };
         }
         case 'usage': {
@@ -1004,7 +1034,7 @@ export function pageBody(page: DashboardPage, context: PageContext): PageBody {
             rows.forEach((row, index) => {
                 if (index === page.focus) anchor = body.length;
                 // A row of missing attribution is shown as such and cannot be narrowed further (never guessed).
-                body.push(`${pointer(index === page.focus)} ${(row.filter ? row.label : style.muted(row.label)).padEnd(labelWidth)}  ${tokens(row)}${style.muted(` · ${row.units} run${row.units === 1 ? '' : 's'}`)}`);
+                body.push(`${choice(index, body.length)} ${(row.filter ? row.label : style.muted(row.label)).padEnd(labelWidth)}  ${tokens(row)}${style.muted(` · ${row.units} run${row.units === 1 ? '' : 's'}`)}`);
                 const details = [...money(row), certainty(row)].filter(Boolean);
                 if (details.length) body.push(style.muted(`  ${' '.repeat(labelWidth)}  ${details.join(' · ')}`));
             });
@@ -1090,7 +1120,7 @@ function actionRowLine(row: ActionRow, focused: boolean, pointer: (focused: bool
 export function pageItemKeys(page: DashboardPage, context: Pick<PageContext, 'snapshot' | 'inventory'>): string[] {
     switch (page.kind) {
         case 'tools':
-            return toolsOf(context.snapshot).map((item) => item.name);
+            return toolsOf(context.snapshot).map((item) => item.retained ? `${item.name}:${item.revision}` : item.name);
         case 'local-models':
             return runtimeItems(context.snapshot).map((item) => item.name);
         case 'agents':

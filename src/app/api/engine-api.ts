@@ -2,7 +2,7 @@ import { legacyReplySteps, replyStep } from '../../chats/reply-steps.js';
 import { AccessDenied, DESKTOP_OWNER, newOpaqueId } from '../web/access.js';
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { commitmentKeywords, matchCommitmentKeyword } from '../../book/commitments.js';
 import { MODEL_FIELDS } from '../../book/model.js';
 import { commitmentsOf, parseBook, type BookDiagnostic } from '../../book/parse.js';
@@ -10,6 +10,7 @@ import { normalizeAgentName, referenceName } from '../../book/references.js';
 import type { ChatActivity, ChatDetail } from '../../chats/service.js';
 import type { ChatSummary } from '../../chats/store.js';
 import { PtbkError, errorMessage } from '../../common/errors.js';
+import { toProjectRelative } from '../../common/fs.js';
 import { Mutex } from '../../common/mutex.js';
 import { ENGINE_VERSION } from '../../common/version.js';
 import type { ProjectHarnessRecovery } from '../../onboarding/recovery.js';
@@ -20,22 +21,29 @@ import { MAX_ONBOARDING_UPLOAD_BYTES, type OnboardingFile } from '../../onboardi
 import type { Agenda } from '../../engine/agenda.js';
 import { agentBookDraft, type BookSource } from '../../project/book-sources.js';
 import type { AgentView, ServiceSnapshot } from '../../engine/snapshot.js';
+import { REPORT_REFERENCE } from '../../engine/report.js';
 import { api, createEngineApiHttpHandler, protocol, serveEngineApiRoute, type ContractTransport, type ContractProblem, type ContractResponse, type ContractRoute, type ContractTransportRequest } from '../../vendor/app-platform.js';
 import type { AppSecurityFacts } from '../connection.js';
 import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
 import { MEMBER_PROFILE_ROUTES } from '../../vendor/member-profile.js';
-import type { AccessStore, Actor, MemberProfileChange, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
+import { PROJECT_BRIEF_ROUTES } from '../../vendor/project-brief.js';
+import { BROWSER_HANDOFF_ROUTES } from '../../vendor/browser-handoff.js';
+import type { AccessStore, Actor, MemberProfileChange, Permission, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
 import { EngineApiState, textDigest, type AgentVisibility } from './state.js';
 import { AppBookHistory, type AppBookRevision } from './book-history.js';
 import { engineUpdateStatus } from './engine-updates.js';
 import { memberHandlers, memberView, MEMBER_ACTIONS } from './members.js';
 import { walletDesktopRoutes, walletLiveRoutes, type WalletLive } from '../web/wallet-live.js';
+import { browserLiveRoutes, canSeeBrowserWork, type BrowserLive } from '../web/browser-live.js';
 import { walletHandlers } from './wallet.js';
 import { taskHandlers, taskKeyOf } from './tasks.js';
 import { tasksByWalletRequest } from '../../engine/task-waits.js';
 import type { UiLoader } from '../web/ui-loader.js';
 import type { ProjectAiTools } from '../ai-tools.js';
 import { HARNESS_VARIANTS, THINKING_LEVELS } from '../../tools/model.js';
+import { isImagePath } from '../../ui/attachments.js';
+import type { ComposedSegment } from '../../ui/composer.js';
+import { ChatUploads, MAX_CHAT_UPLOAD_BYTES, publishedChatFilePath, readChatFile, type ChatFile, type PublishedChatFile } from './chat-uploads.js';
 
 /**
  * Capabilities this engine advertises in `GET /engine` (every route of each works). The core API needs none.
@@ -87,6 +95,7 @@ const BOOK_LANGUAGE_INFO = {
 export type EngineApiDeps = {
     readonly agenda?: Agenda;
     readonly walletLive?: WalletLive;
+    readonly browserLive?: BrowserLive;
     readonly hasBrowser?: () => boolean;
     readonly onboarding?: OnboardingSession;
     readonly recovery?: ProjectHarnessRecovery;
@@ -170,6 +179,24 @@ function problemResponse(code: string, extensions?: Readonly<Record<string, unkn
     return Response.json(problem, { status: problem.status, headers: { 'content-type': 'application/problem+json', 'cache-control': 'no-store' } });
 }
 
+/** A seeded brief discussion remains private over the signed App API, including when started from the CLI. */
+function isReportDiscussion(summary: ChatSummary): boolean {
+    return summary.links.includes(REPORT_REFERENCE);
+}
+
+/** Revalidates a long-lived stream's session and current grants without replacing its initial permission check. */
+function latestActor(actor?: Actor, access?: AccessStore): Actor | undefined {
+    if (!actor || !access || actor === DESKTOP_OWNER) return actor;
+    const member = access.member(actor.memberId);
+    if (!member || member.status !== 'active' || !access.sessions(actor.memberId).some(session => session.id === actor.sessionId)) return undefined;
+    return { ...actor, permissions: access.permissionsOf(member), role: member.role };
+}
+
+/** Rechecks a permission and the session for long-lived streams instead of retaining the request's original grants. */
+function canStillRead(permission: Permission, actor?: Actor, access?: AccessStore): boolean {
+    return Boolean(actor?.permissions.includes(permission) && latestActor(actor, access)?.permissions.includes(permission));
+}
+
 /** Bounds even a chunked upload before the shared HTTP adapter parses its multipart body. */
 async function boundBody(request: Request, maximum: number): Promise<Request | undefined> {
     if (Number(request.headers.get('content-length')) > maximum) return undefined;
@@ -194,7 +221,7 @@ async function boundBody(request: Request, maximum: number): Promise<Request | u
     return new Request(request.url, { method: request.method, headers: request.headers, signal: request.signal, body: new Blob(parts) });
 }
 
-/** Compares two temporary uploads by the contract's requested sort key. */
+/** Compares two files by the contract's requested sort key. */
 function compareFiles(a: OnboardingFile, b: OnboardingFile, key: 'createdAt' | 'name' | 'sizeBytes'): number {
     return key === 'sizeBytes' ? a.sizeBytes - b.sizeBytes : a[key].localeCompare(b[key]);
 }
@@ -322,7 +349,14 @@ export class EngineApi {
     private readonly bookHistory: AppBookHistory;
     private stateOpening?: Promise<EngineApiState>;
 
+    /** Serializes sends (including requestKey lookup) with draft mutation and attachment publication. */
+    private readonly chatWrites = new Mutex();
+    private readonly chatUploads: ChatUploads;
+    private readonly chatProject: string;
+
     public constructor(private readonly deps: EngineApiDeps) {
+        this.chatProject = textDigest(resolve(deps.projectRoot));
+        this.chatUploads = new ChatUploads(join(deps.stateDirectory, 'chat-uploads', this.chatProject));
         this.bookHistory = new AppBookHistory(deps.stateDirectory);
     }
 
@@ -340,9 +374,10 @@ export class EngineApi {
     /** The capabilities available at this stage of the engine's lifecycle. */
     private get capabilities(): readonly { readonly id: string; readonly version: number }[] {
         const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : [])];
-        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 },
+        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, { id: 'chat-attachments', version: 1 },
             ...(this.hasBookEditor ? [{ id: 'book-editor', version: 1 }] : []),
-            ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }, ...(this.deps.walletLive.hasDesktop ? [{ id: 'wallet-desktop', version: 1 }] : [])] : [])];
+            ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }, ...(this.deps.walletLive.hasDesktop ? [{ id: 'wallet-desktop', version: 1 }] : [])] : []),
+            ...(this.deps.browserLive && this.deps.hasBrowser?.() ? [{ id: 'browser-tab', version: 1 }] : [])];
         return this.deps.onboarding ? [...base, { id: 'files', version: 1 }] : base;
     }
 
@@ -351,11 +386,24 @@ export class EngineApi {
         const transport: ContractTransport = (route, parsed, signal) => this.dispatch(route, parsed, signal, actor, access);
         const handler = createEngineApiHttpHandler(transport);
         const routePath = new URL(request.url).pathname;
-        const profileRoute = MEMBER_PROFILE_ROUTES.find(route =>
+        const additionalRoute = [...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES].find(route =>
             route.method === request.method && routePath === api.ENGINE_API_PREFIX + route.path);
-        if (profileRoute) {
-            const bounded = request.method === 'PATCH' ? await boundBody(request, 4_096) : request;
-            return bounded ? await serveEngineApiRoute(transport, profileRoute, {}, bounded) : problemResponse('payload-too-large');
+        if (additionalRoute) {
+            const bounded = additionalRoute.body ? await boundBody(request, 4_096) : request;
+            return bounded ? await serveEngineApiRoute(transport, additionalRoute, {}, bounded) : problemResponse('payload-too-large');
+        }
+        for (const route of BROWSER_HANDOFF_ROUTES) {
+            if (route.method !== request.method) continue;
+            const control = route.id === 'controlBrowserTab';
+            const parts = routePath.slice(api.ENGINE_API_PREFIX.length).match(control ? /^\/browser-tabs\/([^/]+)\/control$/ : /^\/chats\/([^/]+)\/entries$/);
+            if (!routePath.startsWith(`${api.ENGINE_API_PREFIX}/`) || !parts?.[1]) continue;
+            try {
+                const params = { [control ? 'tabId' : 'chatId']: decodeURIComponent(parts[1]) };
+                return await serveEngineApiRoute(transport, route, params, request);
+            } catch (error) {
+                if (!(error instanceof URIError)) throw error;
+                return problemResponse('validation-failed');
+            }
         }
         const uploads = request.method === 'POST' && routePath === api.ENGINE_API_PREFIX + '/files';
         const answer = request.method === 'POST' && routePath === api.ENGINE_API_PREFIX + '/onboarding/answer';
@@ -376,11 +424,17 @@ export class EngineApi {
             return bounded ? await handler(bounded) : problemResponse('payload-too-large');
         }
         if (uploads || answer) {
-            if (!actor.permissions.includes('settings.manage')) return problemResponse('forbidden', { requiredPermission: 'settings.manage' });
-            if (uploads && !this.deps.onboarding) return problemResponse('capability-not-supported');
-            const bounded = await boundBody(request, uploads ? MAX_ONBOARDING_UPLOAD_BYTES + 64 * 1024 : 512 * 1024);
-            if (!bounded) return problemResponse('payload-too-large');
-            return await handler(bounded);
+            const permissions = uploads && this.deps.agenda ? ['files.write', 'chats.write'] as const : ['settings.manage'] as const;
+            const missing = permissions.find((permission) => !actor.permissions.includes(permission));
+            if (missing) return problemResponse('forbidden', { requiredPermission: missing });
+            if (uploads && !this.deps.onboarding && !this.deps.agenda) return problemResponse('capability-not-supported');
+            const uploadLimit = this.deps.agenda ? MAX_CHAT_UPLOAD_BYTES : MAX_ONBOARDING_UPLOAD_BYTES;
+            const bounded = await boundBody(request, uploads ? uploadLimit + 64 * 1024 : 512 * 1024);
+            return bounded ? await handler(bounded) : problemResponse('payload-too-large');
+        }
+        if (request.method === 'POST' && routePath.startsWith(api.ENGINE_API_PREFIX) && /^\/chats\/[^/]+\/messages$/.test(routePath.slice(api.ENGINE_API_PREFIX.length))) {
+            const bounded = await boundBody(request, 512 * 1024);
+            return bounded ? await handler(bounded) : problemResponse('payload-too-large');
         }
         return await handler(request);
     }
@@ -396,10 +450,17 @@ export class EngineApi {
 
     /** Validates, authorizes and runs one operation. */
     private async dispatch(route: ContractRoute, request: ContractTransportRequest, signal: AbortSignal, actor: Actor, access: AccessStore): Promise<Outcome> {
-        const live = (walletLiveRoutes.has(route.id) || walletDesktopRoutes.has(route.id)) && this.deps.hasBrowser?.() ? this.deps.walletLive : undefined;
-        if (!live && route.capability && !this.capabilities.some((capability) => capability.id === route.capability?.id && capability.version === route.capability.version)) return fail('capability-not-supported');
-        const handler = live ? async (ctx:Context) => live.route(route.id,ctx.actor,ctx.params,ctx.body,ctx.signal) : this.handlers[route.id];
-        if (!handler || (route.draft && !live)) return fail('not-found');
+        const browser = this.deps.browserLive;
+        const sessionId = String(request.params?.sessionId ?? '');
+        const browserEnabled = this.deps.hasBrowser?.();
+        const tabRoute = browser && browserLiveRoutes.has(route.id) && (browserEnabled || browser.owns(sessionId)) &&
+            (!walletLiveRoutes.has(route.id) || !this.deps.walletLive?.owns(sessionId));
+        const wallet = !tabRoute && (walletLiveRoutes.has(route.id) || walletDesktopRoutes.has(route.id)) && browserEnabled ? this.deps.walletLive : undefined;
+        const supported = (ref: ContractRoute['capability']): boolean => Boolean(ref && this.capabilities.some(({ id, version }) => id === ref.id && version === ref.version));
+        if (!tabRoute && !wallet && route.capability && !supported(route.capability) && !supported(route.alternateCapability)) return fail('capability-not-supported');
+        const handler = tabRoute ? async (ctx: Context) => browser.route(route.id, ctx.actor, ctx.params, ctx.query, ctx.signal) :
+            wallet ? async (ctx: Context) => wallet.route(route.id, ctx.actor, ctx.params, ctx.body, ctx.signal) : this.handlers[route.id];
+        if (!handler || (route.draft && !tabRoute && !wallet)) return fail('not-found');
         const errors: { path: string; message: string }[] = [];
         const parse = (part: 'params' | 'query' | 'body', schema: ContractRoute['params'], value: unknown): unknown => {
             if (!schema) return value;
@@ -418,18 +479,24 @@ export class EngineApi {
             return fail(code, code === 'forbidden' && route.permission ? { requiredPermission: route.permission } : {});
         };
         if (route.permission && !actor.permissions.includes(route.permission as never)) return await deny('forbidden');
-        if (route.capability?.id === 'files' && !actor.permissions.includes('settings.manage')) return fail('forbidden', { requiredPermission: 'settings.manage' });
+        if (!this.deps.agenda && route.capability?.id === 'files' && !actor.permissions.includes('settings.manage')) return fail('forbidden', { requiredPermission: 'settings.manage' });
         if (route.stepUp && !actor.stepUpFresh) return await deny('step-up-required');
         let outcome: Outcome;
         try {
+            // All chat-ID routes share the same visibility rule, including message streams and writes.
+            if (typeof params?.chatId === 'string' && !(await this.canSeeChat(actor, params.chatId))) return fail('not-found');
             const state = await this.state();
             outcome = await handler({ actor, access, state, params: params ?? {}, query: query ?? {}, body, lastEventId: request.lastEventId ?? null, signal });
         } catch (error) {
             outcome = this.problemOf(error, route);
         }
-        if (live && outcome.kind === 'ok' && route.id !== 'getBrowserSession') {
-            const action = {openBrowserSignIn:'browser.sign-in.open', handBackBrowserTab:'browser.control.hand-back', endBrowserSession:'browser.session.end'}[route.id];
-            if (action) await access.recordAudit(action,actor,'browser-session',String((outcome.data as {id:string}).id));
+        if ((tabRoute || wallet) && outcome.kind === 'ok') {
+            const action = {
+                openBrowserSignIn: 'browser.sign-in.open', watchBrowserTab: 'browser.watch', controlBrowserTab: 'browser.control.take',
+                takeBrowserControl: 'browser.control.take', handBackBrowserTab: 'browser.control.hand-back',
+                endBrowserSession: 'browser.session.end', dismissBrowserHelpRequest: 'browser.help.dismiss',
+            }[route.id];
+            if (action) await access.recordAudit(action, actor, route.id === 'dismissBrowserHelpRequest' ? 'browser-help-request' : 'browser-session', String((outcome.data as { id: string }).id));
         }
         if (outcome.kind === 'ok') {
             const success = Object.values(route.responses)[0];
@@ -657,15 +724,92 @@ export class EngineApi {
         return { summary, detail: await this.agenda.chatGet(name) };
     }
 
+    /** A project brief discussion also keeps resources bound to that chat private. */
+    private async canSeeChat(actor: Actor, name: string): Promise<boolean> {
+        if (actor.permissions.includes('settings.manage')) return true;
+        const summary = (await this.deps.agenda?.chatList())?.find((chat) => chat.name === name);
+        return Boolean(summary && !isReportDiscussion(summary));
+    }
+
+    /** Drafts are visible only to their uploader. Sent files have the same read scope as their chat. */
+    private async visibleFile(id: string, actor: Actor, state: EngineApiState): Promise<OnboardingFile | ChatFile | undefined> {
+        if (!this.deps.agenda) return await this.deps.onboarding!.uploads.get(id);
+        const published = state.chatFile(id, this.chatProject);
+        if (published) {
+            const name = published.file.chatId;
+            return actor.permissions.includes('chats.read') && name && await this.canSeeChat(actor, name) ? published.file : undefined;
+        }
+        const draft = await this.chatUploads.get(id);
+        return draft?.createdBy === actor.memberId ? draft : undefined;
+    }
+
+    /** Accepts a message and its own staged files in one chat write, using the same project assets as the Console. */
+    private async sendMessage({ actor, params, body, state }: Context): Promise<Outcome> {
+        const input = body as { content: string; requestKey?: string; fileIds?: string[] };
+        const fileIds = input.fileIds ?? [];
+        if (fileIds.length && !this.deps.agenda) return fail('capability-not-supported');
+        if (fileIds.length && !actor.permissions.includes('files.write')) return fail('forbidden', { requiredPermission: 'files.write' });
+        const name = String(params.chatId);
+        const found = await this.chatByName(name);
+        if (!found) return fail('not-found');
+        const digest = textDigest(fileIds.length ? JSON.stringify([input.content, fileIds]) : input.content);
+        if (input.requestKey) {
+            const sent = state.sentKey(input.requestKey);
+            if (sent) {
+                const position = this.position(sent.chatId, sent.messageId);
+                const stored = position ? found.detail.messages[position - 1] : undefined;
+                if (sent.chatId !== name || sent.digest !== digest || !stored || !position || (fileIds.length > 0 && state.messageAuthor(sent.messageId) !== actor.memberId)) return fail('request-key-reused');
+                return ok({ message: this.message(name, position, stored, state, (await this.chatTimes(found.summary)).createdAt) });
+            }
+        }
+        const segments: ComposedSegment[] = [{ type: 'text', text: input.content }];
+        const staged: Array<{ index: number; file: ChatFile }> = [];
+        for (const [index, id] of fileIds.entries()) {
+            const published = state.chatFile(id, this.chatProject);
+            const file = published?.file ?? await this.chatUploads.get(id);
+            if (!file || file.createdBy !== actor.memberId || (published && file.chatId !== name)) return fail('not-found');
+            if (file.scan?.status === 'infected') return fail('file-infected');
+            const path = published ? await publishedChatFilePath(this.deps.projectRoot, published) : await this.chatUploads.path(file).catch(() => undefined);
+            if (!path || (published && !await readChatFile(path, file))) return fail('not-found');
+            if (!published) staged.push({ index, file });
+            segments.push({ type: 'text', text: '\n\n' }, { type: 'attachment', kind: isImagePath(file.name) ? 'image' : 'file', name: file.name, path });
+        }
+        const written = await this.agenda.chatSend(name, input.content, { via: 'the App', ...(fileIds.length ? { segments } : {}) });
+        const position = written.chat.messages.length;
+        const messageId = `${name}#${String(position)}`;
+        const stored = written.chat.messages[position - 1]!;
+        const sent = input.requestKey ? { key: input.requestKey, value: { chatId: name, digest, messageId, at: new Date().toISOString() } } : undefined;
+        if (fileIds.length) {
+            const attachmentPaths = written.attachmentPaths;
+            if (attachmentPaths?.length !== fileIds.length) throw new Error('The chat writer did not materialize its attachments.');
+            const bindings: PublishedChatFile[] = staged.map(({ index, file }) => ({
+                file: { ...file, chatId: name },
+                path: toProjectRelative(this.deps.projectRoot, attachmentPaths[index]!),
+                project: this.chatProject,
+            }));
+            await state.recordChatAttachments({ messageId, memberId: actor.memberId, sent, message: { ids: fileIds, project: this.chatProject, bookTextDigest: textDigest(stored.text), contentLength: input.content.replace(/\r\n?/g, '\n').length }, published: bindings });
+            for (const { file } of staged) await this.chatUploads.remove(file.id).catch(() => undefined);
+        } else {
+            await state.recordMessageAuthor(messageId, actor.memberId);
+            if (sent) await state.recordSentKey(sent.key, sent.value);
+        }
+        return ok({ message: this.message(name, position, stored, state, new Date().toISOString()) });
+    }
+
     /** One stored message as the contract's `Message`. */
     private message(chatId: string, position: number, message: ChatDetail['messages'][number], state: EngineApiState, fallbackAt: string): Record<string, unknown> {
         const id = `${chatId}#${String(position)}`;
         const author = this.authorRef(message.sender);
+        const attached = author.kind === 'user' ? state.chatAttachmentMessage(id, message.text, this.chatProject) : undefined;
         return {
             type: 'message',
             id,
             chatId,
-            content: message.text,
+            content: attached ? message.text.slice(0, attached.contentLength) : message.text,
+            ...(attached ? { attachments: attached.ids.flatMap((id) => {
+                const file = state.chatFile(id, this.chatProject)?.file;
+                return file ? [{ id, name: file.name }] : [];
+            }) } : {}),
             phase: message.phase ?? null,
             steps: message.phase === 'progress' ? (message.steps ?? legacyReplySteps(message.text)).slice(-200).map(step => replyStep(step)) : [],
             status: 'completed',
@@ -727,21 +871,24 @@ export class EngineApi {
     }
 
     /** A reply as deterministic deltas, then exactly one `completed` or `failed`. */
-    private async *replyStream(chatId: string, position: number, after: number, signal: AbortSignal): AsyncGenerator<StreamItem> {
+    private async *replyStream(chatId: string, position: number, after: number, signal: AbortSignal, canSeeReport: () => boolean): AsyncGenerator<StreamItem> {
         let seq = after;
         for (;;) {
             if (signal.aborted) return;
             const found = await this.chatByName(chatId).catch(() => undefined);
             const state = await this.state();
+            const canEmit = (): boolean => !found || !isReportDiscussion(found.summary) || canSeeReport();
+            if (!canEmit()) return;
             const stored = found?.detail.messages[position - 1];
             if (found && stored) {
                 const message = this.message(chatId, position, stored, state, (await this.chatTimes(found.summary)).createdAt);
                 const parts = slices(message.content as string);
                 while (seq < parts.length) {
+                    if (!canEmit()) return;
                     seq++;
                     yield { id: String(seq), event: { type: 'delta', seq, text: parts[seq - 1]! } };
                 }
-                yield { id: null, event: { type: 'completed', message } };
+                if (canEmit()) yield { id: null, event: { type: 'completed', message } };
                 return;
             }
             const live = found?.detail.live;
@@ -753,6 +900,7 @@ export class EngineApi {
             // Only complete slices while the reply grows, so every slice is final once sent.
             const complete = (live.text ?? '').length % DELTA_CHARACTERS === 0 ? parts.length : parts.length - 1;
             while (seq < complete) {
+                if (!canEmit()) return;
                 seq++;
                 yield { id: String(seq), event: { type: 'delta', seq, text: parts[seq - 1]! } };
             }
@@ -761,7 +909,7 @@ export class EngineApi {
     }
 
     /** What the event stream compares between changes. */
-    private async eventDigest(): Promise<{ agents: Map<string, string>; status: Map<string, string>; chats: Map<string, { main: string; steps: string }>; tasks: Map<string, { state: string; digest: string }> }> {
+    private async eventDigest(canSeeReport: () => boolean): Promise<{ agents: Map<string, string>; status: Map<string, string>; chats: Map<string, { main: string; steps: string; isReportDiscussion: boolean }>; tasks: Map<string, { state: string; digest: string }> }> {
         const snapshot = this.agenda.snapshot();
         const agents = new Map<string, string>();
         const status = new Map<string, string>();
@@ -770,13 +918,13 @@ export class EngineApi {
             agents.set(id, `${view.name}|${view.role ?? ''}`);
             status.set(id, view.activity === 'working' ? 'running' : 'idle');
         }
-        const chats = new Map<string, { main: string; steps: string }>();
-        const summaries = await this.agenda.chatList();
+        const chats = new Map<string, { main: string; steps: string; isReportDiscussion: boolean }>();
+        const summaries = (await this.agenda.chatList()).filter((summary) => !isReportDiscussion(summary) || canSeeReport());
         const taskSnapshot = await this.agenda.taskReadSnapshot(true);
         const activity = await this.agenda.chatActivitySnapshot?.(summaries, taskSnapshot);
         for (const summary of summaries) {
             const view = activity?.get(summary.name);
-            chats.set(summary.name, { main: textDigest(JSON.stringify([summary.messages, summary.status, summary.unread, summary.title, summary.pings, summary.links, view?.live ? [view.live.sender, view.live.startedAt, view.live.text] : null, view?.progressDigest, view?.tasks, view?.recheck])), steps: textDigest(JSON.stringify(view?.live?.steps ?? [])) });
+            chats.set(summary.name, { main: textDigest(JSON.stringify([summary.messages, summary.status, summary.unread, summary.title, summary.pings, summary.links, view?.live ? [view.live.sender, view.live.startedAt, view.live.text] : null, view?.progressDigest, view?.tasks, view?.recheck])), steps: textDigest(JSON.stringify(view?.live?.steps ?? [])), isReportDiscussion: isReportDiscussion(summary) });
         }
         const tasks = new Map<string, { state: string; digest: string }>();
         for (const item of taskSnapshot.inventory) {
@@ -790,12 +938,11 @@ export class EngineApi {
     /** Live changes as `agent.status`, `agent.changed` and `chat.changed` events until the client leaves. */
     private async *eventStream(signal: AbortSignal, actor?: Actor, access?: AccessStore): AsyncGenerator<StreamItem> {
         const agenda = this.deps.agenda;
-        const canRead = (permission: 'ai-tools.read' | 'security.read'): boolean => {
-            if (!actor?.permissions.includes(permission)) return false;
-            if (!access || actor === DESKTOP_OWNER) return true;
-            const member = access.member(actor.memberId);
-            return Boolean(member?.status === 'active' && access.permissionsOf(member).includes(permission) && access.sessions(actor.memberId).some(session => session.id === actor.sessionId));
-        };
+        const freshActor = (): Actor | undefined => latestActor(actor, access);
+        const canRead = (permission: Permission): boolean => canStillRead(permission, actor, access);
+        const canSeeReportDiscussion = (): boolean => canRead('settings.manage') && canRead('chats.read');
+        const reportDiscussion = (chatId: string): boolean => agenda?.isReportDiscussion?.(chatId) === true;
+        const canSeeBrowserChat = (chatId: string | null): boolean => !chatId || !reportDiscussion(chatId) || canSeeReportDiscussion();
         let updateRevision = this.deps.updates?.revision;
         let toolRevision = this.deps.aiTools?.revision ?? 0;
         if (!agenda) {
@@ -815,7 +962,23 @@ export class EngineApi {
             return update && canRead('security.read') ? JSON.stringify(engineUpdateStatus(update)) : '';
         };
         let previousUpdate = engineUpdates();
-        let previous = await this.eventDigest();
+        let previous = await this.eventDigest(canSeeReportDiscussion);
+        const browserDigest = async () => {
+            const live = this.deps.browserLive;
+            const tabs = new Map<string, { digest: string; chatId: string | null }>();
+            const requests = new Map<string, { digest: string; chatId: string | null }>();
+            if (!live || !canRead('browser.watch')) return { tabs, requests };
+            const allTabs = await live.tabs().catch(() => []);
+            const current = freshActor();
+            for (const tab of allTabs) {
+                if (canSeeBrowserWork(current, tab) && canSeeBrowserChat(tab.chatId)) tabs.set(tab.id, { digest: textDigest(JSON.stringify(tab)), chatId: tab.chatId });
+            }
+            for (const item of live.requests()) {
+                if (canSeeBrowserWork(current, item) && canSeeBrowserChat(item.chatId)) requests.set(item.id, { digest: textDigest(JSON.stringify(item)), chatId: item.chatId });
+            }
+            return { tabs, requests };
+        };
+        let previousBrowser = await browserDigest();
         const lastStepEmit = new Map<string, number>();
         let stepWake = Infinity;
         while (!signal.aborted) {
@@ -837,13 +1000,30 @@ export class EngineApi {
             }
             since = agenda.currentRevision;
             await pause(Math.min(STREAM_POLL_MS, Math.max(0, stepWake - Date.now())), signal);
-            const next = await this.eventDigest();
+            const next = await this.eventDigest(canSeeReportDiscussion);
+            if (this.deps.browserLive && canRead('browser.watch')) {
+                const nextBrowser = await browserDigest();
+                for (const [tabId, tab] of nextBrowser.tabs) {
+                    if (canSeeBrowserChat(tab.chatId) && previousBrowser.tabs.get(tabId)?.digest !== tab.digest) yield { id: null, event: { type: 'browser-tab.changed', tabId } };
+                }
+                for (const [tabId, tab] of previousBrowser.tabs) {
+                    if (canSeeBrowserChat(tab.chatId) && !nextBrowser.tabs.has(tabId)) yield { id: null, event: { type: 'browser-tab.changed', tabId } };
+                }
+                for (const [requestId, item] of nextBrowser.requests) {
+                    if (!canSeeBrowserChat(item.chatId)) continue;
+                    const before = previousBrowser.requests.get(requestId);
+                    if (before?.digest !== item.digest) yield { id: null, event: { type: 'browser-help.changed', requestId } };
+                    if (!before && item.chatId && canSeeBrowserChat(item.chatId)) yield { id: null, event: { type: 'chat.changed', chatId: item.chatId } };
+                }
+                previousBrowser = nextBrowser;
+            }
             const now = new Date().toISOString();
             for (const [id, value] of next.agents) if (previous.agents.get(id) !== value) yield { id: null, event: { type: 'agent.changed', agentId: id } };
             for (const id of previous.agents.keys()) if (!next.agents.has(id)) yield { id: null, event: { type: 'agent.changed', agentId: id } };
             for (const [id, value] of next.status) if (previous.status.get(id) !== value) yield { id: null, event: { type: 'agent.status', agentId: id, state: value, since: now } };
             stepWake = Infinity;
             for (const [name, value] of next.chats) {
+                if (value.isReportDiscussion && !canSeeReportDiscussion()) continue;
                 const before = previous.chats.get(name);
                 if (before?.main === value.main && before.steps === value.steps) continue;
                 const due = (lastStepEmit.get(name) ?? 0) + 1000;
@@ -855,7 +1035,9 @@ export class EngineApi {
                 lastStepEmit.set(name, Date.now());
                 yield { id: null, event: { type: 'chat.changed', chatId: name } };
             }
-            for (const name of previous.chats.keys()) if (!next.chats.has(name)) yield { id: null, event: { type: 'chat.changed', chatId: name } };
+            for (const [name, value] of previous.chats) {
+                if (!next.chats.has(name) && (!value.isReportDiscussion || canSeeReportDiscussion())) yield { id: null, event: { type: 'chat.changed', chatId: name } };
+            }
             for (const [taskId, value] of next.tasks) if (previous.tasks.get(taskId)?.digest !== value.digest) yield { id: null, event: { type: 'task.changed', taskId, state: value.state } };
             for (const [taskId, value] of previous.tasks) if (!next.tasks.has(taskId)) yield { id: null, event: { type: 'task.changed', taskId, state: value.state } };
             previous = next;
@@ -926,6 +1108,21 @@ export class EngineApi {
             return new Map([...grouped].map(([requestId, tasks]) => [requestId, tasks.map(({ ref, title }) => ({ taskId: opaqueIdOf(taskKeyOf(ref, title)), name: title.slice(0, 512) }))]));
         }),
         ...memberHandlers(() => this.deps.hostname(), page),
+        getProjectBrief: async () => {
+            const { brief, generating } = this.agenda.reportSnapshot();
+            return ok({ brief: brief ?? null, generating: generating === true });
+        },
+        refreshProjectBrief: async () => {
+            await this.agenda.requestReport();
+            return ok({ accepted: true });
+        },
+        discussProjectBrief: async ({ actor, body }) => {
+            for (const permission of ['chats.read', 'chats.write'] as const) {
+                if (!actor.permissions.includes(permission)) return fail('forbidden', { requiredPermission: permission });
+            }
+            const { chat } = await this.agenda.discussReport(body as { at: string });
+            return ok({ chatId: chat });
+        },
         listAiTools: async () => await this.deps.aiTools!.list(),
         getAiTool: async ({ params }) => await this.deps.aiTools!.get(String(params.aiToolId)),
         checkAiTool: async ({ params, actor }) => await this.deps.aiTools!.check(String(params.aiToolId), actor),
@@ -957,13 +1154,22 @@ export class EngineApi {
             if (this.deps.onboarding && !this.deps.onboarding.state().canDefer) return fail('onboarding-not-deferrable');
             return ok(await this.deps.onboarding?.defer() ?? this.deps.recovery?.defer() ?? completedOnboarding);
         },
-        getFileUploadPolicy: async ({ query }) => query.purpose === 'upload'
-            ? ok({ purpose: 'upload', maxBytes: MAX_ONBOARDING_UPLOAD_BYTES, accept: [] })
-            : fail('unsupported-media-type'),
+        getFileUploadPolicy: async ({ query, actor }) => {
+            if (!this.deps.agenda) return query.purpose === 'upload'
+                ? ok({ purpose: 'upload', maxBytes: MAX_ONBOARDING_UPLOAD_BYTES, accept: [] })
+                : fail('unsupported-media-type');
+            if (!actor.permissions.includes('chats.write')) return fail('forbidden', { requiredPermission: 'chats.write' });
+            return query.purpose === 'attachment'
+                ? ok({ purpose: 'attachment', maxBytes: MAX_CHAT_UPLOAD_BYTES, accept: [] })
+                : fail('unsupported-media-type');
+        },
         uploadFile: async ({ body, actor }) => {
             const input = body as { file: Blob; name: string; purpose: string; agentId?: string };
-            if (input.purpose !== 'upload' || input.agentId) return fail('validation-failed', { errors: [{ path: 'body.purpose', message: 'Onboarding accepts only engine-wide uploads.' }] });
-            const file = await this.deps.onboarding!.upload(input.file, input.name, actor.memberId);
+            const purpose = this.deps.agenda ? 'attachment' : 'upload';
+            if (input.purpose !== purpose || input.agentId) return fail('validation-failed', { errors: [{ path: 'body.purpose', message: `This engine accepts only engine-wide ${purpose} uploads.` }] });
+            const file = this.deps.agenda
+                ? await this.chatWrites.run(() => this.chatUploads.put(input.file, input.name, actor.memberId))
+                : await this.deps.onboarding!.upload(input.file, input.name, actor.memberId);
             return file ? ok(file) : fail('payload-too-large');
         },
         listFiles: async ({ query }) => {
@@ -980,22 +1186,43 @@ export class EngineApi {
             byPurpose: { knowledge: 0, attachment: 0, output: 0, upload: query.agentId ? 0 : (await this.deps.onboarding!.uploads.list()).length },
             byScan: { pending: 0, clean: 0, infected: 0, failed: 0 },
         }),
-        getFile: async ({ params }) => {
-            const file = await this.deps.onboarding!.uploads.get(String(params.fileId));
+        getFile: async ({ params, actor, state }) => {
+            const file = await this.visibleFile(String(params.fileId), actor, state);
             return file ? ok(file) : fail('not-found');
         },
         listFileVersions: async ({ params, query }) => {
             const file = await this.deps.onboarding!.uploads.get(String(params.fileId));
             return file ? page([{ id: file.id, sizeBytes: file.sizeBytes, createdAt: file.createdAt, sha256: file.sha256, commitHash: null, runId: null }], query) : fail('not-found');
         },
-        downloadFile: async ({ params, query }) => {
+        downloadFile: async ({ params, query, actor, state }) => {
             if (query.version && query.version !== params.fileId) return fail('not-found');
-            const bytes = await this.deps.onboarding!.uploads.download(String(params.fileId));
+            const id = String(params.fileId);
+            if (!this.deps.agenda) {
+                const bytes = await this.deps.onboarding!.uploads.download(id);
+                return bytes ? ok(bytes) : fail('not-found');
+            }
+            const file = await this.visibleFile(id, actor, state);
+            if (file?.purpose !== 'attachment') return fail('not-found');
+            if (file.scan?.status === 'infected') return fail('file-infected');
+            const published = state.chatFile(id, this.chatProject);
+            const path = published ? await publishedChatFilePath(this.deps.projectRoot, published) : await this.chatUploads.path(file).catch(() => undefined);
+            const bytes = path ? await readChatFile(path, file) : undefined;
             return bytes ? ok(bytes) : fail('not-found');
         },
-        deleteFile: async ({ params }) => {
-            const result = await this.deps.onboarding!.deleteUpload(String(params.fileId));
-            return result === 'deleted' ? ok(null) : result === 'in-use' ? fail('forbidden') : fail('not-found');
+        deleteFile: async ({ params, actor, state }) => {
+            const id = String(params.fileId);
+            if (!this.deps.agenda) {
+                const result = await this.deps.onboarding!.deleteUpload(id);
+                return result === 'deleted' ? ok(null) : result === 'in-use' ? fail('forbidden') : fail('not-found');
+            }
+            return await this.chatWrites.run(async () => {
+                const file = await this.visibleFile(id, actor, state);
+                if (!file) return fail('not-found');
+                // A sent attachment is part of the chat record. A draft can be discarded by its uploader only.
+                if (state.chatFile(id, this.chatProject)) return fail('forbidden');
+                await this.chatUploads.remove(id);
+                return ok(null);
+            });
         },
         getMe: async ({ actor, access }) => ok({ memberId: actor.memberId, orgId: access.orgId, displayName: actor.displayName, role: actor.role, permissions: permissionsForUi(actor.permissions, this.deps.updates?.servedVersion) }),
         getMyProfile: async ({ actor, access }) => ok(access.memberProfile(actor)),
@@ -1123,8 +1350,9 @@ export class EngineApi {
             const outcome = await state.deleteFolder(String(params.folderId), live);
             return outcome === 'missing' ? fail('not-found') : outcome === 'not-empty' ? fail('folder-not-empty') : ok(null);
         },
-        listChats: async ({ query }) => {
+        listChats: async ({ actor, query }) => {
             let summaries = (await this.deps.agenda?.chatList()) ?? [];
+            if (!actor.permissions.includes('settings.manage')) summaries = summaries.filter((summary) => !isReportDiscussion(summary));
             if (typeof query.agentId === 'string') summaries = summaries.filter((summary) => this.members(summary).some((member) => member.key === query.agentId));
             if (typeof query.q === 'string') {
                 const needle = query.q.toLowerCase();
@@ -1135,9 +1363,10 @@ export class EngineApi {
             chats.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || String(a.id).localeCompare(String(b.id)));
             return page(chats, query);
         },
-        listAgentChats: async ({ params, query, state }) => {
+        listAgentChats: async ({ actor, params, query, state }) => {
             if (!(await this.agent(String(params.agentId), state))) return fail('not-found');
-            const summaries = (await this.agenda.chatList()).filter((summary) => this.members(summary).some((member) => member.key === params.agentId));
+            const summaries = (await this.agenda.chatList()).filter((summary) =>
+                (actor.permissions.includes('settings.manage') || !isReportDiscussion(summary)) && this.members(summary).some((member) => member.key === params.agentId));
             const activity = await this.deps.agenda?.chatActivitySnapshot?.(summaries);
             const chats = await Promise.all(summaries.map((summary) => this.chat(summary, activity?.get(summary.name))));
             chats.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || String(a.id).localeCompare(String(b.id)));
@@ -1147,11 +1376,20 @@ export class EngineApi {
             const found = await this.chatByName(String(params.chatId));
             return found ? ok(await this.chat(found.summary, found.detail)) : fail('not-found');
         },
-        listChatEntries: async ({ params, query, state }) => {
+        listChatEntries: async ({ actor, params, query, state }) => {
             const found = await this.chatByName(String(params.chatId));
             if (!found) return fail('not-found');
+            const entries = await this.entries(found.summary, found.detail, state);
+            for (const item of this.deps.browserLive?.requests() ?? []) {
+                if (item.chatId !== found.summary.name || !canSeeBrowserWork(actor, item)) continue;
+                const event = { type: 'browser-help', id: `browser-help-${item.id}`, chatId: item.chatId, createdAt: item.createdAt, requestId: item.id };
+                // Initial participants can have a filesystem timestamp newer than imported conversation messages.
+                // Place the request by the actual message timeline, without moving those participant entries.
+                const following = entries.findIndex(entry => entry.type === 'message' && Date.parse(String(entry.createdAt)) > Date.parse(item.createdAt));
+                entries.splice(following < 0 ? entries.length : following, 0, event);
+            }
             // Newest first: the first page is the end of the thread.
-            return page((await this.entries(found.summary, found.detail, state)).reverse(), query);
+            return page(entries.reverse(), query);
         },
         createChat: async ({ body, state }) => {
             const input = body as { agentId?: string; title?: string; requestKey?: string };
@@ -1169,29 +1407,7 @@ export class EngineApi {
             const found = await this.chatByName(name);
             return found ? ok(await this.chat(found.summary, found.detail)) : fail('internal-error');
         },
-        sendChatMessage: async ({ actor, params, body, state }) => {
-            const input = body as { content: string; requestKey?: string };
-            const name = String(params.chatId);
-            const found = await this.chatByName(name);
-            if (!found) return fail('not-found');
-            const digest = textDigest(input.content);
-            if (input.requestKey) {
-                const sent = state.sentKey(input.requestKey);
-                if (sent) {
-                    const position = this.position(sent.chatId, sent.messageId);
-                    const stored = position ? found.detail.messages[position - 1] : undefined;
-                    if (sent.chatId !== name || sent.digest !== digest || !stored || !position) return fail('request-key-reused');
-                    return ok({ message: this.message(name, position, stored, state, (await this.chatTimes(found.summary)).createdAt) });
-                }
-            }
-            const written = await this.agenda.chatSend(name, input.content, { via: 'the App' });
-            const position = written.chat.messages.length;
-            const messageId = `${name}#${String(position)}`;
-            await state.recordMessageAuthor(messageId, actor.memberId);
-            if (input.requestKey) await state.recordSentKey(input.requestKey, { chatId: name, digest, messageId, at: new Date().toISOString() });
-            const stored = written.chat.messages[position - 1]!;
-            return ok({ message: this.message(name, position, stored, state, new Date().toISOString()) });
-        },
+        sendChatMessage: async (context) => await this.chatWrites.run(() => this.sendMessage(context)),
         markChatRead: async ({ params }) => {
             const name = String(params.chatId);
             if (!(await this.chatByName(name))) return fail('not-found');
@@ -1207,13 +1423,14 @@ export class EngineApi {
             const found = await this.chatByName(name);
             return found ? ok(await this.chat(found.summary, found.detail)) : fail('not-found');
         },
-        streamChatReply: async ({ params, lastEventId, signal }) => {
+        streamChatReply: async ({ actor, access, params, lastEventId, signal }) => {
             const name = String(params.chatId);
             const found = await this.chatByName(name);
             const position = this.position(name, String(params.messageId));
             if (!found || !position || position > found.detail.messages.length + (found.detail.live?.text ? 1 : 0)) return fail('not-found');
             const after = lastEventId && /^\d{1,9}$/.test(lastEventId) ? Number(lastEventId) : 0;
-            return ok(this.replyStream(name, position, after, signal));
+            return ok(this.replyStream(name, position, after, signal, () =>
+                canStillRead('settings.manage', actor, access) && canStillRead('chats.read', actor, access)));
         },
         retryChatReply: async ({ params, access, actor }) => {
             const name = String(params.chatId);

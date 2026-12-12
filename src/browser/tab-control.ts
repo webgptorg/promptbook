@@ -30,8 +30,8 @@ export type TabControlView = {
     readonly id: string;
     readonly browser: string;
     readonly targetId: string;
-    /** `wallet`: manual sign-in for a Wallet request; `browse`: ordinary interaction with a selected tab. */
-    readonly purpose: 'wallet' | 'browse';
+    /** Wallet sign-in, ordinary browser interaction, or an exact task-bound handoff. */
+    readonly purpose: 'wallet' | 'browse' | 'handoff';
     /** The Wallet request this sign-in serves. */
     readonly request?: string;
     readonly record?: string;
@@ -81,6 +81,31 @@ export type TabInput =
  * @private browser tab control
  */
 export type TabFrame = { readonly seq: number; readonly data: string; readonly width: number; readonly height: number };
+
+/** An origin-scoped view of the current document and the browser actions safe to display in its toolbar.
+ *
+ * @private browser tab control
+ */
+export type RemoteTabNavigation = { readonly canGoBack: boolean; readonly canGoForward: boolean };
+
+/** Result of a restricted toolbar action. Never includes a URL or Chrome's possibly sensitive error text.
+ *
+ * @private browser tab control
+ */
+export type RemoteTabNavigationResult = 'ok' | 'invalid-address' | 'origin-not-allowed' | 'unavailable';
+
+/** One history entry from Chrome, not returned over the remote channel. */
+type NavigationHistory = { readonly currentIndex: number; readonly entries: ReadonlyArray<{ readonly id: number; readonly url: string }> };
+
+/** The size limit for the remote browser (CSS pixels), not its encoded stream size. */
+const REMOTE_TAB_MAX_VIEWPORT = { width: 3840, height: 2400 };
+
+/** Parse a permitted address shape, without normalizing bare hosts or allowing credentials in it. */
+function remoteAddress(value: string): URL | undefined {
+    if (!URL.canParse(value)) return undefined;
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url : undefined;
+}
 
 /**
  * A credential the user submitted on the website itself during manual sign-in, held only in protected memory while
@@ -281,12 +306,14 @@ export class TabControlSession {
     private claimed = false;
     private desktopHeld = false;
     private unsettledAtClaim = false;
+    /** A task-bound return gates remote and Console writes together before checking the tab. */
+    private handingBack = false;
 
     private constructor(
         private readonly browser: ProjectBrowser,
         private readonly link: CdpLink,
         public readonly targetId: string,
-        public readonly purpose: 'wallet' | 'browse',
+        public readonly purpose: 'wallet' | 'browse' | 'handoff',
         private readonly task: string | undefined,
         private readonly wallet: TabControlWallet | undefined,
         private readonly host: { readonly onChange: () => void; readonly log: (text: string) => void },
@@ -300,13 +327,15 @@ export class TabControlSession {
         readonly browser: ProjectBrowser;
         readonly target?: string;
         readonly url?: string;
-        readonly purpose: 'wallet' | 'browse';
+        readonly purpose: 'wallet' | 'browse' | 'handoff';
         readonly wallet?: TabControlWallet;
+        readonly taskKey?: string;
         readonly host: { readonly onChange: () => void; readonly log: (text: string) => void };
     }): Promise<TabControlSession> {
         const link = await input.browser.link();
         const profile = input.browser.profile;
         if (!profile) throw new PtbkError(`The browser "${input.browser.name}" is not connected.`, { kind: 'technical' });
+        if (input.purpose === 'handoff' && (!input.target || !input.taskKey)) throw new PtbkError('A handoff needs an exact task and tab.', { kind: 'usage' });
         let targetId = input.target;
         let created = false;
         if (!targetId) {
@@ -316,6 +345,7 @@ export class TabControlSession {
         const pages = await input.browser.pages();
         if (!pages.some((page) => page.targetId === targetId)) throw new PtbkError('That tab is no longer open.', { kind: 'not-found' });
         const owner = input.browser.ownerOf(targetId)?.scope;
+        if (input.purpose === 'handoff' && owner !== input.taskKey) throw new PtbkError('That tab no longer belongs to this task.', { kind: 'conflict' });
         const session = new TabControlSession(input.browser, link, targetId, input.purpose, owner, input.wallet, input.host);
         try {
             session.generation = randomBytes(9).toString('hex');
@@ -370,6 +400,10 @@ export class TabControlSession {
         this.viewerSeenAt = Date.now();
         await this.queue;
         await this.stopScreencast();
+        if (this.sessionId && this.metricsOverridden) {
+            await this.link.send('Emulation.clearDeviceMetricsOverride', {}, this.sessionId).catch(() => undefined);
+            this.metricsOverridden = false;
+        }
         return () => { this.desktopHeld = false; this.viewerSeenAt = Date.now(); };
     }
 
@@ -404,26 +438,108 @@ export class TabControlSession {
         this.changed();
     }
 
+    /**
+     * The remote viewport follows the popup's content area in CSS pixels. Unlike the terminal viewer, this viewer
+     * also emulates the viewport on a headful browser. The override is local to the reserved tab, not its real desktop
+     * window, and is cleared by release before an agent can use the tab again.
+     */
+    public async remoteResize(grant: string, width: number, height: number): Promise<void> {
+        this.require(grant);
+        const next = {
+            width: Math.min(REMOTE_TAB_MAX_VIEWPORT.width, Math.max(1, Math.round(width))),
+            height: Math.min(REMOTE_TAB_MAX_VIEWPORT.height, Math.max(1, Math.round(height))),
+            scale: 1,
+        };
+        if (!this.sessionId || (this.metricsOverridden && this.viewport.width === next.width && this.viewport.height === next.height && this.viewport.scale === 1)) return;
+        await this.link.send(
+            'Emulation.setDeviceMetricsOverride',
+            { width: next.width, height: next.height, deviceScaleFactor: 1, mobile: false },
+            this.sessionId,
+        );
+        this.viewport = next;
+        this.metricsOverridden = true;
+    }
+
+    /** Chrome history must stay in the engine. A tab that cannot be read has no available history actions. */
+    private async remoteHistory(): Promise<NavigationHistory | undefined> {
+        if (!this.sessionId || this.over) return undefined;
+        return (await this.link.send('Page.getNavigationHistory', {}, this.sessionId).catch(() => undefined)) as NavigationHistory | undefined;
+    }
+
+    /** Whether the immediately adjacent history entry stays within this sign-in session's allowlist. */
+    private allowedHistoryEntry(history: NavigationHistory | undefined, offset: number, allowed: (origin: string) => boolean): number | undefined {
+        const entry = history?.entries[history.currentIndex + offset];
+        const url = entry && remoteAddress(entry.url);
+        return url && allowed(url.origin) ? entry.id : undefined;
+    }
+
+    /** Perform one explicit browser toolbar action without granting navigation outside the sign-in allowlist. */
+    public async remoteNavigate(
+        grant: string,
+        action: 'go' | 'back' | 'forward' | 'reload',
+        address: string | undefined,
+        allowed: (origin: string) => boolean,
+        current: () => boolean,
+    ): Promise<RemoteTabNavigationResult> {
+        this.require(grant);
+        const sessionId = this.sessionId;
+        const active = () => !this.handingBack && this.stateValue === 'controlled' && this.viewer === 'connected' && this.authorized(grant) && current();
+        if (!sessionId || !active()) return 'unavailable';
+        try {
+            if (action === 'go') {
+                const url = address && remoteAddress(address);
+                if (!url) return 'invalid-address';
+                if (!allowed(url.origin)) return 'origin-not-allowed';
+                const result = await this.link.send('Page.navigate', { url: url.href }, sessionId);
+                return result.errorText || result.isDownload ? 'unavailable' : 'ok';
+            }
+            const doc = await this.remoteDocument();
+            if (!doc || !allowed(doc.origin)) return 'origin-not-allowed';
+            if (action === 'reload') {
+                if (!active()) return 'unavailable';
+                await this.link.send('Page.reload', { loaderId: doc.loader }, sessionId);
+                return 'ok';
+            }
+            const history = await this.remoteHistory();
+            const entry = this.allowedHistoryEntry(history, action === 'back' ? -1 : 1, allowed);
+            if (entry === undefined || !active()) return 'unavailable';
+            await this.link.send('Page.navigateToHistoryEntry', { entryId: entry }, sessionId);
+            return 'ok';
+        } catch {
+            return 'unavailable';
+        }
+    }
+
     /** Capture only a permitted document that stays in place for the entire capture. Never use a buffered frame from an earlier origin. */
-    public async remoteFrame(grant: string, allowed: (origin: string) => boolean, capture: boolean): Promise<{ origin?: string; loader?: string; width?: number; height?: number; jpeg?: Buffer }> {
+    public async remoteFrame(grant: string, allowed: (origin: string) => boolean, capture: boolean, browserChrome = false): Promise<{ origin?: string; loader?: string; width?: number; height?: number; jpeg?: Buffer; navigation?: RemoteTabNavigation }> {
         this.require(grant);
         this.viewerSeenAt = Date.now();
         const doc = await this.remoteDocument();
         if (!doc || !allowed(doc.origin)) return {};
         if (!capture) return doc;
-        const metrics = await this.link.send('Page.getLayoutMetrics', {}, this.sessionId);
+        const [metrics, history] = await Promise.all([
+            this.link.send('Page.getLayoutMetrics', {}, this.sessionId),
+            browserChrome ? this.remoteHistory() : undefined,
+        ]);
         const viewport = metrics.cssVisualViewport as {clientWidth: number; clientHeight: number; pageX: number; pageY: number};
         const width = Math.max(1, Math.round(viewport.clientWidth)), height = Math.max(1, Math.round(viewport.clientHeight));
         let image: Buffer | undefined;
-        const scale = Math.min(1, 1200 / width, 900 / height);
-        for (const factor of [1, 0.6, 0.35]) {
-            const snap = await this.link.send('Page.captureScreenshot', {format:'jpeg', quality:58, captureBeyondViewport:false, clip:{x:viewport.pageX,y:viewport.pageY,width,height,scale:scale*factor}}, this.sessionId);
+        const scale = Math.min(1, (browserChrome ? 1920 : 1200) / width, (browserChrome ? 1200 : 900) / height);
+        const qualityLadder: ReadonlyArray<readonly [number, number]> = browserChrome ? [[1, 68], [0.8, 55], [0.55, 48], [0.32, 38]] : [[1, 58], [0.6, 58], [0.35, 58]];
+        for (const [factor, quality] of qualityLadder) {
+            const snap = await this.link.send('Page.captureScreenshot', {format:'jpeg', quality, captureBeyondViewport:false, clip:{x:viewport.pageX,y:viewport.pageY,width,height,scale:scale*factor}}, this.sessionId);
             const jpeg = Buffer.from(String(snap.data), 'base64');
             if (jpeg.length <= 65536 - 13) { image = jpeg; break; }
         }
         const after = await this.remoteDocument();
-        if (!after || after.origin !== doc.origin || after.loader !== doc.loader) return {};
-        return {...doc, width, height, jpeg:image};
+        if (this.handingBack || !after || after.origin !== doc.origin || after.loader !== doc.loader) return {};
+        return {
+            ...doc, width, height, jpeg: image,
+            ...(browserChrome ? { navigation: {
+                canGoBack: this.allowedHistoryEntry(history, -1, allowed) !== undefined,
+                canGoForward: this.allowedHistoryEntry(history, 1, allowed) !== undefined,
+            } } : {}),
+        };
     }
 
     /** Apply input to exactly the document last shown to the remote owner. Coordinates already use viewport CSS pixels. */
@@ -431,9 +547,10 @@ export class TabControlSession {
         this.require(grant);
         if (this.stateValue !== 'controlled' || !this.sessionId) return false;
         const doc = await this.remoteDocument();
-        if (!doc || doc.origin !== shown.origin || doc.loader !== shown.loader || !this.authorized(grant) || !current()) return false;
+        if (this.handingBack || !doc || doc.origin !== shown.origin || doc.loader !== shown.loader || !this.authorized(grant) || !current()) return false;
         this.viewerSeenAt = Date.now();
-        await this.link.send(method, params, this.sessionId);
+        if (method === 'Input.dispatchMouseEvent') await this.dispatchMouse(params, this.sessionId);
+        else await this.link.send(method, params, this.sessionId);
         return true;
     }
 
@@ -492,6 +609,7 @@ export class TabControlSession {
         await new Promise((resolve) => setTimeout(resolve, RESERVATION_CACHE_MS + 100));
         while (this.browser.busyOn(this.targetId) && Date.now() < settleUntil) await new Promise((resolve) => setTimeout(resolve, 100));
         if (this.browser.busyOn(this.targetId)) {
+            if (this.purpose === 'handoff') throw new PtbkError('The agent is still finishing an operation in the tab. Try again once it settles.', { kind: 'conflict' });
             this.unsettledAtClaim = true;
             this.limitations.push('An agent operation was still running in this tab when you took it; it may finish its last step.');
         }
@@ -512,7 +630,7 @@ export class TabControlSession {
         // A tab in the background paints no frames: the controlled tab behaves as focused whichever tab is active (a
         // visible window also brings it to the front, where the user may look at it directly).
         await this.link.send('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId).catch(() => undefined);
-        if (this.browser.headful) await this.link.send('Page.bringToFront', {}, sessionId).catch(() => undefined);
+        if (this.browser.headful && this.purpose !== 'handoff') await this.link.send('Page.bringToFront', {}, sessionId).catch(() => undefined);
         if (this.wallet) await this.installEvidence(sessionId);
         await this.refreshLocation();
         this.stateValue = 'controlled';
@@ -734,6 +852,7 @@ export class TabControlSession {
             });
         }
         if (this.desktopHeld) throw new PtbkError('Return from the desktop to use this tab viewer.', { kind: 'conflict' });
+        if (this.purpose === 'handoff' && !sameSecret(grant, this.grantValue)) throw new PtbkError('This viewer is no longer authorized for the tab.', { kind: 'not-found' });
         this.viewerSeenAt = Date.now();
         const frame = this.frame && this.frame.seq > after.frame && this.viewer === 'connected' ? this.frame : undefined;
         return { version: this.version, view: this.view(), ...(frame ? { frame } : {}) };
@@ -754,9 +873,23 @@ export class TabControlSession {
      * no handoff: the tab stays with the user, outside agent control.
      */
     public viewerDetached(grant?: string): TabControlView {
+        return this.detachViewer(grant, false);
+    }
+
+    /** The server-authenticated App can reconnect its same socket session briefly without issuing a new grant. */
+    public remoteDetached(grant: string): TabControlView {
+        return this.detachViewer(grant, true);
+    }
+
+    /** Clears transient viewer state; only the server-only reconnect path retains the grant. */
+    private detachViewer(grant: string | undefined, preservingServerGrant: boolean): TabControlView {
         if (grant !== undefined) this.require(grant);
         if (this.over) return this.view();
         this.viewer = 'detached';
+        if (this.purpose === 'handoff') {
+            if (!preservingServerGrant) this.grantValue = randomBytes(18).toString('base64url');
+            this.frame = undefined;
+        }
         this.candidate = undefined;
         this.offer = undefined;
         void this.stopScreencast();
@@ -793,6 +926,7 @@ export class TabControlSession {
     private require(grant: string): void {
         if (!this.authorized(grant)) throw new PtbkError('This viewer is no longer authorized for the tab.', { kind: 'not-found' });
         if (this.desktopHeld) throw new PtbkError('Return from the desktop to use this tab viewer.', { kind: 'conflict' });
+        if (this.handingBack) throw new PtbkError('The tab is being returned. No new input is accepted.', { kind: 'conflict' });
     }
 
     /** Starts the stream at the viewer's size. */
@@ -843,6 +977,19 @@ export class TabControlSession {
         return this.lastPoint;
     }
 
+    /** Dispatch a CSS-pixel mouse action, including in-page drag data intercepted by the reserved tab. */
+    private async dispatchMouse(params: Record<string, unknown>, sessionId: string): Promise<void> {
+        const { type, x, y, modifiers } = params;
+        this.lastPoint = { x: Number(x), y: Number(y) };
+        if (this.drag && (type === 'mouseMoved' || type === 'mouseReleased')) {
+            const data = this.drag;
+            if (type === 'mouseReleased') this.drag = undefined;
+            await this.link.send('Input.dispatchDragEvent', { type: type === 'mouseReleased' ? 'drop' : 'dragOver', x, y, data, modifiers }, sessionId);
+            if (type === 'mouseMoved') return;
+        }
+        await this.link.send('Input.dispatchMouseEvent', params, sessionId);
+    }
+
     /** Delivers the viewer's inputs to the tab in their order (one batch at a time). */
     public async input(grant: string, events: readonly TabInput[]): Promise<void> {
         this.require(grant);
@@ -850,7 +997,7 @@ export class TabControlSession {
         const batch = events.slice(0, MAX_INPUT_BATCH);
         const run = this.queue.then(async () => {
             for (const event of batch) {
-                if (this.over || this.viewer !== 'connected') return;
+                if (this.handingBack || this.over || this.viewer !== 'connected') return;
                 await this.dispatch(event).catch(() => undefined);
             }
         });
@@ -865,19 +1012,9 @@ export class TabControlSession {
         if (event.type === 'mouse') {
             const { x, y } = this.point(event.x, event.y);
             const modifiers = Number(event.modifiers) || 0;
-            if (event.action === 'wheel') return void (await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: Number(event.deltaX) || 0, deltaY: Number(event.deltaY) || 0, modifiers, pointerType: 'mouse' }));
-            if (this.drag && (event.action === 'move' || event.action === 'up')) {
-                // An HTML drag inside the page: its data goes with the pointer and drops where it is released.
-                await send('Input.dispatchDragEvent', { type: event.action === 'up' ? 'drop' : 'dragOver', x, y, data: this.drag, modifiers });
-                if (event.action === 'up') {
-                    this.drag = undefined;
-                    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: event.button ?? 'left', buttons: 0, clickCount: 1, modifiers, pointerType: 'mouse' });
-                }
-                return;
-            }
+            if (event.action === 'wheel') return this.dispatchMouse({ type: 'mouseWheel', x, y, deltaX: Number(event.deltaX) || 0, deltaY: Number(event.deltaY) || 0, modifiers, pointerType: 'mouse' }, sessionId);
             const type = event.action === 'move' ? 'mouseMoved' : event.action === 'down' ? 'mousePressed' : 'mouseReleased';
-            await send('Input.dispatchMouseEvent', { type, x, y, button: event.button ?? (event.action === 'move' ? 'none' : 'left'), buttons: Number(event.buttons) || 0, clickCount: Math.min(3, Math.max(0, Number(event.clickCount) || (event.action === 'move' ? 0 : 1))), modifiers, pointerType: 'mouse' });
-            return;
+            return this.dispatchMouse({ type, x, y, button: event.button ?? (event.action === 'move' ? 'none' : 'left'), buttons: Number(event.buttons) || 0, clickCount: Math.min(3, Math.max(0, Number(event.clickCount) || (event.action === 'move' ? 0 : 1))), modifiers, pointerType: 'mouse' }, sessionId);
         }
         if (event.type === 'key') {
             const modifiers = Number(event.modifiers) || 0;
@@ -917,7 +1054,7 @@ export class TabControlSession {
         // Inputs delivered before the toolbar action take effect first.
         await this.queue;
         const sessionId = this.sessionId;
-        if (!sessionId || this.stateValue !== 'controlled') return this.view();
+        if (this.handingBack || !sessionId || this.stateValue !== 'controlled') return this.view();
         // The toolbar shows where the tab went once the navigation commits (bounded; a slow site keeps streaming).
         const committed = this.link.waitFor(['Page.frameNavigated', 'Page.navigatedWithinDocument'], 10_000, sessionId).catch(() => undefined);
         if (action === 'go') {
@@ -930,7 +1067,7 @@ export class TabControlSession {
         } else {
             const history = (await this.link.send('Page.getNavigationHistory', {}, sessionId)) as { currentIndex: number; entries: Array<{ id: number }> };
             const entry = history.entries[history.currentIndex + (action === 'back' ? -1 : 1)];
-            if (entry) {
+            if (entry && !this.handingBack) {
                 await this.link.send('Page.navigateToHistoryEntry', { entryId: entry.id }, sessionId);
                 await committed;
             }
@@ -948,13 +1085,14 @@ export class TabControlSession {
         // A copy reads the selection the inputs before it made.
         await this.queue;
         const sessionId = this.sessionId;
-        if (!sessionId || this.stateValue !== 'controlled') return {};
+        if (this.handingBack || !sessionId || this.stateValue !== 'controlled') return {};
         if (action === 'paste') {
             if (text) await this.link.send('Input.insertText', { text: text.slice(0, 100_000) }, sessionId);
             return {};
         }
         const result = await this.link.send('Runtime.evaluate', { expression: selectionScript(), returnByValue: true }, sessionId).catch(() => undefined);
         const selected = String((result?.result as { value?: unknown } | undefined)?.value ?? '');
+        if (this.handingBack) return {};
         if (action === 'cut' && selected) await this.link.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 }, sessionId).then(() => this.link.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 }, sessionId)).catch(() => undefined);
         return { text: selected };
     }
@@ -963,7 +1101,7 @@ export class TabControlSession {
      * Clears protected values left in every frame of the tab; the number that stayed (or could not be checked).
      */
     private async protectInputs(): Promise<number> {
-        if (!this.sessionId) return 0;
+        if (!this.sessionId) return this.purpose === 'handoff' ? 1 : 0;
         let remaining = 0;
         const tree = (await this.link.send('Page.getFrameTree', {}, this.sessionId).catch(() => undefined)) as { frameTree?: FrameNode } | undefined;
         type FrameNode = { frame?: { id?: string }; childFrames?: FrameNode[] };
@@ -974,6 +1112,7 @@ export class TabControlSession {
             for (const child of node.childFrames ?? []) walk(child);
         };
         walk(tree?.frameTree);
+        if (this.purpose === 'handoff' && !frames.length) return 1;
         const evaluate = async (sessionId: string, contextId?: number): Promise<void> => {
             const result = await this.link.send('Runtime.evaluate', { expression: protectInputsScript(), returnByValue: true, ...(contextId ? { contextId } : {}) }, sessionId).catch(() => undefined);
             const value = (result?.result as { value?: { left?: number } } | undefined)?.value;
@@ -996,7 +1135,15 @@ export class TabControlSession {
      * released by its own generation. A Wallet request is satisfied only by revalidated access to its original service
      * and account; tasks that gave the tab up are told to revalidate it.
      */
-    public async handBack(requireVerifiedAccess = false, closeOnReturn = false): Promise<TabControlView> {
+    public async handBack(requireVerifiedAccess = false, closeOnReturn = false, confirmAction = true): Promise<TabControlView> {
+        if (this.handingBack) throw new PtbkError('This tab is already being returned.', { kind: 'conflict' });
+        this.handingBack = this.purpose === 'handoff';
+        try { return await this.doHandBack(requireVerifiedAccess, closeOnReturn, confirmAction); }
+        finally { this.handingBack = false; }
+    }
+
+    /** Settles input and protected fields before releasing ownership. */
+    private async doHandBack(requireVerifiedAccess: boolean, closeOnReturn: boolean, confirmAction: boolean): Promise<TabControlView> {
         if (this.over) return this.view();
         if (this.desktopHeld) throw new PtbkError('Return from the desktop before handing back this tab.', { kind: 'conflict' });
         if (this.stateValue !== 'controlled') throw new PtbkError('The tab is not under your control yet.', { kind: 'conflict' });
@@ -1005,12 +1152,25 @@ export class TabControlSession {
             return this.view();
         }
         const viewerWas = this.viewer;
+        const wasScreencasting = this.screencasting;
         this.viewer = 'detached';
         await this.queue;
+        if (this.purpose === 'handoff' && this.sessionId) {
+            const deadline = Date.now() + SETTLE_MS;
+            while (this.link.pendingFor(this.sessionId) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+            if (this.link.pendingFor(this.sessionId)) {
+                this.viewer = viewerWas;
+                this.problem = 'The viewer still has an operation in flight. Its tab remains reserved. Wait for it to finish and try again.';
+                this.changed();
+                return this.view();
+            }
+        }
         await this.stopScreencast();
         const left = await this.protectInputs();
+        if (this.over) return this.view();
         if (left) {
-            this.viewer = viewerWas === 'connected' ? 'detached' : viewerWas;
+            this.viewer = this.purpose === 'handoff' ? viewerWas : viewerWas === 'connected' ? 'detached' : viewerWas;
+            if (this.purpose === 'handoff' && wasScreencasting && this.viewer === 'connected') await this.startScreencast().catch(() => undefined);
             this.problem = `The tab still shows ${left === 1 ? 'a protected field' : `${left} protected fields`} that could not be cleared, so it stays with you. Clear or leave that page (or end your use of the tab), then return control again.`;
             this.changed();
             return this.view();
@@ -1021,10 +1181,13 @@ export class TabControlSession {
         this.signedInAs = undefined;
         this.pendingUsername = undefined;
         this.offer = undefined;
+        // Reinstall ownership before releasing the reservation, so a different task cannot claim this tab.
+        if (this.purpose === 'handoff' && this.task && !closeOnReturn) this.browser.handedBack(this.targetId, undefined, this.task);
         await this.release('', 'returned');
+        if (this.state !== 'returned') return this.view();
         if (closeOnReturn) await this.link.send('Target.closeTarget', {targetId:this.targetId}).catch(() => undefined);
-        else this.browser.handedBack(this.targetId, this.url);
-        let outcome = 'You handed the tab back; the agent may use it again.';
+        else if (this.purpose !== 'handoff') this.browser.handedBack(this.targetId, this.url);
+        let outcome = confirmAction ? 'You handed the tab back; the agent may use it again.' : 'You ended control without confirming the requested action; the tab is available to the task.';
         if (this.wallet && access) {
             const satisfied = await this.wallet.satisfy({ origin: access.origin, ...(access.account ? { account: access.account } : {}), evidence }).catch((error: unknown) => ({ resolved: false, reason: errorMessage(error) }));
             outcome = satisfied.resolved ? `You handed the tab back. ${satisfied.reason}` : `You handed the tab back, but the original sign-in request still waits: ${satisfied.reason}`;
@@ -1140,7 +1303,13 @@ export class TabControlSession {
             await this.link.send('Target.detachFromTarget', { sessionId }).catch(() => undefined);
         }
         const profile = this.browser.profile;
-        if (profile && this.generation) await this.browser.reservations.release(profile, this.targetId, this.generation).catch(() => undefined);
+        if (profile && this.generation) {
+            const released = await this.browser.reservations.release(profile, this.targetId, this.generation).catch(() => false);
+            if (!released && this.purpose === 'handoff' && state === 'returned') {
+                this.stateValue = 'lost';
+                this.problem = 'The engine could not verify the release of its exact browser reservation. Work did not resume.';
+            }
+        }
         this.browser.invalidateReservations();
         if (state === 'lost') this.problem = reason;
         if (reason) this.host.log(`Browser "${this.browser.name}": ${reason}`);
@@ -1164,7 +1333,7 @@ export class TabControls {
      * Takes control of a tab (or of a new tab at `url`) of a project browser for the user. One live control per tab;
      * a Wallet request has at most one live manual sign-in.
      */
-    public async open(input: { readonly browser: ProjectBrowser; readonly target?: string; readonly url?: string; readonly purpose: 'wallet' | 'browse'; readonly wallet?: TabControlWallet }): Promise<TabControlSession> {
+    public async open(input: { readonly browser: ProjectBrowser; readonly target?: string; readonly url?: string; readonly purpose: 'wallet' | 'browse' | 'handoff'; readonly wallet?: TabControlWallet; readonly taskKey?: string }): Promise<TabControlSession> {
         const wallet = input.wallet;
         if (!wallet) return this.openTab(input);
         const key = wallet.record ? 'record:' + wallet.record : `request:${wallet.request}:${wallet.step ?? 0}`;
@@ -1185,7 +1354,10 @@ export class TabControls {
     private async openTab(input:Parameters<TabControls['open']>[0]):Promise<TabControlSession> {
         if (input.target) {
             const existing = [...this.sessions.values()].find((session) => !session.over && session.targetId === input.target);
-            if (existing) return existing;
+            if (existing) {
+                if (existing.purpose === 'handoff' || input.purpose === 'handoff') throw new PtbkError('This tab already has a separate control session.', { kind: 'conflict' });
+                return existing;
+            }
         }
         input.browser.beforeDisconnect ??= async () => await this.closeBrowser(input.browser.name, 'The engine disconnected from the browser, so the tab you controlled was closed.');
         const session = await TabControlSession.open({ ...input, host: this.host });

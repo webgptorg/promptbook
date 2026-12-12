@@ -4,6 +4,7 @@ import { renderDeclaration } from '../book/write.js';
 import { errorMessage } from '../common/errors.js';
 import { writeFileAtomic } from '../common/fs.js';
 import { appendChatMessage, parseChatBook } from '../chats/chat-book.js';
+import { formatAgentReference } from '../book/references.js';
 
 /**
  * Root Book of Chatter's project briefs: an explicit Chat exception with a stable undated name and root location.
@@ -20,6 +21,13 @@ export const REPORT_FILE = 'report.book';
 export const REPORT_NAME = 'Report';
 
 /**
+ * The provenance link of discussions seeded with the owner-facing report.
+ *
+ * @private project report
+ */
+export const REPORT_REFERENCE = formatAgentReference(REPORT_NAME);
+
+/**
  * The only member and author of the report feed.
  *
  * @private project report
@@ -32,7 +40,7 @@ export const REPORT_AUTHOR = '@Chatter';
 const TAIL_BYTES = 256 * 1024;
 
 /**
- * One saved brief: Chatter's paragraph and its original generation time.
+ * One saved brief: Chatter's Markdown and its original generation time.
  *
  * @private project report
  */

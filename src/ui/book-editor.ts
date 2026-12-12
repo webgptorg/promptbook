@@ -6,6 +6,8 @@ import { bookHighlightStyle, fit, terminalSafe, truncate, wrap } from './ansi.js
 import type { ComposedSegment } from './composer.js';
 import { KeyboardSession, type KeyEvent } from './keys.js';
 import { renderPanel } from './panels.js';
+import { pointerLegend, PointerTargets, type PointerTarget } from './pointer-targets.js';
+import { fitLegend } from './dashboard-home.js';
 import { RichInput, type PointerField } from './rich-input.js';
 import { FullScreen } from './screen.js';
 import { symbols, type TerminalProfile } from './terminal.js';
@@ -49,6 +51,7 @@ export async function runBookEditor(
     } = {},
 ): Promise<void> {
     const screen = options.screen ?? new FullScreen();
+    const pointer = new PointerTargets();
     const ownsScreen = !options.screen;
     const { style } = terminal;
     const marks = symbols(terminal.unicode);
@@ -108,6 +111,17 @@ export async function runBookEditor(
             return stylers.get(kind);
         };
     };
+    /** Keeps save, preview and back clickable without affecting the editor's pointer positioning. */
+    const drawWithLegend = (lines: string[], legend: string, width: number, cursor?: { row: number; column: number }): void => {
+        const targets: PointerTarget[] = [];
+        const view = preview ?? (input.attaching ? 'attach' : 'book');
+        const footer = terminal.pointer && lines.length < terminal.rows()
+            ? pointerLegend(legend, { row: lines.length, column: 0, width }, style, targets, onKey)
+            : legend;
+        screen.draw([...lines, style.muted(footer)], cursor, undefined, terminal.pointer ? () => {
+            if (!closed) pointer.show(view, targets);
+        } : undefined);
+    };
     const draw = (): void => {
         if (closed) return;
         if (!options.embedded) terminal.title.update({ mode: 'Book', detail: source.name || source.path });
@@ -117,7 +131,7 @@ export async function runBookEditor(
             const room = Math.max(1, height - 2);
             preview.row = Math.max(0, Math.min(preview.row, preview.lines.length - room));
             const body = preview.lines.slice(preview.row, preview.row + room).map((line) => truncate(terminalSafe(line.slice(preview!.column)), width));
-            screen.draw([style.bold(truncate(preview.title + ' · read-only', width)), ...body, style.muted(truncate(`Line ${preview.row + 1}/${preview.lines.length} · ↑↓ PgUp/PgDn · ←→ pan · Esc back`, width))]);
+            drawWithLegend([style.bold(truncate(preview.title + ' · read-only', width)), ...body], fitLegend(['Esc back', `Line ${preview.row + 1}/${preview.lines.length}`, '↑↓ PgUp/PgDn', '←→ pan'], width), width);
             return;
         }
         const header = renderPanel({
@@ -136,7 +150,7 @@ export async function runBookEditor(
             : [];
         const status = input.status(width - 4);
         const keys = source.editable ? input.keys() : ['↑↓ move', 'Esc leave'];
-        const legend = style.muted(fit(`  ${busy || keys.join(' · ')}`, width));
+        const legend = fitLegend([...(busy ? [busy] : []), ...keys.filter((key) => key.startsWith('Esc ')), ...keys.filter((key) => !key.startsWith('Esc ')), ...(canPreview ? ['Ctrl+R resolved'] : [])], width);
         const statusLines = status ? [status.tone === 'warning' ? style.warning(`  ${status.text}`) : style.muted(`  ${status.text}`)] : [];
         // On its own line: behind the long legend a failed save would be cut off.
         if (notice) statusLines.push(...wrap(`${marks.arrow} ${notice}`, width - 4).map((line) => `  ${line}`));
@@ -150,7 +164,7 @@ export async function runBookEditor(
         const body = layout.lines.map((line) => `  ${line}`);
         while (body.length < available) body.push('');
         const scroll = layout.hiddenAbove || layout.hiddenBelow ? style.muted(fit(`  ${layout.hiddenAbove ? `↑ ${layout.hiddenAbove} line(s) above` : ''}${layout.hiddenBelow ? `  ↓ ${layout.hiddenBelow} below` : ''}`, width)) : '';
-        screen.draw([...header, ...warningPanel, ...body, scroll, ...attachLines, ...statusLines, legend], attaching ? undefined : { row: top + layout.cursor.row, column: 2 + layout.cursor.column });
+        drawWithLegend([...header, ...warningPanel, ...body, scroll, ...attachLines, ...statusLines], legend, width, attaching ? undefined : { row: top + layout.cursor.row, column: 2 + layout.cursor.column });
     };
     input = new RichInput({ mode: 'source', attachments: source.editable, literal: true, initial: engineKnowledge ? '' : draft?.segments ?? source.text, refresh: () => draw() });
     const keepDraft = (): void => {
@@ -162,6 +176,7 @@ export async function runBookEditor(
         if (closed) return;
         keepDraft();
         closed = true;
+        pointer.clear();
         keyboard.stop();
         process.stdout.off('resize', onResize);
         if (ownsScreen) screen.leave();
@@ -199,6 +214,10 @@ export async function runBookEditor(
         }
     };
     const onKey = (event: KeyEvent): void => {
+        if (event.type === 'pointer') {
+            if (pointer.click(event, preview ?? (input.attaching ? 'attach' : 'book')) || event.action === 'release' || event.modified) return;
+            if (event.action !== 'press') pointer.cancel();
+        } else pointer.cancel();
         if (preview) {
             const step = Math.max(1, terminal.rows() - 2);
             if (event.type === 'pointer') preview.row += event.action === 'wheel-up' ? -3 : event.action === 'wheel-down' ? 3 : 0;
@@ -255,12 +274,13 @@ export async function runBookEditor(
     };
     const keyboard = new KeyboardSession(onKey);
     const onResize = (): void => {
+        pointer.clear();
         screen.invalidate();
         draw();
     };
     if (ownsScreen) screen.enter();
     else screen.invalidate();
-    if (terminal.pointer) keyboard.trackPointer(true);
+    if (terminal.pointer) keyboard.trackPointer(true, { releases: true });
     keyboard.start();
     process.stdout.on('resize', onResize);
     draw();

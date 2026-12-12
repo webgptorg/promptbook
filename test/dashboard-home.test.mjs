@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { headerRows, homeLayout, homeTiles, renderHome, renderPage, tileAttention, tileLines } from '../dist/ui/dashboard-home.js';
 import { renderStatusPretty, renderStatusRaw } from '../dist/ui/status-view.js';
 import { keepSelection, pageBody, pageForTile, pageItemKeys } from '../dist/ui/dashboard-pages.js';
-import { stringWidth, stripAnsi } from '../dist/ui/ansi.js';
+import { createStyle, stringWidth, stripAnsi } from '../dist/ui/ansi.js';
+import { renderBriefMarkdown } from '../dist/ui/brief-markdown.js';
 import { createTerminalProfile } from '../dist/ui/terminal.js';
 
 /**
@@ -112,6 +113,32 @@ test('attention is independent from focus and distinguishable from it; reduced m
     for (const domain of ['harnesses', 'tasks', 'tools', 'system']) assert.equal(tileAttention(quiet, domain), undefined, `${domain}: inspectable without attention`);
     assert.ok(tileAttention(snapshot({ queue: [{ ref: 'q', title: 'Asks', readiness: 'awaiting-user', reason: 'x', priority: 0, source: 'tasks/q.book' }] }), 'tasks'), 'a task question is a genuine human request');
     assert.ok(tileAttention(snapshot({ blockers: [{ kind: 'harness', title: 'OpenAI Codex needs setup', reason: 'Signed out' }] }), 'harnesses'), 'a sign-in only the operator can do');
+});
+
+test('home click targets follow the exact grid and compact rows, not their gutters or the brief', () => {
+    const state = snapshot({ sync: { phase: 'idle', state: 'synchronized' } });
+    for (const [columns, rows] of [[180, 45], [80, 24], [55, 14]]) {
+        const areas = new Map();
+        const lines = renderHome(state, terminal(columns, rows), view(), {
+            tile: (tile, bounds) => areas.set(tile, bounds),
+            legend: (text) => text,
+        });
+        assert.deepEqual([...areas.keys()], homeTiles(state));
+        for (const [tile, area] of areas) {
+            const text = stripAnsi(lines[area.row]).slice(area.column, area.column + area.width);
+            assert.match(text.trim(), /\S/, `${tile} has a visible label`);
+            assert.ok(area.row >= headerRows(rows) && area.row + area.height <= rows - 1);
+            assert.ok(area.column >= 0 && area.column + area.width <= columns);
+            for (const other of areas.values()) {
+                if (other !== area && other.row === area.row && other.column > area.column) {
+                    assert.ok(area.column + area.width < other.column, 'the gap is outside either target');
+                }
+            }
+        }
+    }
+    const seen = [];
+    renderHome(state, terminal(25, 6), view(), { tile: (tile) => seen.push(tile), legend: (text) => text });
+    assert.deepEqual(seen, [], 'collapsed tiles cannot be clicked');
 });
 
 test('content work comes first: the Tasks tile and status show supporting system work after it, muted', () => {
@@ -398,4 +425,42 @@ test('project brief beneath the identity: the saved paragraph with its time, lab
     assert.match(narrow.slice(2, 2 + layout.brief).join(' '), /… J O full brief/, 'clipping is labelled with how to read it whole');
     const pending = renderHome(snapshot({ report: { ...report, generating: true } }), terminal(200, 50), view()).map(stripAnsi);
     assert.match(pending.slice(2, 5).join(' '), /updating…/, 'the previous brief stays readable while a new one is written');
+});
+
+test('rich Chatter brief renders Markdown and passive Book references in the CLI', () => {
+    const content = [
+        '**Publishing is on schedule**.',
+        '- @Developer is working on {Next article}.',
+        '| Chat | Note |',
+        '| --- | --- |',
+        '| {Planning call} | *No action* |',
+    ].join('\n');
+    const ansi = createStyle(true);
+    const all = renderBriefMarkdown(content, ansi, true, 80);
+    assert.deepEqual(all.map(stripAnsi), [
+        'Publishing is on schedule.',
+        '• @Developer is working on {Next article}.',
+        'Chat            │ Note',
+        '{Planning call} │ No action',
+    ]);
+    assert.ok(all[0].includes(ansi.bold('Publishing is on schedule')));
+    assert.ok(all[1].includes(ansi.accent('@Developer')));
+    assert.ok(all[1].includes(ansi.accent('{Next article}')));
+    assert.ok(all[3].includes(ansi.italic('No action')));
+
+    const report = { path: 'report.book', state: 'available', brief: { text: content, at: new Date().toISOString() } };
+    const screen = renderHome(snapshot({ report }), terminal(80, 30, { style: ansi }), view());
+    assert.match(stripAnsi(screen[2]), /Publishing is on schedule/);
+    assert.match(stripAnsi(screen[3]), /• @Developer is working on \{Next article\}/);
+    assert.match(stripAnsi(screen[4]), /J O full brief/);
+    const pretty = renderStatusPretty(snapshot({ report }), terminal(80, 30)).join('\n');
+    assert.match(pretty, /\{Planning call\} │ No action/);
+    assert.ok(screen.every((row) => stringWidth(row) <= 80));
+
+    const wrapped = renderBriefMarkdown('**abcdefghijklmnopqrstuvwxyz žluťoučký kůň**', ansi, false, 8);
+    assert.ok(wrapped.every((row) => stringWidth(row) <= 8 && row.startsWith('\x1b[1m') && row.endsWith('\x1b[22m')));
+    assert.equal(wrapped.map(stripAnsi).join('').replace(/\s/g, ''), 'abcdefghijklmnopqrstuvwxyzžluťoučkýkůň');
+
+    const unsafe = renderBriefMarkdown('Daily update\x1b]52;c;c2VjcmV0\x07 ready.\x1b[2J', ansi, false, 80);
+    assert.deepEqual(unsafe, ['Daily update ready.']);
 });

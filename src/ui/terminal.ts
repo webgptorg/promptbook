@@ -33,7 +33,7 @@ export type TerminalProfile = {
     readonly reducedMotion: boolean;
     /** How this terminal shows images inline (absent: it shows file information instead). */
     readonly images?: ImageProtocol;
-    /** Pickers and composers take pointer presses and the wheel. */
+    /** Interactive terminal surfaces can receive pointer input. */
     readonly pointer?: boolean;
     /** Self-naming terminal title (inert outside interactive pretty terminals or when opted out). */
     readonly title: TerminalTitle;

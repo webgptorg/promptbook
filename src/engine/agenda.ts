@@ -1,3 +1,4 @@
+import type { BrowserHandoffView, BrowserHandoffWork } from '../browser/handoffs.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { uiTrustDescription } from '../app/build.js';
 import type { Readable } from 'node:stream';
@@ -24,7 +25,7 @@ import type { TaskInventoryItem } from '../tasks/views.js';
 import { agentSubject, anyPathChanged, commitPaths, git, inspectGit, prefixedSubject, stageableFiles } from '../project/git.js';
 import { ActionLog } from './action-log.js';
 import type { MethodologyEvidence } from './knowledge.js';
-import { appendBrief, findBrief, readLatestBrief, REPORT_AUTHOR, REPORT_FILE, REPORT_NAME, type ReportView } from './report.js';
+import { appendBrief, findBrief, readLatestBrief, REPORT_AUTHOR, REPORT_FILE, REPORT_NAME, REPORT_REFERENCE, type ReportView } from './report.js';
 import { DesktopFiles, type DesktopFilesView, type FileOperationResult, type FileOperationReview, type TextSaveOutcome, type TextSource } from './desktop-files.js';
 import { classifySubject, readCommit, readCurrentChanges, readHistory, type CurrentChangesView, type HistoryDetail, type HistoryOptions, type HistoryView } from '../project/history.js';
 import { listFolder, readProjectFile, type FileView, type FolderView } from '../project/files.js';
@@ -56,7 +57,7 @@ import { HARNESS_PLUGINS, harnessName } from '../harness/registry.js';
 import { HarnessSessions, type SessionClientLaunch, type SessionEntryView } from '../harness/sessions.js';
 import { isOutstandingReceipt, receiptLine, TaskControlStore, type TaskControlOperation, type TaskControlOrigin, type TaskControlOutcome, type TaskStatusView } from './task-control.js';
 import { readTaskBook } from '../tasks/book-task.js';
-import { WALLET_WAIT, evaluateQueue, isUnfinished, selectCandidates, type EvaluatedTask, type RouteCheck, type SelectedTask } from '../tasks/eligibility.js';
+import { BROWSER_HANDOFF_WAIT, WALLET_WAIT, evaluateQueue, isUnfinished, selectCandidates, type EvaluatedTask, type RouteCheck, type SelectedTask } from '../tasks/eligibility.js';
 import { setMarkdownControl } from '../tasks/markdown.js';
 import { isRecurring, nameKey, type Task } from '../tasks/model.js';
 import { describePriority } from '../tasks/priority.js';
@@ -182,13 +183,21 @@ export type AgendaOptions = {
     /** Plain event stream (raw/noninteractive output). */
     readonly onEvent?: (text: string, level: 'info' | 'warning' | 'error') => void;
     /** Additional tools for agents (project browser); `trace`/`attempt` identify the evidence they belong to. */
-    readonly extraTools?: (task: Task, context: { readonly chats: TaskChats; readonly agent: string; readonly onUserChat: (chat: { chat: string; awaited: number }) => void; readonly onWalletWait: (action: string) => void; readonly trace: TaskTrace; readonly attempt: string; readonly occurrence?: string; readonly methodology?: MethodologyEvidence }) => BridgeTool[];
+    readonly extraTools?: (task: Task, context: { readonly chats: TaskChats; readonly agent: string; readonly onUserChat: (chat: { chat: string; awaited: number }) => void; readonly onWalletWait: (action: string) => void; readonly work?: BrowserHandoffWork; readonly trace: TaskTrace; readonly attempt: string; readonly occurrence?: string; readonly methodology?: MethodologyEvidence }) => BridgeTool[];
     /** Answers a user message in a human-led chat (an agent turn outside the task queue). */
     readonly chatReplies?: boolean;
     /** Finalizes a task's evidence produced outside the harness (its browser video) before its result commit. */
     readonly finalizeEvidence?: (task: Task, trace: TaskTrace) => Promise<void>;
     /** Releases a task's own resources (its browser tabs) after each of its executed runs, whatever the outcome. */
-    readonly afterWork?: (task: Task) => Promise<void>;
+    readonly afterWork?: (task: Task, runId: string, outcome?: ExecutionOutcome) => Promise<void>;
+    /** Service-owned browser handoffs use the same scheduler and durable checkpoints as other owner waits. */
+    readonly browserHandoffs?: {
+        readonly views: () => readonly BrowserHandoffView[];
+        readonly pending: (runId: string) => string | undefined;
+        readonly wait: (id: string) => { readonly ready: boolean; readonly feedback?: string } | undefined;
+        readonly parked: (id: string) => void;
+        readonly retire: (id: string) => Promise<void>;
+    };
     /** Named browser tools owned by the service: inspections for the dashboard pages and the names held by work. */
     readonly browsers?: {
         readonly primary: () => BrowserDetailView | undefined;
@@ -450,6 +459,8 @@ type WorkUnit = {
     owner: string;
     /** Interruption of this unit's task work by an accepted pause (chat turns never receive it). */
     readonly interrupt: AbortController;
+    /** Browser controls address the exact run, never just a task title. */
+    browserWork?: BrowserHandoffWork;
     /** Live view of the work. */
     current?: CurrentWorkView;
     /** Effective routing of the run and its consultation contexts (for the execution panel). */
@@ -1318,6 +1329,7 @@ export class Agenda {
 
     /** Ends a run its task no longer wants: its partial work and Book stay, nothing is reverted, and no success is claimed. */
     private async endCancelledRun(record: ActiveRecord, task: Task): Promise<void> {
+        if (record.waitingBrowser) await this.options.browserHandoffs?.retire(record.waitingBrowser);
         if (task.status === 'cancelled') await this.state.saveCancelled({ ...record, ownedFiles: [...new Set([...(record.ownedFiles ?? []), ...this.ownership.owned(record.runId)])] });
         await this.state.clearActive(record.runId).catch(() => undefined);
         await this.state.dropParked(record.taskTitle).catch(() => undefined);
@@ -1814,6 +1826,11 @@ export class Agenda {
     public async chatList(): Promise<ChatSummary[]> {
         await this.refreshChats();
         return this.chatSummaries;
+    }
+
+    /** A derived browser resource keeps the privacy of its originating report discussion. */
+    public isReportDiscussion(name: string): boolean {
+        return this.chatSummaries.some((chat) => chat.name === name && chat.links.includes(REPORT_REFERENCE));
     }
 
     /** One chat with its full messages. */
@@ -2734,6 +2751,27 @@ export class Agenda {
         this.touch();
     }
 
+    /** The actual ordinary work currently using a browser, excluding finishing or interrupted turns. */
+    public browserRun(taskId: string): BrowserHandoffWork | undefined {
+        const unit = this.activeTaskUnits().find((candidate) => candidate.browserWork?.taskId === taskId);
+        return unit && !unit.interrupt.signal.aborted && unit.current && ['executing', 'repairing'].includes(unit.current.phase) ? unit.browserWork : undefined;
+    }
+
+    /** Safely asks only this run to yield. Unsupported interruption waits for the current tool/turn to settle. */
+    public interruptForBrowserHandoff(work: BrowserHandoffWork): boolean {
+        const unit = this.activeTaskUnits().find((candidate) => candidate.browserWork?.runId === work.runId && candidate.browserWork.taskId === work.taskId);
+        if (!unit || this.browserRun(work.taskId)?.runId !== work.runId) return false;
+        unit.interrupt.abort();
+        unit.waiter?.resolve('cancelled');
+        this.touch();
+        return true;
+    }
+
+    /** A human resolved a browser checkpoint; the normal scheduling gates still apply. */
+    public wakeForBrowserHandoff(): void {
+        this.wake();
+    }
+
     /** Active task units (with a live view), oldest first. */
     private activeTaskUnits(): WorkUnit[] {
         return [...this.units.values()].filter((unit) => unit.kind === 'task' && unit.current).sort((a, b) => a.startedAt - b.startedAt);
@@ -2926,6 +2964,7 @@ export class Agenda {
             browser: this.options.browsers?.primary(),
             browsers: this.options.browsers?.all(),
             ...(this.options.tabControls?.().length ? { tabControls: this.options.tabControls() } : {}),
+            ...(this.options.browserHandoffs ? { browserHandoffs: this.options.browserHandoffs.views() } : {}),
             tools: this.settings && this.pool ? { ...toolInventory({ project: this.options.project, settings: this.settings, env: this.options.env, pool: this.pool, browsers: this.browserReadiness, computers: this.options.computers?.(), inUse: this.toolsInUse(), retained: this.retainedTools() }), ...(this.localJob ? { localJob: this.localJob } : {}) } : undefined,
             sync: this.sync.view(),
             files: this.desktopFiles.view(),
@@ -3514,7 +3553,7 @@ export class Agenda {
                 continue;
             }
             if ((this.resumeAfter.get(record.runId) ?? 0) > Date.now()) continue;
-            if (record.phase === 'awaiting-user' && ((record.waitingChat && !(await this.chatReplyOf(record.waitingChat, record.awaitedMessages, undefined, record.answerMessage)).answered) || this.walletPending(record))) {
+            if (record.phase === 'awaiting-user' && ((record.waitingChat && !(await this.chatReplyOf(record.waitingChat, record.awaitedMessages, undefined, record.answerMessage)).answered) || (this.walletPending(record) || this.browserHandoffPending(record)))) {
                 await this.checkpoint(record);
                 changed = true;
                 continue;
@@ -3703,7 +3742,7 @@ export class Agenda {
                 ...(task.purpose ? { purpose: task.purpose } : {}),
                 ...(agent && isCoreAgent(agent) ? { core: true } : {}),
                 ...(waitingFor ? { waitingFor } : {}),
-                ...(readiness.kind === 'awaiting-user' && readiness.chat !== 'checkpoint' && readiness.chat !== WALLET_WAIT ? { waitingChat: readiness.chat } : {}),
+                ...(readiness.kind === 'awaiting-user' && readiness.chat !== 'checkpoint' && readiness.chat !== WALLET_WAIT && readiness.chat !== BROWSER_HANDOFF_WAIT ? { waitingChat: readiness.chat } : {}),
             } satisfies TaskInventoryItem;
         });
         this.queueTotal = evaluated.filter((item) => item.readiness.kind !== 'done' && item.readiness.kind !== 'retired' && item.readiness.kind !== 'cancelled').length;
@@ -3731,7 +3770,7 @@ export class Agenda {
                     // What an awaiting task waits for (its attention is that request's, never a second occurrence).
                     ...(waitingFor ? { waitingFor } : {}),
                     ...(item.readiness.kind === 'awaiting-user' && item.readiness.chat === WALLET_WAIT ? { waitingWallet: true as const } : {}),
-                    ...(item.readiness.kind === 'awaiting-user' && item.readiness.chat !== 'checkpoint' && item.readiness.chat !== WALLET_WAIT ? { waitingChat: item.readiness.chat } : {}),
+                    ...(item.readiness.kind === 'awaiting-user' && item.readiness.chat !== 'checkpoint' && item.readiness.chat !== WALLET_WAIT && item.readiness.chat !== BROWSER_HANDOFF_WAIT ? { waitingChat: item.readiness.chat } : {}),
                 };
             });
         this.touch();
@@ -3997,13 +4036,15 @@ export class Agenda {
                     }
                 },
                 wait: async (ms, info) => await this.unitWait(unit, ms, { kind: info.kind, reason: info.reason, skippable: true }),
+                pendingBrowserHandoff: () => this.options.browserHandoffs?.pending(unit.owner),
+                browserHandoff: (id) => this.options.browserHandoffs?.wait(id),
                 gitLock: (action) => this.gitMutex.run(action),
                 // Engine-authored files and every file another run owns are never attributed to this run.
                 excludedPaths: () => new Set([...this.authoredPaths, ...this.ownership.heldByOthers(unit.owner)]),
                 extraTools: (context) => [
                     // External mutations are recorded durably by the engine, whatever trace policy applies.
                     ...this.actions.tools({ taskName: task.title, source: task.source.relativePath, occurrence: context.occurrence, agent: context.agent, attempt: context.attempt, trace: context.trace.relativeDirectory, ...(context.methodology ? { methodology: context.methodology } : {}) }, { session: () => (unit.owner ? this.sessions.byKey(`task:${unit.owner}`)?.handle : undefined) }),
-                    ...(this.options.extraTools?.(task, context) ?? []),
+                    ...(this.options.extraTools?.(task, { ...context, work: unit.browserWork }) ?? []),
                 ],
                 actionContext: async () => await this.actions.taskContext(task.source.relativePath).catch(() => undefined),
                 walletAction: (id) => this.wallet.action(id),
@@ -4445,6 +4486,7 @@ export class Agenda {
         } finally {
             await this.releaseUnlessRecorded(runId);
             unit.current = undefined;
+            unit.browserWork = undefined;
             unit.context = undefined;
             this.touch();
         }
@@ -4454,6 +4496,9 @@ export class Agenda {
     private async executeClaimed(item: WorkItem & { readonly runId: string }, unit: WorkUnit): Promise<ExecutionOutcome> {
         const selection = item.route.selection;
         const targetRef = item.kind === 'assignment' ? originTarget(item.task) : undefined;
+        if (item.kind === 'task' || item.kind === 'intent' || item.kind === 'maintenance') unit.browserWork = {
+            taskId: item.task.key, task: item.task.title, runId: item.runId, chatId: item.resume?.originChat ?? chatOriginOf(item.task.origin), agent: selection.agent,
+        };
         unit.current = {
             taskRef: item.task.ref,
             trace: `${traceDirectoryOf(item.task.source.relativePath)}/`,
@@ -4477,7 +4522,7 @@ export class Agenda {
         this.touch();
         const others = this.units.size - 1;
         this.log(`${item.resume ? 'Resuming' : 'Starting'} ${item.kind === 'task' ? '' : `${item.kind} `}"${item.task.title}" with ${selection.agent} on ${harnessName(selection.harness)}${selection.tool ? ` [${selection.tool}]` : ''}${selection.model ? ` (${selection.model})` : ''}${others > 0 ? ` alongside ${others} other active unit${others === 1 ? '' : 's'}` : ''}`);
-        let outcome: ExecutionOutcome;
+        let outcome: ExecutionOutcome | undefined;
         try {
             outcome = await executeWork(this.environment(item.task, unit), item);
         } catch (error) {
@@ -4486,8 +4531,18 @@ export class Agenda {
             const record = await this.state.readActive(item.runId);
             if (record) await this.state.writeActive({ ...record, phase: 'failed', failure: errorMessage(error) });
         } finally {
-            await this.options.afterWork?.(item.task).catch(() => undefined);
+            // An interrupt at the boundary before a harness call can still belong to browser takeover.
+            if (outcome?.kind === 'interrupted') {
+                const browser = this.options.browserHandoffs?.pending(item.runId);
+                const record = browser ? await this.state.readActive(item.runId) : undefined;
+                if (browser && record) {
+                    await this.state.writeActive({ ...record, phase: 'awaiting-user', waitingBrowser: browser });
+                    outcome = { kind: 'awaiting-browser', id: browser };
+                }
+            }
+            await this.options.afterWork?.(item.task, item.runId, outcome).catch(() => undefined);
         }
+        outcome ??= { kind: 'interrupted' };
         this.settleSession(item, outcome);
         // A finished run's unreported intents may have taken effect: they become durable uncertain records.
         if (outcome.kind === 'completed' || outcome.kind === 'failed' || outcome.kind === 'persistence-failed') await this.actions.settle(item.task.source.relativePath).catch(() => undefined);
@@ -4511,6 +4566,11 @@ export class Agenda {
                 await this.refreshChats();
                 const record = await this.state.readActive(item.runId);
                 if (record) await this.checkpoint(record);
+                break;
+            }
+            case 'awaiting-browser': {
+                const record = await this.state.readActive(item.runId);
+                if (record && await this.checkpoint(record)) this.options.browserHandoffs?.parked(outcome.id);
                 break;
             }
             case 'awaiting-wallet':
@@ -4590,6 +4650,9 @@ export class Agenda {
             case 'awaiting-user':
                 this.sessions.waiting(key, `Waiting for your reply in the chat {${outcome.chat}}.`);
                 break;
+            case 'awaiting-browser':
+                this.sessions.waiting(key, 'Waiting for the user to resolve the browser handoff.');
+                break;
             case 'awaiting-wallet':
             case 'awaiting-task':
             case 'quota':
@@ -4650,7 +4713,7 @@ export class Agenda {
                 return;
             }
         }
-        if (this.walletPending(record)) {
+        if (this.walletPending(record) || this.browserHandoffPending(record)) {
             await this.checkpoint(record);
             return;
         }
@@ -4996,7 +5059,7 @@ export class Agenda {
 
     /**
      * Generates and appends one brief as ordinary background Chatter work (shared harness, usage and Git):
-     * Chatter's paragraph becomes a new timestamped message of root `report.book` with its own scoped commit. Requests
+     * Chatter's Markdown becomes a new timestamped message of root `report.book` with its own scoped commit. Requests
      * made before or during it are covered by this one generation; the previous brief stays readable meanwhile.
      */
     private async runReport(unit: WorkUnit): Promise<void> {
@@ -5115,7 +5178,7 @@ export class Agenda {
         if (!brief) throw new PtbkError('No such project brief to discuss.', { kind: 'not-found', next: ['Refresh the report first, or open report.book through Files.'] });
         const author = await this.catalog.resolve(REPORT_AUTHOR);
         const chatter = author.kind === 'agent' ? formatAgentReference(author.definition.name) : REPORT_AUTHOR;
-        const created = await this.chats.create({ name: projectText(this.settings.projectLanguage, 'discussBrief'), members: ['@User', chatter], status: 'open', links: [formatAgentReference(REPORT_NAME)], messages: [{ sender: chatter, text: brief.text, at: brief.at }] });
+        const created = await this.chats.create({ name: projectText(this.settings.projectLanguage, 'discussBrief'), members: ['@User', chatter], status: 'open', links: [REPORT_REFERENCE], messages: [{ sender: chatter, text: brief.text, at: brief.at }] });
         await this.refreshChats();
         return { chat: created.chat.name, outcome: `Started {${created.chat.name}} with the brief of ${brief.at}.` };
     }
@@ -5718,6 +5781,11 @@ export class Agenda {
             .join(' ');
     }
 
+    /** A lost or unknown handoff is never interpreted as an explicit return. */
+    private browserHandoffPending(record: ActiveRecord): boolean {
+        return record.phase === 'awaiting-user' && Boolean(record.waitingBrowser && !this.options.browserHandoffs?.wait(record.waitingBrowser)?.ready);
+    }
+
     /** Whether a run waits for a Wallet login request that is still pending (an unknown request never blocks). */
     private walletPending(record: ActiveRecord): boolean {
         return record.phase === 'awaiting-user' && Boolean(record.waitingWallet) && this.wallet.action(record.waitingWallet!)?.state === 'pending';
@@ -5732,14 +5800,16 @@ export class Agenda {
         const files = this.ownership.owned(record.runId);
         const parked = { ...record, ownedFiles: files.length ? files : record.ownedFiles };
         await this.state.park(parked);
-        await (await TaskTrace.open(this.options.project, { name: record.taskTitle, source: record.sourcePath })).event('checkpointed', { phase: record.phase, chat: record.waitingChat ?? record.recoveryChat, ...(record.waitingWallet ? { wallet: record.waitingWallet } : {}), ...(record.waitingTasks ? { tasks: record.waitingTasks } : {}), ownedFiles: parked.ownedFiles ?? [] });
+        await (await TaskTrace.open(this.options.project, { name: record.taskTitle, source: record.sourcePath })).event('checkpointed', { phase: record.phase, chat: record.waitingChat ?? record.recoveryChat, ...(record.waitingWallet ? { wallet: record.waitingWallet } : {}), ...(record.waitingBrowser ? { browserHandoff: record.waitingBrowser } : {}), ...(record.waitingTasks ? { tasks: record.waitingTasks } : {}), ownedFiles: parked.ownedFiles ?? [] });
         const kept = parked.ownedFiles?.length ? ` It keeps its changes in ${parked.ownedFiles.slice(0, 4).join(', ')}${parked.ownedFiles.length > 4 ? ', …' : ''}; other work on those files waits.` : '';
         const waiting = record.waitingWallet ? this.wallet.action(record.waitingWallet) : undefined;
         const needed = `${waiting?.problem === 'code' ? 'a one-time code' : 'a login'}${waiting?.origin ? ` for ${waiting.origin}` : ''}`;
         const until =
             record.phase === 'awaiting-task'
                 ? `its prerequisite ${(record.waitingTasks ?? []).map((name) => `{${name}}`).join(', ')} is completed (no reply is needed)`
-                : record.waitingWallet
+                : record.waitingBrowser
+                  ? 'the browser handoff is resolved explicitly'
+                  : record.waitingWallet
                   ? `${needed} is ${waiting?.problem === 'code' ? 'entered' : 'added'} in the Wallet (protected input, never in a chat)`
                   : `you reply in {${record.waitingChat ?? record.recoveryChat}}`;
         this.log(`"${record.taskTitle}" is checkpointed until ${until}; independent work continues.${kept}`);
@@ -5819,7 +5889,8 @@ export class Agenda {
             }
             const chat = record.phase === 'awaiting-user' ? record.waitingChat : record.recoveryChat;
             if (chat && !(await this.chatReplyOf(chat, record.awaitedMessages, record.phase === 'failed' ? RECOVERY_CHOICES : undefined, record.answerMessage)).answered) continue;
-            if (this.walletPending(record)) continue;
+            if (this.walletPending(record) || this.browserHandoffPending(record)) continue;
+            const browserFeedback = record.waitingBrowser ? this.options.browserHandoffs?.wait(record.waitingBrowser)?.feedback : undefined;
             const preSnapshot = await this.resumedPreSnapshot(record);
             const wallet = record.waitingWallet ? this.wallet.action(record.waitingWallet) : undefined;
             // The waiting agent learns truthfully how its Wallet request ended: a rejection is never a sign-in.
@@ -5831,8 +5902,9 @@ export class Agenda {
                       : wallet?.state === 'resolved'
                         ? `The owner completed the Wallet request for ${wallet.origin}. Saved input is not yet a verified sign-in: open the page again and call wallet_login, then verify the access you need.`
                         : undefined;
-            await this.state.unpark({ ...record, preSnapshot, instanceId: this.options.instanceId, ...(walletFeedback ? { feedback: walletFeedback } : {}) });
-            this.log(record.waitingWallet ? `Resuming "${record.taskTitle}": its Wallet request was ${wallet?.state === 'dismissed' ? 'rejected' : 'settled'}.` : `Resuming "${record.taskTitle}" after your reply${chat ? ` in {${chat}}` : ''}.`);
+            await this.state.unpark({ ...record, preSnapshot, instanceId: this.options.instanceId, ...(browserFeedback || walletFeedback ? { feedback: browserFeedback ?? walletFeedback } : {}) });
+            if (record.waitingBrowser) this.log('Resuming ' + record.taskTitle + ': its browser handoff was resolved.');
+            else this.log(record.waitingWallet ? `Resuming "${record.taskTitle}": its Wallet request was ${wallet?.state === 'dismissed' ? 'rejected' : 'settled'}.` : `Resuming "${record.taskTitle}" after your reply${chat ? ` in {${chat}}` : ''}.`);
             return true;
         }
         return false;
@@ -5865,6 +5937,7 @@ export class Agenda {
      * still waiting in its chat is closed with the reason in every client, while the question stays in the history.
      */
     private async retireCheckpoint(record: ActiveRecord, reason: string): Promise<void> {
+        if (record.waitingBrowser) await this.options.browserHandoffs?.retire(record.waitingBrowser);
         const chat = record.phase === 'awaiting-user' ? record.waitingChat : record.recoveryChat;
         const answered = chat ? (await this.chatReplyOf(chat, record.awaitedMessages, record.phase === 'failed' ? RECOVERY_CHOICES : undefined, record.answerMessage).catch(() => ({ answered: true }))).answered : true;
         await this.state.dropParked(record.taskTitle);
@@ -5965,8 +6038,13 @@ export class Agenda {
         const active = (await this.state.readActiveRecords()).find(matches);
         if (active && this.runIsLive(active.runId)) throw new PtbkError(`"${active.taskTitle}" is executing now; recovery applies to interrupted, failed or waiting work.`, { kind: 'conflict', next: ['Wait until it finishes or fails, then recover it.'] });
         const parked = active ? undefined : (await this.state.readParked()).find(matches);
+        const checkpoint = active ?? parked;
+        if (checkpoint?.waitingBrowser && !this.options.browserHandoffs?.wait(checkpoint.waitingBrowser)?.ready) {
+            if (action === 'resume') throw new PtbkError('The browser handoff still waits or its tab was lost. Return/end it, or use explicit retry or acknowledgement.', { kind: 'conflict' });
+            await this.options.browserHandoffs?.retire(checkpoint.waitingBrowser);
+        }
         if (parked) await this.state.dropParked(parked.taskTitle);
-        const record = active ?? parked;
+        const record = checkpoint?.waitingBrowser && action !== 'resume' ? { ...checkpoint, waitingBrowser: undefined } : checkpoint;
         if (!record) {
             const blockers = await this.state.readBlockers();
             if (blockers[taskRef]) {
