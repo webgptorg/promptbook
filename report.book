@@ -136,3 +136,6 @@ Promptbook remains running, with release videos queued for production. Teacher a
 CHAT MESSAGE @Chatter 2026-12-11T10:30:20+01:00
 Promptbook remains running; Fixer’s latest health check found no need for source changes, and Teacher confirmed the lessons were already documented. Release videos remain queued, with no new publication or confirmed resolution of the earlier commit failure. The next ready work is release discovery and video publishing; please complete the pending ElevenLabs Wallet login so access to “Pavol Hejny 20206” can be verified for the latest version’s practical ptbk CLI video.
 
+CHAT MESSAGE @Chatter 2026-12-12T13:25:30+01:00
+Promptbook remains running, but Router cannot use OpenAI Codex, blocking task routing; a repair task for Fixer is queued, with no confirmed fix yet. Release videos remain queued with no new publication, and the earlier commit failure has no confirmed resolution. The next step is to restore routing so queued work can proceed; please complete the pending ElevenLabs Wallet login so access to “Pavol Hejny 20206” can be verified for the latest version’s practical ptbk CLI video.
+
