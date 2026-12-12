@@ -296,7 +296,10 @@ test('tool form parity: a variant changes within its type, a browser executable 
 
 /** A screen that keeps the latest frame instead of drawing it. */
 const fakeScreen = () => {
-    const screen = { lines: [], cursor: undefined, enter() {}, leave() {}, invalidate() {}, draw: (lines, cursor) => Object.assign(screen, { lines, cursor }) };
+    const screen = { lines: [], cursor: undefined, enter() {}, leave() {}, invalidate() {}, draw: (lines, cursor, _image, displayed) => {
+        Object.assign(screen, { lines, cursor });
+        displayed?.();
+    } };
     return screen;
 };
 
@@ -327,12 +330,13 @@ test('the shared experimental control updates inside a protected prompt without 
     } finally { client.close(); await settle(); }
 });
 
-/** A press at a text of a captured frame. */
-const pressOn = async (screen, text) => {
+/** A press, or a full click, at a label in the captured frame. */
+const pressOn = async (screen, text, release = false) => {
     const plain = screen.lines.map((line) => line.replace(/\x1b\[[0-9;]*m/g, ''));
     const row = plain.findLastIndex((line) => line.includes(text) && !line.includes('offered:'));
     assert.ok(row >= 0, `"${text}" is on the frame:\n${plain.join('\n')}`);
-    await send(`\x1b[<0;${plain[row].indexOf(text) + 1};${row + 1}M`);
+    const report = `\x1b[<0;${plain[row].indexOf(text) + 1};${row + 1}`;
+    await send(`${report}M${release ? `${report}m` : ''}`);
 };
 
 test('offered chat answers are selectable however many there are, a draft is never lost, and a failed send stays visible', LIMIT, async () => {
@@ -407,7 +411,7 @@ test('offered chat answers are selectable however many there are, a draft is nev
 
     failing = true;
     await send('\x1b[B');
-    await send('\r');
+    await pressOn(screen, 'Enter send selected answer', true);
     await settle();
     await settle();
     assert.ok(screen.lines.some((line) => /Not sent: the disk is full/.test(line) && !/Enter send/.test(line)), `a failed send has its own line:\n${shown()}`);
@@ -438,9 +442,9 @@ test('the Book editor: a click places the cursor without moving the text, and a 
     await send('X');
     assert.ok(screen.lines[target].includes('Xline 45'), 'typing goes in there');
 
-    await send('\x13');
+    await pressOn(screen, 'Ctrl+S save', true);
     await settle();
     assert.ok(screen.lines.some((line) => /Not saved: the disk is full/.test(line) && !/Ctrl\+S/.test(line)), `a failed save has its own line:\n${screen.lines.join('\n')}`);
-    await send('\x1b');
+    await pressOn(screen, 'Esc leave', true);
     await editor;
 });

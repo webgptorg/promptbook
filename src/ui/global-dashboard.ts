@@ -19,6 +19,7 @@ import { singleLineVisual } from './badges.js';
 import { fitLegend } from './dashboard-home.js';
 import { KeyboardSession, type KeyEvent } from './keys.js';
 import { renderPanel } from './panels.js';
+import { pointerLegend, PointerTargets, type PointerTarget } from './pointer-targets.js';
 import { FullScreen } from './screen.js';
 import { symbols, type TerminalProfile } from './terminal.js';
 import { sanitizeTitleText, TitleAnimation } from './terminal-title.js';
@@ -365,6 +366,7 @@ export async function runGlobalDashboard(
         return;
     }
     const screen = new FullScreen();
+    const pointer = new PointerTargets();
     const marks = symbols(terminal.unicode);
     const { style } = terminal;
     let observation: HostObservation = { rows: [], observedAt: new Date().toISOString() };
@@ -379,6 +381,8 @@ export async function runGlobalDashboard(
     let checkingUpdate = false;
     /** `bulk`: the next action key applies to every applicable project; `confirm`: Y runs the pending action. */
     let modal: { readonly kind: 'bulk' } | { readonly kind: 'confirm'; readonly prompt: string; readonly run: () => void } | undefined;
+    /** A project-scoped shortcut must not affect a different project after a live refresh. */
+    const viewIdentity = (): object | string => modal ?? `projects:${selected ?? ''}`;
     /** Latest per-project outcome, shown under its row. */
     const outcomes = new Map<string, ProjectActionOutcome>();
     /** Projects with an action in progress (no second action is started for them meanwhile). */
@@ -446,13 +450,16 @@ export async function runGlobalDashboard(
         );
         if (observation.problem) lines.push(...renderPanel({ title: 'Discovery problem', lines: [style.error(observation.problem), style.muted('The list below may be incomplete; this is not an empty system.')], width, tone: 'error', unicode: terminal.unicode, style }));
         const table: string[] = [];
+        const rowKeys = new Map<number, string>();
         let anchor = 0;
         if (!observed) table.push(style.muted('Looking for projects…'));
         else if (!rows.length) table.push(style.muted(`No known projects yet.${options.create ? ' N creates a new project.' : ''} Still watching — a project initialized or started later (ptbk init, ptbk start) appears here.`));
         else if (!active && !initializing) table.push(style.muted('No active engines. Stopped projects stay listed; S starts the selected one.'));
         for (const row of rows) {
             if (row.key === selected) anchor = table.length;
-            table.push(...rowLines(row, width));
+            const block = rowLines(row, width);
+            if (terminal.pointer) for (let offset = 0; offset < block.length; offset++) rowKeys.set(table.length + offset, row.key);
+            table.push(...block);
         }
         // A bounded table: the window follows the selected project (the panel borders, legend and feedback line stay).
         const room = Math.max(3, height - lines.length - 4);
@@ -462,21 +469,46 @@ export async function runGlobalDashboard(
             const above = start;
             const window = table.slice(start, start + room);
             const below = table.length - start - window.length;
-            if (above) window[0] = style.muted(`  ↑ ${above} more line${above === 1 ? '' : 's'}`);
-            if (below) window[window.length - 1] = style.muted(`  ↓ ${below} more line${below === 1 ? '' : 's'}`);
+            if (above) {
+                window[0] = style.muted(`  ↑ ${above} more line${above === 1 ? '' : 's'}`);
+                rowKeys.delete(start);
+            }
+            if (below) {
+                window[window.length - 1] = style.muted(`  ↓ ${below} more line${below === 1 ? '' : 's'}`);
+                rowKeys.delete(start + window.length - 1);
+            }
             table.length = 0;
             table.push(...window);
         }
+        const targets: PointerTarget[] = [];
+        const tableRow = lines.length + 1;
+        if (!modal) for (let offset = 0; offset < table.length; offset++) {
+            const key = rowKeys.get(start + offset);
+            if (key !== undefined) targets.push({
+                row: tableRow + offset, column: 1, width: width - 2, height: 1, id: `project:${key}`,
+                activate: () => {
+                    if (!visible().some((row) => row.key === key)) return;
+                    selected = key;
+                    autoSelect = false;
+                    void open();
+                },
+            });
+        }
         lines.push(...renderPanel({ title: 'Projects', titleRight: 'Enter opens a project or resumes setup', lines: table, width, unicode: terminal.unicode, style }));
+        if (modal?.kind === 'confirm') lines.push(style.warning(` ${truncate(modal.prompt, width - 2)}`));
         const legend =
             modal?.kind === 'bulk'
-                ? style.accent(fitLegend(['All projects:', 'S start stopped', 'Shift+S start stopped paused', 'X stop', 'F force stop', 'P pause', 'R resume', 'D remove stopped', 'Esc cancel'], width, '  '))
+                ? fitLegend(['Esc cancel', 'All projects', 'S start stopped', 'Shift+S start stopped paused', 'X stop', 'F force stop', 'P pause', 'R resume', 'D remove stopped'], width)
                 : modal?.kind === 'confirm'
-                  ? style.warning(` ${truncate(modal.prompt, width - 2)}`)
-                  : style.muted(fitLegend(['↑↓ select', 'Enter attach', ...(rows.some((row) => row.key === selected && row.appUrl) ? ['O open App'] : []), ...(options.create ? ['N new project'] : []), ...(options.onboarding ? ['I pair or resume setup'] : []), 'S start', 'Shift+S start paused', 'X stop', 'F force stop', 'P pause', 'R resume', 'D remove', 'A all projects…', 'Q close (engines keep running)'], width));
-        lines.push(legend);
+                  ? ' Esc cancel · Y confirm'
+                  : fitLegend(['↑↓ select', 'Enter attach', 'Q close', ...(rows.some((row) => row.key === selected && row.appUrl) ? ['O open App'] : []), ...(options.create ? ['N new project'] : []), ...(options.onboarding ? ['I pair or resume setup'] : []), 'S start', 'Shift+S start paused', 'X stop', 'F force stop', 'P pause', 'R resume', 'D remove', 'A all projects…'], width);
+        const painted = terminal.pointer ? pointerLegend(legend, { row: lines.length, column: 0, width }, style, targets, onKey) : legend;
+        lines.push((modal ? style.accent : style.muted)(painted));
         if (feedback && !modal) lines.push(` ${style.accent(marks.arrow)} ${truncate(feedback, width - 4)}`);
-        screen.draw(lines);
+        const view = viewIdentity();
+        screen.draw(lines, undefined, undefined, terminal.pointer ? () => {
+            if (!attached && !closed && viewIdentity() === view) pointer.show(view, targets.filter(({ row }) => row < height));
+        } : undefined);
     };
 
     const refreshSoon = (): void => wake?.();
@@ -529,7 +561,7 @@ export async function runGlobalDashboard(
         if (CONFIRMED.has(action)) {
             modal = {
                 kind: 'confirm',
-                prompt: action === 'force-stop' ? `Force-stop ${row.projectName} now? Owned work is interrupted (recoverable). Y confirm · any other key cancels` : `Remove ${row.projectName} from this host's list? Its files stay untouched. Y confirm · any other key cancels`,
+                prompt: action === 'force-stop' ? `Force-stop ${row.projectName} now? Owned work is interrupted (recoverable).` : `Remove ${row.projectName} from this host's list? Its files stay untouched.`,
                 run: go,
             };
             draw();
@@ -542,7 +574,7 @@ export async function runGlobalDashboard(
         const targets = visible().filter((row) => actionApplies(action, row));
         const go = (): void => run(BULK_LABELS[action], action, targets);
         if (targets.length && CONFIRMED_BULK.has(action)) {
-            modal = { kind: 'confirm', prompt: `${BULK_LABELS[action]}: ${targets.length} project${targets.length === 1 ? '' : 's'} (${targets.map((row) => row.projectName).join(', ')})? Y confirm · any other key cancels`, run: go };
+            modal = { kind: 'confirm', prompt: `${BULK_LABELS[action]}: ${targets.length} project${targets.length === 1 ? '' : 's'} (${targets.map((row) => row.projectName).join(', ')})?`, run: go };
             draw();
             return;
         }
@@ -560,6 +592,7 @@ export async function runGlobalDashboard(
 
     const close = (): void => {
         closed = true;
+        pointer.clear();
         title.stop();
         keyboard.stop();
         screen.leave();
@@ -584,6 +617,7 @@ export async function runGlobalDashboard(
             return;
         }
         attached = true;
+        pointer.clear();
         // The attached project dashboard shows its own ptbk title meanwhile.
         title.stop();
         keyboard.stop();
@@ -612,6 +646,7 @@ export async function runGlobalDashboard(
      */
     const create = async (action: NonNullable<typeof options.create>): Promise<void> => {
         attached = true;
+        pointer.clear();
         title.stop();
         keyboard.stop();
         screen.leave();
@@ -639,6 +674,24 @@ export async function runGlobalDashboard(
 
     const onKey = (event: KeyEvent): void => {
         if (attached) return;
+        if (event.type === 'pointer') {
+            if (event.action === 'press' || event.action === 'release') {
+                pointer.click(event, viewIdentity());
+            } else if (!modal) {
+                pointer.cancel();
+                const rows = visible();
+                const delta = event.action === 'wheel-up' ? -1 : 1;
+                const index = rows.findIndex((row) => row.key === selected);
+                const next = rows[Math.max(0, Math.min(index + delta, rows.length - 1))]?.key;
+                if (next !== undefined && next !== selected) {
+                    selected = next;
+                    autoSelect = false;
+                    draw();
+                }
+            }
+            return;
+        }
+        pointer.cancel();
         if (event.type === 'key' && event.name === 'c' && event.ctrl) {
             close();
             return;
@@ -696,12 +749,14 @@ export async function runGlobalDashboard(
 
     const keyboard = new KeyboardSession(onKey);
     const onResize = (): void => {
+        pointer.clear();
         screen.invalidate();
         draw();
     };
     // `ptbk <animated default visual> Global`: it represents several engines, never one current agent.
     const title = new TitleAnimation(terminal.title, (frame) => ({ kind: 'dashboard', label: 'Global', visual: singleLineVisual(undefined, 'working', frame) }), terminal.reducedMotion);
     screen.enter();
+    keyboard.trackPointer(terminal.pointer === true, { releases: true });
     keyboard.start();
     process.stdout.on('resize', onResize);
     title.start();

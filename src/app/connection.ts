@@ -90,6 +90,7 @@ export type AppWebHandlers = {
     readonly onboarding?: boolean;
     /** The engine API (`/api/v1/...`) for a signed-in member. */
     readonly walletLive?: import('./web/wallet-live.js').WalletLive;
+    readonly browserLive?: import('./web/browser-live.js').BrowserLive;
     readonly api: (request: Request, actor: Actor, access: AccessStore) => Promise<Response>;
     /** Every other document or file for a signed-in member (the UI bundle or the plain engine page). */
     readonly documents: (request: Request, actor: Actor) => Promise<Response>;
@@ -465,6 +466,7 @@ export class AppConnection {
             api: (request, actor) => web.api(request, actor, access),
             documents: web.documents,
             walletLive: web.walletLive,
+            browserLive: web.browserLive,
             audit: web.audit,
         });
         await this.origin.start();

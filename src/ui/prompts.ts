@@ -127,7 +127,7 @@ async function interact<T>(
             if (result !== undefined) finish(result);
             else redraw();
         });
-        if (terminal.pointer) keyboard.trackPointer(true, (row) => renderer.located(row));
+        if (terminal.pointer) keyboard.trackPointer(true, { onCursorReport: (row) => renderer.located(row) });
         keyboard.start();
         process.stdout.on('resize', redraw);
         setup?.(redraw);

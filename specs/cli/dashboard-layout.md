@@ -45,11 +45,13 @@ Reduced-motion mode removes blinking/motion but retains equally clear unseen-ver
 
 ## Pages, not expanded panels
 
-Enter on a focused tile opens that domain as a **dashboard page**. Do not keep rendering the whole home-screen grid behind or around an enlarged "subpanel". The page replaces the home screen as the primary content of the dashboard until the operator returns.
+Clicking any part of a visible tile or pressing Enter on the focused tile opens that domain as a **dashboard page**. The clickable area follows the actual terminal layout, including the compact list after narrowing or resizing. Do not keep rendering the whole home-screen grid behind or around an enlarged "subpanel". The page replaces the home screen as the primary content of the dashboard until the operator returns.
 
 Escape returns one level to the previous dashboard page/home screen. Escape at the home screen exits only that dashboard viewer, never the engine. Direct letter shortcuts may jump to the same pages/actions, but must not create alternate business logic.
 
 A dashboard page may use the full terminal/window and may scroll when its content is larger than the viewport. Prefer a stable page frame: keep a concise page title/context and discoverable controls/footer fixed where practical, while the list/log/detail body scrolls. Lists such as tasks, chats, agents and activity preserve selection and scroll across live updates and resize. Editing/composer controls retain drafts and local navigation.
+
+On terminals that report mouse input, visible list rows and underlined shortcuts use the same actions as the keyboard, including Back and confirmations. The wheel scrolls or moves the selection without opening a row. A press on a different row or tile from the release is not a click. Terminals without mouse reporting remain keyboard-operable. To keep native selection without the terminal's selection modifier, set `PTBK_TERMINAL_POINTER=off`.
 
 Opening a page is inspection/navigation, not a lifecycle/task mutation. The narrowly defined chat-message seen acknowledgement uses the shared operation only on actual active display; opening other pages alone never resolves their requests/incidents. Actions on a page use shared engine/domain operations. Returning to the home screen preserves the operator's tile focus and reasonable local page state.
 

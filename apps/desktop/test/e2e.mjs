@@ -11,7 +11,7 @@ import { initializedProject, ptbk, waitFor } from '../../../test/helpers.mjs';
 const desktop = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const projectOrigin = 'https://desktop.localhost';
 
-/** Read the actual project WebContentsView, which has its own session and no preload. */
+/** Read the actual project WebContentsView, which has its own session and no shell preload. */
 async function inProject(application, expression) {
     return application.evaluate(({ webContents }, { origin, script }) => {
         const view = webContents.getAllWebContents().find((item) => item.getURL().startsWith(origin + '/'));
@@ -86,7 +86,9 @@ test('the bundled App opens real local projects, writes through the same API and
         args: [...(process.env.PTBK_DESKTOP_EXECUTABLE ? [] : [desktop]), '--lang=en-US', '--user-data-dir=' + profile],
         env: desktopEnv, colorScheme: null, timeout: 45000,
     });
-    t.after(() => application.close().catch(() => {}));
+    // A failed assertion must not leave a hanging Electron: Windows CI once spent 37 minutes in this close.
+    const electronProcess = application.process();
+    t.after(() => Promise.race([application.close(), new Promise((done) => setTimeout(done, 15000))]).catch(() => {}).finally(() => electronProcess.kill()));
     const shell = await application.firstWindow();
     if (process.platform === 'win32' && process.env.PTBK_DESKTOP_EXECUTABLE) {
         // Ask the Windows shell for the packaged EXE icon, as a pinned shortcut does with the app closed.
@@ -107,6 +109,27 @@ test('the bundled App opens real local projects, writes through the same API and
     const mounted = () => waitFor(() => inProject(application, "Boolean(document.querySelector('#root nav'))").catch(() => false), { timeoutMs: 30000, message: 'upstream engine UI mounted with its navigation' });
     await mounted();
     assert.equal(await inProject(application, 'typeof window.desktop'), 'undefined');
+    assert.equal(await inProject(application, 'typeof window.ptbkDesktopLiveBrowser.open'), 'function');
+    // The placeholder path is what the viewer opens during the initiating click, before the engine returns its ID.
+    const reservedId = 'c2fb5efd-7fed-4579-a40d-bdb230fbce61';
+    const reservedPath = `/browser/${reservedId}?window=1`;
+    await inProject(application, `(() => {
+        window.__ptbkTestPopup = window.open('about:blank', 'ptbk-live-browser-${reservedId}', 'popup,width=1200,height=800');
+        window.__ptbkTestPopup.location.replace(${JSON.stringify(reservedPath)});
+    })()`);
+    // The App router re-serializes the query as `?window=%221%22`; the desktop accepts both forms (viewerSession).
+    const viewerUrls = [projectOrigin + reservedPath, projectOrigin + `/browser/${reservedId}?window=%221%22`];
+    await waitFor(() => application.evaluate(({ BrowserWindow }, urls) => BrowserWindow.getAllWindows().some((window) => urls.includes(window.webContents.getURL())), viewerUrls),
+        { timeoutMs: 10000, message: 'the browser opens in a native window using the virtual project origin' });
+    const inspectPopup = (close) => application.evaluate(async ({ BrowserWindow }, { urls, close }) => {
+        const popup = BrowserWindow.getAllWindows().find((window) => urls.includes(window.webContents.getURL()));
+        const result = await popup.webContents.executeJavaScript('[typeof window.desktop, typeof window.ptbkDesktopLiveBrowser.open, typeof require]');
+        if (close) popup.close();
+        return result;
+    }, { urls: viewerUrls, close });
+    assert.deepEqual(await inspectPopup(true), ['undefined', 'function', 'undefined']);
+    await waitFor(() => inProject(application, 'window.__ptbkTestPopup.closed').catch(() => false),
+        { timeoutMs: 5000, message: 'the project view observes the native close button' });
     const summary = await inProject(application, "Promise.all(['/api/v1/me','/api/v1/engine'].map(path => fetch(path).then(r => r.json())))");
     assert.equal(summary[0].role, 'owner');
     assert.equal(summary[1].mode, 'local');

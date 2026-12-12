@@ -1,3 +1,5 @@
+- Share Chatter's latest project brief and its Discuss and Refresh actions with the signed Promptbook App UI. Support concise Markdown and Book references without opening a second report feed.
+
 - Reorganize the README: one Install table for npm, the Ubuntu one-liner, Windows, macOS and Android; everyday commands in Quickstart; persistence, attention and updates under Running in the background; the project folder layout and a documentation map. The README now shows real screenshots of the Promptbook App: the home, a chat, tasks and agents of a demo project the agents worked on.
 
 - Ask what Promptbook should help with during project setup, show an example and make it clear that a description is optional. The App and Console review show what will happen on confirmation without repeating the project name and folder.
@@ -14,6 +16,18 @@
 
 - Complete first-owner setup in the browser tab that paired the project, even when the installer runs over SSH or in PowerShell. The terminal still prints a fallback link and QR code.
 
+- Replace the Windows and macOS Computer Control window with a compact native capsule naming Promptbook and the active agent. Show a short pulse for agent clicks, and mirror Computer Control status and actions in the Desktop Console tray when it is running.
+
+- Try authorized provider sessions and project Wallet logins without opening an owner request on a dead-end sign-in route. Ask for the missing protected step from the original service after checking alternatives. Use a uniquely matched, fresh email verification code from an already signed-in Gmail session in the project browser when the Wallet can verify the match.
+
+- Add file paste and drop to App chat and the browser setup brief. Chat uploads become ordinary project chat assets once sent; the Console accepts copied file lists and terminal drops, and the native setup wizard accepts pasted or dropped files without adding a button.
+
+- Watch or take over a task’s browser tab from its chat or task. The engine can keep an unfinished draft open in the very same tab while the user reviews it. Closing the viewer does not return control, and continuing never treats a handoff as permission to submit.
+
+- Build the private App UI for each tagged desktop release. GitHub Actions was treating the release tag as the selector value, sending Windows and macOS installer builds to a base-branch artifact that did not exist.
+
+- Publish the Book VS Code extension to the Marketplace again. `npm audit fix --force` had downgraded `@vscode/vsce` to 3.9.1, which has no trusted publishing (`--oidc`), so the `vscode-extension` job of every release from 0.119.0-171 to 0.119.0-174 failed. vsce is back on 4.x, its vulnerable `minimatch` is overridden to a fixed version, and a release test keeps vsce at 4 or newer.
+
 - Stop releasing the Android app. The release workflow no longer builds or publishes the APK; its job stays commented out in `publish.yml`.
 
 - Use the current blue Promptbook mark for Windows Setup and the installed CLI shortcuts.
@@ -24,6 +38,7 @@
 
 - Check npm for engine updates even with queued work or paused projects. Show the running and offered versions in the App and Console, and request a one-time update with `ptbk update` or **Install once** without changing `updates.isAutoUpdateEnabled` in `ptbk.json`. Stable engines do not offer prereleases.
 
+- Give the App's Wallet browser popup a viewport that follows its content area, more responsive hover and pointer input matched to the displayed frame, and Back, Forward, Reload and address navigation within the sign-in scope. The installed app uses the same controls over the private local engine pipe. Older Apps retain the existing protocol.
 - Show readable tool activity in Console chats, with the original tool name next to it and no tool arguments in the progress line.
 - Start releases sooner on GitHub's 20-job free plan. The release check runs Windows on Node.js 24 only (Node.js 22 is still checked on Linux), which removes five of its ~26 jobs, and the version commit no longer repeats the Android branch check. 0.119.0-161 waited more than 30 minutes for runners held by pull-request checks.
 - Shorten the release check's slowest jobs. Linux on Node.js 24 runs in two shards (12.5 minutes unsplit, the slowest job of 0.119.0-162), and the shard balance uses current test durations: the slowest of the five Windows shards had 25% more tests than the average. The first macOS shard gets fewer tests for its other checks; it finished 3 minutes after the second.
@@ -41,6 +56,7 @@
 - Import the running engine’s @Manual and @Specs knowledge into agents, chats and tasks. Browse both in the CLI Console and preview an agent’s recursively resolved draft with Ctrl+R. The built-in names take precedence in existing projects too. Same-named project Books get a diagnostic and their files remain available for renaming.
 - Show the App address of a paired project in the global Console, including in raw output. Press O to open the selected project's address in the browser.
 - Show the App's 5×5 project fingerprint beside its text code in the terminal during pairing and owner setup, on the App page in the Console, and in App connection status. The pattern is still readable without color. Raw and JSON output are unchanged.
+- Open Console tiles and list rows with a single click, use the wheel to scroll, and click visible shortcuts in the Console, chat and Book editor. Keyboard navigation and existing confirmations still work.
 - Recover unresponsive headless project browsers automatically when the managed profile can be restarted without interrupting another task, project or a user's tab. Existing browser sessions remain in the profile.
 - Give the paired App editor the current engine's Book keywords and MODEL vocabulary, without loading the CLI package in the browser.
 - Keep release checks moving. Pushes that only change project reports, tasks or chats no longer queue full CI. Windows checks run the native helper test once per Node version, and only the installer checks run again when App main changes. The engine can publish while those installers revalidate. Stuck test shards now have a 30-minute job limit instead of an hour.

@@ -1,6 +1,6 @@
 {
     "name": "ptbk",
-    "version": "0.119.0-172",
+    "version": "0.119.0-176",
     "description": "Autonomous AI agendas on your machine. Readable agents, your choice of models, and Git history under your control.",
     "private": false,
     "promptbookVps": [
@@ -63,7 +63,7 @@
         "@shikijs/langs": "4.6.0",
         "@types/node": "22.20.5",
         "@types/vscode": "1.85.0",
-        "@vscode/vsce": "^3.9.1",
+        "@vscode/vsce": "4.1.1",
         "@xterm/xterm": "6.0.0",
         "cspell": "9.0.2",
         "esbuild": "0.28.2",
@@ -107,5 +107,10 @@
     },
     "optionalDependencies": {
         "@lydell/node-pty": "1.2.0-beta.18"
+    },
+    "overrides": {
+        "@vscode/vsce": {
+            "minimatch": "11.0.12"
+        }
     }
 }

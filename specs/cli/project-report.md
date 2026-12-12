@@ -8,7 +8,7 @@ Chatter is the project's **spokesperson**: the normal conversational gateway and
 
 Store briefs in root **`report.book`**, a normal Chat Book declared **`CHAT Report`** with **`CHAT MEMBER @Chatter`** alone. This explicit exception uses a stable undated name and root location rather than conventional date-named `chats/` storage. It is a one-agent report feed, not self-consultation, a human thread, a task or a fourth Book kind.
 
-Append each brief as a timestamped `CHAT MESSAGE @Chatter ...`. Preserve every previous brief in source order; never overwrite the last paragraph or rely on Git alone for history. No compaction/cleanup is required now, even with a very large Book. Save promptly and commit with ordinary scoped Chatter/chat persistence and Chat-Name/source provenance, independently of traces.
+Append each brief as a timestamped `CHAT MESSAGE @Chatter ...`. Preserve every previous brief in source order; never overwrite the last brief or rely on Git alone for history. No compaction/cleanup is required now, even with a very large Book. Save promptly and commit with ordinary scoped Chatter/chat persistence and Chat-Name/source provenance, independently of traces.
 
 ```book
 CHAT Report
@@ -23,7 +23,7 @@ The effective brief is the **last complete Chatter report message**, parsed thro
 
 ## Generation independent of viewers
 
-Write one short paragraph, normally two to four concise sentences: meaningful overall situation, important results/current work, next expected step and whether useful human action is needed. Explain the project meaning of technical waits instead of merely echoing idle/counters/errors. Adapt content to the project, preserve material blockers and never invent progress or routine human requests.
+Write a concise Markdown brief, normally two to four concise sentences: meaningful overall situation, important results/current work, next expected step and whether useful human action is needed. Explain the project meaning of technical waits instead of merely echoing idle/counters/errors. Adapt content to the project, preserve material blockers and never invent progress or routine human requests. Prefer a paragraph, using emphasis, a short list or a small table where clearer. Use exact Book references for known agents, tasks and chats, without inventing targets.
 
 Ordinary recurring Chatter work generates at a bounded persisted cadence; important results/direction changes and blocker appearance/resolution can bring it forward. Exact interval/debounce is an implementation choice. Coalesce overlapping timer/event/manual requests into one applicable generation. Failed generation or report persistence uses shared [progressive waiting](../concepts/progressive-waiting.md), including relevant source/tool changes; regular successful report cadence is separate from recovery backoff. A failed commit retries persistence without generating another brief. Use ordinary capacity, tools, ownership, retries, usage and Git; no independent scheduler or paid busy loop. Missing resources remain an honest wait.
 
@@ -33,7 +33,7 @@ Opening/closing/refreshing a dashboard and running status trigger **no generatio
 
 Discuss report creates a **new ordinary chat in `chats/`** with normal generated name and User/Chatter membership. Its first persisted Chatter message contains the displayed brief's exact text, with original report timestamp/source provenance. It is a fixed snapshot even when another brief arrives. Let User respond; make no model call merely to repeat the report.
 
-Do not reopen the latest Chatter thread, copy the whole report history or append User replies to `report.book`. First-User-message MODEL routing happens normally before the first newly generated reply. Separate discussions are distinct threads; existing threads can be reopened explicitly.
+Do not reopen the latest Chatter thread, copy the whole report history or append User replies to `report.book`. First-User-message MODEL routing happens normally before the first newly generated reply. The signed App API requires project management and chat read/write permissions to start a discussion. Report-linked conversations remain accessible only to project managers on that API. Separate discussions are distinct threads; existing threads can be reopened explicitly.
 
 ## Acceptance outcomes
 

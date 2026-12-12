@@ -7,7 +7,8 @@ import type { TunnelStream } from '../tunnel/relay-link.js';
 import { CertificateManager, type CertificateSourceKind, type CertificateView } from './certificates.js';
 import { refuseUpgrade } from '../../common/websocket.js';
 import type { WalletLive } from './wallet-live.js';
-import { api } from '../../vendor/app-platform.js';
+import type { BrowserLive } from './browser-live.js';
+import { walletLiveChannelId } from './wallet-live-browser.js';
 import { Gateway, sessionToken, withSecurityHeaders, contractProblem, type GatewayOptions } from './gateway.js';
 import { TlsTerminator, type SecureConnectionInfo } from './tls.js';
 import type { TestTlsOptions } from '../net.js';
@@ -30,6 +31,7 @@ export type EngineOriginOptions = Omit<GatewayOptions, 'log'> & {
     /** The App data directory (certificates, ACME account, access state). */
     readonly directory: string;
     readonly walletLive?: WalletLive;
+    readonly browserLive?: BrowserLive;
     /** The engine's hostname (`<engineId>.<engine domain>`). */
     readonly hostname: string;
     readonly certificateSource: CertificateSourceKind;
@@ -129,14 +131,14 @@ export class EngineOrigin {
         this.http.on('upgrade', (request, socket, head) => {
             const connection = this.connections.get(request.socket);
             const host = request.headers.host;
-            const prefix = api.ENGINE_API_PREFIX + '/live-sessions/';
-            const id = request.url?.startsWith(prefix) ? /^([a-zA-Z0-9_-]+)\/channel$/.exec(request.url.slice(prefix.length))?.[1] : undefined;
-            if (!options.walletLive || !id) return refuseUpgrade(socket,404,'Not Found');
+            const id = walletLiveChannelId(request.url);
+            const live = id && options.browserLive?.owns(id) ? options.browserLive : options.walletLive;
+            if (!live || !id) return refuseUpgrade(socket,404,'Not Found');
             if (!connection || host?.split(':')[0] !== connection.hostname || host !== options.hostname || request.method !== 'GET' ||
                 head.length || request.headers.origin !== 'https://' + host || request.headers.upgrade?.toLowerCase() !== 'websocket') return refuseUpgrade(socket,403,'Forbidden');
             const token = sessionToken(request.headers.cookie ?? null);
             const client = {ip:connection.clientIp, userAgent:(request.headers['user-agent'] ?? '').slice(0,512)};
-            options.walletLive.upgrade(id,request,socket,()=>token ? options.access.authenticate(token,client) : undefined);
+            live.upgrade(id,request,socket,()=>token ? options.access.authenticate(token,client) : undefined);
         });
         this.http.on('clientError', (_error, socket) => socket.destroy());
         this.terminator = new TlsTerminator({

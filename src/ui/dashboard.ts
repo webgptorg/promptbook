@@ -4,17 +4,20 @@ import { traceBasenameOf } from '../tasks/identity.js';
 import { spawn } from 'node:child_process';
 import type { SessionClientLaunch, SessionEntryView } from '../harness/sessions.js';
 import { errorMessage } from '../common/errors.js';
-import { terminalSafe } from './ansi.js';
+import { stringWidth, terminalSafe } from './ansi.js';
 import { clockTime, formatShortTime } from '../common/time.js';
 import { keepAwakeModeLabel } from './keep-awake.js';
 import { formatBytes, formatMiB, type CachePreview, type SwapPlan } from '../engine/health.js';
 import type { ServiceSnapshot } from '../engine/snapshot.js';
 import type { ChatAgentChoice } from '../chats/service.js';
 import { runChatClient, type ChatSource } from './chat-client.js';
+import { handoffLine, liveBrowserHandoff, snapshotBrowserHandoffs, TerminalBrowserHandoffs, waitingChatTargets } from './browser-handoffs.js';
+import { remoteTerminal } from '../harness/voice.js';
 import { singleLineVisual } from './badges.js';
 import { appSummaryLine } from './app-connection.js';
 import { KeyboardSession, type KeyEvent, type PointerInput } from './keys.js';
 import { FullScreen } from './screen.js';
+import { pointerLegend, PointerTargets, type PointerLegendPainter, type PointerTarget } from './pointer-targets.js';
 import { lifecycleActions } from './details.js';
 import { briefText, fitLegend, homeLayout, homeTiles, renderHome, renderPage, tileAttention, type HomeTile } from './dashboard-home.js';
 import {
@@ -56,7 +59,7 @@ import { symbols, type TerminalProfile } from './terminal.js';
 import { TitleAnimation, type DashboardTitleContext } from './terminal-title.js';
 import { projectStatusMarker } from './terminal-title.js';
 import { ProjectClient } from './project-client.js';
-import { CANCELLED, POINTER_PICK_HINT, composeText, inputLine, matchesFilter, selectOne, windowAround } from './prompts.js';
+import { CANCELLED, composeText, inputLine, matchesFilter, selectOne, windowAround } from './prompts.js';
 import { openInBrowser } from '../common/open-url.js';
 import type { TabControlView } from '../browser/tab-control.js';
 import type { FeatureSurfaceState } from './feature-server.js';
@@ -146,6 +149,11 @@ export function plainDifference(previous: ServiceSnapshot | undefined, next: Ser
         if (!previousWaiting.has(`${chat.name}\u0000${chat.messages}`)) {
             lines.push(`ATTENTION ${chat.awaiting?.sender ?? chat.agent ?? 'An agent'} waits for you in {${chat.name}}: ${(chat.awaiting?.text ?? '').split('\n')[0]} (answer with: ptbk answer "${chat.name}" "<answer>")`);
         }
+    }
+    const previousHandoffs = new Map((previous ? snapshotBrowserHandoffs(previous) ?? [] : []).map((handoff) => [handoff.id, handoff.state]));
+    for (const handoff of snapshotBrowserHandoffs(next) ?? []) {
+        if (previousHandoffs.get(handoff.id) === handoff.state || (!previous && !liveBrowserHandoff(handoff))) continue;
+        lines.push(`Browser handoff · ${handoffLine(handoff, true)}${handoff.chat && liveBrowserHandoff(handoff) ? ` · open the chat {${handoff.chat}} in the App or interactive CLI` : ''}`);
     }
     return lines;
 }
@@ -239,8 +247,8 @@ const ENDED_VISIBLE_MS = 1500;
 /**
  * Runs the live terminal dashboard until the user leaves or the service ends.
  *
- * The root is the no-scroll home screen of compact tiles; Enter (or a letter shortcut) opens a domain page that takes
- * over the surface, and Escape returns. Focus is the operator's cursor and is never moved by attention. Leaving (Q,
+ * The root is the no-scroll home screen of compact tiles; clicking a tile or pressing Enter opens its domain page.
+ * Escape returns, and the same controls are available with the keyboard. Focus is never moved by attention. Leaving (Q,
  * Ctrl+C, root Escape) never stops an attached service. An owning view (foreground start) instead requests a graceful
  * stop and stays until the engine ends; a second Ctrl+C there is an explicit force stop.
  *
@@ -249,6 +257,7 @@ const ENDED_VISIBLE_MS = 1500;
 export async function runDashboard(terminal: TerminalProfile, source: DashboardSource, initialView?: HomeTile): Promise<'left' | 'ended'> {
     if (!terminal.pretty || !terminal.interactive) return await runPlainDashboard(terminal, source);
     const screen = new FullScreen();
+    const pointer = new PointerTargets();
     const marks = symbols(terminal.unicode);
     const { style } = terminal;
     let snapshot = await source.snapshot();
@@ -271,6 +280,8 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
     let plain = false;
     let ownerStopRequested = false;
     let connectionLost: string | undefined;
+    /** The identity of the current view, independent of animation and data refreshes. */
+    const viewIdentity = (): object | string => overlay ?? pages.at(-1) ?? (reportPrefix ? 'report' : 'home');
     // Viewer-local attention: a changed key is a new item; it blinks until the operator is clearly active here.
     const attention = new Map<HomeTile, { key: string; since: number; seen: boolean }>();
     let keyCount = 0;
@@ -331,11 +342,13 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
 
     /** Home keys in priority order; as many as fit the width are shown. */
     const homeLegend = (): string => {
+        if (reportPrefix) return fitLegend(['Esc back', 'D discuss', 'R refresh brief', 'O full brief'], terminal.columns());
         const pause = lifecycleActions(snapshot).find((action) => action.key === 'P');
         const leaving = source.owning ? (ownerStopRequested ? 'Ctrl+C force stop' : 'Q stop & quit') : 'Q leave';
         return fitLegend(
             [
-                '←↑↓→ Enter open',
+                '←↑↓→ move',
+                terminal.pointer ? 'Enter or click to open' : 'Enter open',
                 ...(snapshot.chats.waiting.length ? ['A answer'] : []),
                 leaving,
                 'C chat',
@@ -365,15 +378,13 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
         return picker.agents.filter((agent) => agent.group !== 'chatter' && (!query || matchesFilter(`${agent.name} ${agent.description ?? ''}`, query))).map((agent) => ({ label: agent.name, agent }));
     };
 
-    /** Where the new-chat picker last drew its choices, for the pointer. */
-    let pickerRows: { readonly row: number; readonly first: number; readonly count: number } | undefined;
-
     /** The modal step as a page body. */
     const overlayBody = (step: Overlay): { title: string; context: string; body: string[]; anchor?: number; legend: string; choices?: { readonly bodyRow: number; readonly first: number; readonly count: number } } => {
         const pointer = (focused: boolean): string => (focused ? style.accent(marks.pointer) : ' ');
-        if (step.kind === 'confirm') return { title: 'Confirm', context: 'A consequential action needs your confirmation', body: [style.bold(step.question), ...(step.details ?? [])], legend: ' Y confirm · N/Esc keep things as they are' };
+        if (step.kind === 'confirm') return { title: 'Confirm', context: 'A consequential action needs your confirmation', body: [style.bold(step.question), ...(step.details ?? [])], legend: ' Esc cancel · Y confirm' };
         if (step.kind === 'session-entry') {
             const choices = sessionEntryChoices(step);
+            const bodyRow = (step.stage === 'shared' ? 1 : 0) + (step.stage !== 'entry' ? 3 : 0);
             return {
                 title: 'Enter this session',
                 context: step.stage === 'shared' ? 'Both you and Promptbook could send inputs to this session' : 'Nothing happens unless you choose so',
@@ -383,7 +394,9 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                     ...choices.map((choice, index) => `${pointer(index === step.focus)} ${choice.label}${choice.reason ? style.muted(` — ${choice.reason}`) : ''}`),
                     ...(step.note ? ['', style.warning(step.note)] : []),
                 ],
-                legend: ' ↑↓ choose · Enter confirm · Esc cancel',
+                anchor: bodyRow + step.focus,
+                choices: { bodyRow, first: 0, count: choices.length },
+                legend: ' Esc cancel · ↑↓ choose · Enter confirm',
             };
         }
         if (step.kind === 'tool-in-use') {
@@ -402,6 +415,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
         const choices = pickerChoices(step);
         const chatter = step.agents.some((agent) => agent.group === 'chatter');
         const { start, end } = windowAround(choices.length, step.focus, AGENT_PICKER_ROWS);
+        const bodyRow = (chatter ? 0 : 1) + (step.stage === 'all' ? 1 : 0) + (start > 0 ? 1 : 0);
         const rows = choices
             .slice(start, end)
             .map(
@@ -418,8 +432,9 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                 ...(choices.length ? rows : [style.muted('  No agent matches the filter.')]),
                 ...(end < choices.length ? [style.muted(`  ↓ ${choices.length - end} more`)] : []),
             ],
-            legend: `${step.stage === 'entry' ? ' ↑↓ choose · Enter confirm (Chatter is the default) · Esc cancel' : ' ↑↓ choose · Enter open a new chat · Esc back'}${terminal.pointer ? ` · ${POINTER_PICK_HINT}` : ''}`,
-            choices: { bodyRow: (chatter ? 0 : 1) + (step.stage === 'all' ? 1 : 0) + (start > 0 ? 1 : 0), first: start, count: end - start },
+            anchor: choices.length ? bodyRow + step.focus - start : undefined,
+            legend: step.stage === 'entry' ? ' Esc cancel · ↑↓ choose · Enter confirm (Chatter is the default)' : ' Esc back · ↑↓ choose · Enter open a new chat',
+            choices: { bodyRow, first: start, count: end - start },
         };
     };
 
@@ -429,31 +444,101 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
      */
     const viewers = new Map<string, { relay: TabSurfaceRelay; state: FeatureSurfaceState }>();
 
-    const pageContext = (): PageContext => ({ snapshot, terminal, frame, inventory, owning: source.owning, viewers: new Map([...viewers].map(([id, entry]) => [id, { url: entry.relay.url, state: entry.state }])), tabControl: Boolean(source.tabs) });
+    const remoteHandoff = remoteTerminal(process.env);
+    const browserHandoffs = source.tabs && !remoteHandoff ? new TerminalBrowserHandoffs(source.tabs, () => draw()) : undefined;
+    let taskHandoffBusy = false;
+    const pageContext = (): PageContext => ({
+        snapshot, terminal, frame, inventory, owning: source.owning,
+        viewers: new Map([...viewers].map(([id, entry]) => [id, { url: entry.relay.url, state: entry.state }])),
+        tabControl: Boolean(source.tabs),
+        taskBrowserHandoffs: Boolean(source.tabs && snapshotBrowserHandoffs(snapshot)),
+        browserHandoffLink: (id) => browserHandoffs?.waitingLink(id),
+    });
 
     const draw = (): void => {
         if (plain || nested) return;
         const attentionCount = attention.size;
-        // Only an open picker takes the pointer: pages stay free for native text selection and scrollback.
-        keyboard.trackPointer(terminal.pointer === true && overlay?.kind === 'agents');
-        if (overlay) {
-            const body = overlayBody(overlay);
-            const rendered = renderPage(snapshot, terminal, { ...body, scroll: 0, feedback, connectionLost, attention: attentionCount });
-            pickerRows = body.choices && { ...body.choices, row: rendered.bodyRow + body.choices.bodyRow };
-            screen.draw(rendered.lines);
+        const view = viewIdentity();
+        const targets: PointerTarget[] = [];
+        const paintLegend: PointerLegendPainter | undefined = terminal.pointer ? (legend, bounds) => pointerLegend(legend, bounds, style, targets, onKey) : undefined;
+        const displayed = terminal.pointer ? (): void => {
+            if (!nested && !plain && viewIdentity() === view) pointer.show(view, targets);
+        } : undefined;
+        /** Translates a body line to a hit target only if that part of the list was drawn. */
+        const bodyTarget = (rendered: ReturnType<typeof renderPage>, bodyRow: number, id: string, activate: () => void): void => {
+            const offset = bodyRow - rendered.scroll;
+            if (offset < 0 || offset >= rendered.bodyRows) return;
+            const row = rendered.bodyRow + offset;
+            const width = Math.min(terminal.columns(), stringWidth(terminalSafe(rendered.lines[row] ?? '')));
+            targets.push({ row, column: 0, width, height: 1, id, activate });
+        };
+        const step = overlay;
+        if (step) {
+            const body = overlayBody(step);
+            const rendered = renderPage(snapshot, terminal, { ...body, scroll: 0, feedback, connectionLost, attention: attentionCount }, paintLegend);
+            if (terminal.pointer && body.choices && (step.kind === 'agents' || step.kind === 'session-entry')) {
+                const choices = step.kind === 'agents' ? pickerChoices(step) : sessionEntryChoices(step);
+                for (let offset = 0; offset < body.choices.count; offset++) {
+                    const index = body.choices.first + offset;
+                    bodyTarget(rendered, body.choices.bodyRow + offset, `choice:${step.stage}:${choices[index]?.label}`, () => {
+                        step.focus = index;
+                        onKey({ type: 'key', name: 'enter' });
+                    });
+                }
+            }
+            if (terminal.pointer && step.kind === 'tool-in-use') {
+                bodyTarget(rendered, 1, 'save-in-use', () => onKey({ type: 'text', text: '1' }));
+                bodyTarget(rendered, 2, 'stop-in-use', () => onKey({ type: 'text', text: '2' }));
+            }
+            screen.draw(rendered.lines, undefined, undefined, displayed);
             return;
         }
         const page = pages[pages.length - 1];
         if (page) {
-            keepSelection(page, pageContext());
-            const built = pageBody(page, pageContext());
-            const rendered = renderPage(snapshot, terminal, { ...built, legend: ` ${built.legend}`, scroll: page.scroll, feedback, connectionLost, attention: attentionCount });
+            const context = pageContext();
+            keepSelection(page, context);
+            const choices: Array<{ row: number; index: number }> = [];
+            const built = pageBody(page, context, terminal.pointer ? (row, index) => choices.push({ row, index }) : undefined);
+            // Back stays on screen even when a long page legend cannot fit.
+            const legend = terminal.pointer && built.legend.endsWith(' · Esc back') ? `Esc back · ${built.legend.slice(0, -' · Esc back'.length).trimStart()}` : built.legend;
+            const rendered = renderPage(snapshot, terminal, { ...built, legend: ` ${legend}`, scroll: page.scroll, feedback, connectionLost, attention: attentionCount }, paintLegend);
+            if ('focus' in page && targets.length) {
+                // A refresh may replace the focused item. A pending click must not apply its shortcut to the new one.
+                const selected = page.selected;
+                for (const [index, target] of targets.entries()) targets[index] = {
+                    ...target,
+                    id: `${target.id}:focus:${selected ?? ''}`,
+                    activate: () => { if (page.selected === selected) target.activate(); },
+                };
+            }
+            if (choices.length) {
+                const keys = pageItemKeys(page, context);
+                for (const { row, index } of choices) {
+                    const key = keys[index];
+                    if (key !== undefined) bodyTarget(rendered, row, `item:${key}`, () => openPageItem(page, key));
+                }
+            }
+            if (terminal.pointer && page.kind === 'tasks' && page.selected) {
+                const reference = page.selected;
+                for (const { row, id } of built.browserHandoffRows ?? []) bodyTarget(rendered, row, `browser-handoff:${reference}:${id ?? ''}`, () => {
+                    if (page.selected === reference) void takeTaskTab(reference, id);
+                });
+            }
             page.scroll = rendered.scroll;
-            screen.draw(rendered.lines, undefined, page.kind === 'file' ? fileImageOverlay(page.view, terminal, rendered) : undefined);
+            screen.draw(rendered.lines, undefined, page.kind === 'file' ? fileImageOverlay(page.view, terminal, rendered) : undefined, displayed);
             return;
         }
         const controlNote = source.owning && ownerStopRequested && snapshot.service.state === 'stopping' ? 'This view closes when the engine has stopped.' : undefined;
-        screen.draw(renderHome(snapshot, terminal, { focus, attention: attentionView(), frame, legend: homeLegend(), feedback, connectionLost, controlNote }));
+        const lines = renderHome(snapshot, terminal, { focus, attention: attentionView(), frame, legend: homeLegend(), feedback, connectionLost, controlNote }, paintLegend && {
+            legend: paintLegend,
+            tile: (tile, bounds) => targets.push({ ...bounds, id: `tile:${tile}`, activate: () => {
+                if (!homeTiles(snapshot).includes(tile)) return;
+                countKey();
+                reportPrefix = false;
+                openTile(tile);
+            } }),
+        });
+        screen.draw(lines, undefined, undefined, displayed);
     };
 
     /** The choices of the open question of a session entry; the first one is always the harmless default. */
@@ -567,6 +652,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
 
     const leave = (reason: 'left' | 'ended'): void => {
         watching.abort();
+        pointer.clear();
         keyboard.stop();
         screen.leave();
         animation();
@@ -742,9 +828,10 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
     const openChat = async (target: Parameters<typeof runChatClient>[2]): Promise<void> => {
         overlay = undefined;
         nested = true;
+        pointer.clear();
         keyboard.stop();
         try {
-            await runChatClient(terminal, source.chats, target, { embedded: true, screen, projectClient });
+            await runChatClient(terminal, source.chats, target, { embedded: true, screen, projectClient, browserHandoffs });
         } catch (error) {
             feedback = `Chat failed: ${errorMessage(error)}`;
         } finally {
@@ -759,6 +846,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
     /** Opens a real Book source in the shared editor (Enter newline, Ctrl+S save); Esc returns here, drafts kept. */
     const openBook = async (target: { readonly reference?: string; readonly path?: string }, mode: { readonly readOnly?: boolean } = {}): Promise<void> => {
         nested = true;
+        pointer.clear();
         keyboard.stop();
         try {
             await runBookEditor(terminal, source.books, target, { screen, drafts, embedded: true, readOnly: mode.readOnly });
@@ -813,14 +901,15 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
 
     /** A: the conversation of the most urgent (focused) agent waiting for the user, with its real author. */
     const openWaiting = (): void => {
-        const chat = snapshot.chats.waiting[focusRequest] ?? snapshot.chats.waiting[0];
+        const waiting = waitingChatTargets(snapshot);
+        const chat = waiting[focusRequest] ?? waiting[0];
         if (!chat) {
-            notify('No agent is waiting for you.');
+            notify('No agent is waiting for you in a chat.');
             return;
         }
         const item = attention.get('chats');
         if (item) item.seen = true;
-        void openChat({ kind: 'existing', name: chat.name });
+        void openChat({ kind: 'existing', name: chat });
     };
 
     /** C: a new chat — Chat with Chatter (default) or Choose another agent. */
@@ -890,6 +979,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
     /** Runs prompts outside the live view (the dashboard returns afterwards; nothing changes when it is cancelled). */
     const outside = async <T>(form: () => Promise<T | undefined>): Promise<T | undefined> => {
         nested = true;
+        pointer.clear();
         keyboard.stop();
         screen.leave();
         try {
@@ -904,6 +994,21 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
             nested = false;
             title.refresh(true);
             draw();
+        }
+    };
+
+    /** Opens the browser handoff actions of exactly the selected task. */
+    const takeTaskTab = async (task: string, id?: string): Promise<void> => {
+        if (taskHandoffBusy) return;
+        if (!browserHandoffs) return notify(remoteHandoff ? 'Open this task in the App to control a tab from another computer.' : 'Browser tabs require a local terminal attached to a running engine.');
+        taskHandoffBusy = true;
+        try {
+            const result = await browserHandoffs.choose(terminal, { task }, outside, id);
+            if (result) notify(result);
+        } catch (error) {
+            notify(`Browser tabs: ${errorMessage(error)}`);
+        } finally {
+            taskHandoffBusy = false;
         }
     };
 
@@ -1372,6 +1477,8 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
 
     /** Keys of the open page (its own arrows, Enter and letters; Escape returns one level). */
     const pageKey = (page: DashboardPage, event: KeyEvent): void => {
+        // The raw parser names Space; the tool handler also uses the character for its shortcut.
+        if (event.type === 'key' && event.name === 'space' && (page.kind === 'tools' || page.kind === 'tool')) return pageKey(page, { type: 'text', text: ' ' });
         const context = pageContext();
         keepSelection(page, context);
         const keys = pageItemKeys(page, context);
@@ -1601,6 +1708,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                 else if (key === 'w') page.showSupporting = !page.showSupporting;
                 else if (key === 'x') page.filter = {};
                 else if (key === 't') void chatWith('Tasker');
+                else if (key === 'b' && task && context.taskBrowserHandoffs) void takeTaskTab(task.ref);
                 // Only a task with a project source has a Book to edit (an engine-owned task has none).
                 else if (key === 'e' && task?.source) void openBook({ path: task.source });
                 else if (key === 'o' && task?.source && task.kind !== 'engine' && traceBasenameOf(task.source)) {
@@ -1771,18 +1879,45 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
         draw();
     };
 
-    /** The pointer in the new-chat picker: a press focuses a choice and a press on the focused choice confirms it. */
-    const pickerPointer = (picker: AgentPicker, event: PointerInput): void => {
-        if (event.action !== 'press') {
-            picker.focus = Math.max(0, Math.min(pickerChoices(picker).length - 1, picker.focus + (event.action === 'wheel-up' ? -1 : 1)));
-            return draw();
+    /** Re-resolves a clicked list row by its identity before using the same operation as Enter. */
+    const openPageItem = (page: DashboardPage, key: string): void => {
+        if (!('focus' in page) || pages.at(-1) !== page || overlay) return;
+        const index = pageItemKeys(page, pageContext()).indexOf(key);
+        if (index < 0) return;
+        const followsFocus = (page.kind === 'tasks' || page.kind === 'agents') && page.detail && key !== page.selected;
+        page.focus = index;
+        page.selected = key;
+        if (followsFocus) {
+            countKey();
+            draw();
+        } else onKey({ type: 'key', name: 'enter' });
+    };
+
+    /** Scrolls the text or the current list, without wrapping at the ends or opening a row. */
+    const onPointer = (event: PointerInput): void => {
+        if (event.action === 'press' || event.action === 'release') {
+            pointer.click(event, viewIdentity());
+            return;
         }
-        const offset = pickerRows ? event.row - pickerRows.row : -1;
-        if (!pickerRows || offset < 0 || offset >= pickerRows.count) return;
-        const index = pickerRows.first + offset;
-        if (index === picker.focus) return overlayKey(picker, { type: 'key', name: 'enter' });
-        picker.focus = index;
-        draw();
+        pointer.cancel();
+        const delta = event.action === 'wheel-up' ? -1 : 1;
+        if (overlay?.kind === 'agents' || overlay?.kind === 'session-entry') {
+            const count = (overlay.kind === 'agents' ? pickerChoices(overlay) : sessionEntryChoices(overlay)).length;
+            if (overlay.focus + delta < 0 || overlay.focus + delta >= count) return;
+        } else if (overlay || !pages.length) return;
+        else {
+            const page = pages.at(-1)!;
+            if ('focus' in page && !(page.kind === 'harnesses' && page.detail)) {
+                const count = pageItemKeys(page, pageContext()).length;
+                if (count && (page.focus + delta < 0 || page.focus + delta >= count)) return;
+            }
+            if (page.kind === 'harnesses' && page.detail) {
+                page.scroll = Math.max(0, page.scroll + delta);
+                draw();
+                return;
+            }
+        }
+        onKey({ type: 'key', name: delta < 0 ? 'up' : 'down' });
     };
 
     /** Keys of the home screen: tiles, letter shortcuts to the same pages/operations, and leaving. */
@@ -1793,6 +1928,11 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                 return;
             }
             if (event.name === 'escape') {
+                if (reportPrefix) {
+                    reportPrefix = false;
+                    notify('');
+                    return;
+                }
                 // Escape at the home screen closes only this viewer (an owning view stops its engine gracefully).
                 if (source.owning) ownerQuit(false);
                 else leave('left');
@@ -1817,10 +1957,12 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
             case 'a':
                 openWaiting();
                 return;
-            case 'n':
-                focusRequest = snapshot.chats.waiting.length ? (focusRequest + 1) % snapshot.chats.waiting.length : 0;
-                notify(snapshot.chats.waiting.length ? `A opens {${snapshot.chats.waiting[focusRequest]!.name}}.` : 'No agent is waiting for you.');
+            case 'n': {
+                const waiting = waitingChatTargets(snapshot);
+                focusRequest = waiting.length ? (focusRequest + 1) % waiting.length : 0;
+                notify(waiting.length ? `A opens {${waiting[focusRequest]}}.` : 'No agent is waiting for you in a chat.');
                 return;
+            }
             case 'c':
                 void startNewChat();
                 return;
@@ -1881,11 +2023,14 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                 plain = !plain;
                 projectClient.suspend(plain);
                 if (plain) {
+                    pointer.clear();
+                    keyboard.trackPointer(false);
                     title.stop();
                     screen.leave();
                     process.stdout.write(plainDifference(undefined, snapshot).map(plainLine).join(''));
                     process.stdout.write(plainLine('Plain presentation; press O for the dashboard.'));
                 } else {
+                    keyboard.trackPointer(terminal.pointer === true, { releases: true });
                     title.start();
                     screen.enter();
                     screen.invalidate();
@@ -1898,10 +2043,9 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
     };
 
     const onKey = (event: KeyEvent): void => {
-        if (event.type === 'pointer') {
-            if (overlay?.kind === 'agents') pickerPointer(overlay, event);
-            return;
-        }
+        if (nested) return;
+        if (event.type === 'pointer') return onPointer(event);
+        pointer.cancel();
         // Shortcuts typed faster than one read arrive as one text chunk: each character is its own key here (the
         // picker's filter takes typed text whole).
         if (event.type === 'text' && [...event.text].length > 1 && overlay?.kind !== 'agents') {
@@ -1927,11 +2071,13 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
 
     const keyboard = new KeyboardSession(onKey);
     const onResize = (): void => {
+        pointer.clear();
         screen.invalidate();
         // A different geometry keeps the focused tile; it only rearranges the grid.
         draw();
     };
     screen.enter();
+    keyboard.trackPointer(terminal.pointer === true, { releases: true });
     keyboard.start();
     if (initialView && homeTiles(snapshot).includes(initialView)) openTile(initialView);
     process.stdout.on('resize', onResize);
@@ -1962,7 +2108,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                 if (plain) process.stdout.write(plainDifference(previous, next).map(plainLine).join(''));
                 previous = next;
                 snapshot = next;
-                if (focusRequest >= snapshot.chats.waiting.length) focusRequest = 0;
+                if (focusRequest >= waitingChatTargets(snapshot).length) focusRequest = 0;
                 if (!homeTiles(snapshot).includes(focus)) focus = 'harnesses';
                 // A page of a domain that disappeared (autosync turned off) returns to the home screen.
                 if (pages.some((page) => page.kind === 'sync') && !snapshot.sync) pages.length = 0;
@@ -1999,6 +2145,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
     const reason = await done;
     finished = undefined;
     // The viewers end with this dashboard; their tabs stay with the user (no handoff) until returned or reopened.
+    await browserHandoffs?.close();
     await Promise.all([...viewers.values()].map(async (entry) => await entry.relay.close('The terminal dashboard closed. The tab stays with you until you return it from a dashboard.')));
     process.stdout.write(`${style.muted(`Left the dashboard at ${formatShortTime(Date.now())}.`)}${source.owning ? '' : style.muted(reason === 'ended' ? ' The service is no longer running.' : ' The service keeps running; `ptbk stop` stops it.')}\n`);
     return reason;

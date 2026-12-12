@@ -1,5 +1,6 @@
+import { basename } from 'node:path';
 import { truncate } from './ansi.js';
-import { MAX_ATTACHMENT_BYTES, clipboardText, droppedFile, isImagePath, richClipboard } from './attachments.js';
+import { MAX_ATTACHMENT_BYTES, clipboardText, droppedFile, droppedFiles, isImagePath, mightBeDroppedFiles, richClipboard, type LocalAttachment } from './attachments.js';
 import { TextEditor, itemLabel, type ComposedSegment } from './composer.js';
 import type { KeyEvent, PointerInput } from './keys.js';
 
@@ -125,12 +126,24 @@ export class RichInput {
             this.message = `No readable file at ${raw.trim() || '(empty path)'}.`;
             return false;
         }
-        if (found.bytes > MAX_ATTACHMENT_BYTES) {
-            this.message = `That file is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB and was not attached.`;
-            return false;
+        return this.attachFiles([found]);
+    }
+
+    /** Inserts file selections in order, and reports files that could not be attached. */
+    private attachFiles(files: readonly LocalAttachment[], unreadable = 0): boolean {
+        let oversized = 0;
+        for (const file of files) {
+            if (file.bytes > MAX_ATTACHMENT_BYTES) {
+                oversized++;
+                continue;
+            }
+            this.editor.attach({ ...file, kind: isImagePath(file.path) ? 'image' : 'file', name: basename(file.path) });
         }
-        this.editor.attach({ kind: isImagePath(found.path) ? 'image' : 'file', path: found.path, name: found.path.split(/[\\/]/).pop() ?? 'file', bytes: found.bytes });
-        return true;
+        const messages = [];
+        if (unreadable) messages.push(`${unreadable} clipboard item(s) were not readable files.`);
+        if (oversized) messages.push(`${oversized} file(s) larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB were not attached.`);
+        if (messages.length) this.message = messages.join(' ');
+        return files.length > oversized;
     }
 
     /** Runs asynchronous acquisition with a visible busy line, then redraws. */
@@ -201,12 +214,13 @@ export class RichInput {
                 this.message = `The pasted text is larger than ${MAX_PASTE_CHARACTERS / 1024 / 1024} MB and was not inserted.`;
                 return 'changed';
             }
-            // Terminals paste the path of a dropped file: it becomes an attachment when the file exists.
-            if (attachments && /^\s*['"]?(file:\/\/|[/~]|[A-Za-z]:[\\/])/.test(event.text) && !event.text.trim().includes('\n')) {
+            // Terminals can send file drops as file paths instead of explicit attachment events.
+            if (attachments && mightBeDroppedFiles(event.text)) {
                 const text = event.text;
-                this.background('Checking the pasted path…', async () => {
-                    if (!(await droppedFile(text))) this.editor.paste(text);
-                    else if (!(await this.attachFile(text))) this.editor.paste(text);
+                this.background('Checking the pasted paths…', async () => {
+                    const files = await droppedFiles(text);
+                    if (files) this.attachFiles(files);
+                    else this.editor.paste(text);
                 });
                 return 'changed';
             }
@@ -226,8 +240,7 @@ export class RichInput {
                 const content = await richClipboard(this.options.env);
                 if ('problem' in content) this.message = content.problem;
                 else if (content.kind === 'text') this.editor.paste(content.text);
-                else if (content.bytes > MAX_ATTACHMENT_BYTES) this.message = 'The clipboard content is too large to attach.';
-                else this.editor.attach({ kind: content.kind, path: content.path, name: content.path.split(/[\\/]/).pop() ?? 'clipboard', bytes: content.bytes });
+                else this.attachFiles(content.files, content.skipped);
             });
             return 'changed';
         }

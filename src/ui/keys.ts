@@ -7,14 +7,14 @@ export type KeyEvent =
     | { readonly type: 'key'; readonly name: KeyName; readonly ctrl?: boolean; readonly alt?: boolean; readonly shift?: boolean }
     | { readonly type: 'text'; readonly text: string }
     | { readonly type: 'paste'; readonly text: string }
-    | { readonly type: 'pointer'; readonly action: PointerAction; /** 0-based screen row. */ readonly row: number; /** 0-based screen column. */ readonly column: number };
+    | { readonly type: 'pointer'; readonly action: PointerAction; /** 0-based screen row. */ readonly row: number; /** 0-based screen column. */ readonly column: number; readonly modified?: true };
 
 /**
- * What the pointing device did: the primary button went down, or the wheel turned.
+ * What the pointing device did: the primary button went down or up, or the wheel turned.
  *
  * @private terminal input
  */
-export type PointerAction = 'press' | 'wheel-up' | 'wheel-down';
+export type PointerAction = 'press' | 'release' | 'wheel-up' | 'wheel-down';
 
 /**
  * A pointer event.
@@ -44,6 +44,7 @@ export type KeyName =
     | 'pagedown'
     | 'tab'
     | 'space'
+    | 'b'
     | 'c'
     | 'd'
     | 'a'
@@ -131,6 +132,7 @@ const CONTROL: Readonly<Record<string, KeyEvent>> = {
     ' ': { type: 'key', name: 'space' },
     '\x7f': { type: 'key', name: 'backspace' },
     '\b': { type: 'key', name: 'backspace' },
+    '\x02': { type: 'key', name: 'b', ctrl: true },
     '\x03': { type: 'key', name: 'c', ctrl: true },
     '\x04': { type: 'key', name: 'd', ctrl: true },
     '\x01': { type: 'key', name: 'a', ctrl: true },
@@ -175,26 +177,31 @@ const POINTER_OFF = '\x1b[?1006l\x1b[?1000l';
 const UNFINISHED_REPORT = /^\x1b\[(?:<[\d;]*|\d+;\d*)$/;
 
 /**
- * Whether this terminal gets pointer reports while a picker or composer has focus. `PTBK_TERMINAL_POINTER=off` keeps
- * native selection and scrollback there, `on` asks for reports anyway. Windows consoles stay keyboard-only unless
- * asked: Node reads them as key records, so tracking would cost native selection without delivering presses.
+ * Whether the terminal can report pointer input. On Windows this needs both a recent Node with VT raw input
+ * (nodejs/node#58358) and a terminal with modern ConPTY support. Unknown combinations retain native selection.
+ * `PTBK_TERMINAL_POINTER=off` opts out and `on` permits terminals we cannot recognize.
  *
  * @private terminal input
  */
-export function allowsPointer(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): boolean {
+export function allowsPointer(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, nodeVersion = process.versions.node): boolean {
     const configured = env.PTBK_TERMINAL_POINTER?.trim().toLowerCase();
     if (configured === 'off' || configured === 'on') return configured === 'on';
-    return platform !== 'win32';
+    if (platform !== 'win32') return true;
+    const [major = 0, minor = 0] = nodeVersion.split('.').map(Number);
+    const vtRaw = major > 24 || (major === 24 && minor >= 2) || (major === 22 && minor >= 17);
+    return vtRaw && Boolean(env.TERM_PROGRAM === 'vscode' || env.WT_SESSION);
 }
 
 /**
- * The event of one SGR pointer report: a press of the primary button or a wheel step, with any modifier. Releases,
- * motion and other buttons are not used.
+ * The event of one SGR pointer report. Motion and non-primary buttons are not used.
  */
 function pointerEvent(code: number, column: number, row: number, pressed: boolean): KeyEvent | undefined {
-    const button = code & ~(4 | 8 | 16);
-    const action = button === 0 ? 'press' : button === 64 ? 'wheel-up' : button === 65 ? 'wheel-down' : undefined;
-    return action && pressed ? { type: 'pointer', action, row: row - 1, column: column - 1 } : undefined;
+    const modifiers = code & (4 | 8 | 16);
+    const button = code - modifiers;
+    const action = button === 0 ? (pressed ? 'press' : 'release') : pressed && button === 64 ? 'wheel-up' : pressed && button === 65 ? 'wheel-down' : undefined;
+    return action && code >= 0 && Number.isSafeInteger(row) && row > 0 && Number.isSafeInteger(column) && column > 0
+        ? { type: 'pointer', action, row: row - 1, column: column - 1, ...(modifiers ? { modified: true } : {}) }
+        : undefined;
 }
 
 /**
@@ -333,6 +340,7 @@ export class KeyboardSession {
     private listener?: (chunk: Buffer | string) => void;
     private wasRaw = false;
     private pointer = false;
+    private pointerReleases = false;
     /** No other handler of the termination signal existed when pointer reports began. */
     private terminationUnhandled = false;
     /** A crash must not leave the shell receiving pointer reports as typed text. */
@@ -360,24 +368,27 @@ export class KeyboardSession {
         this.input.setRawMode(true);
         this.input.resume();
         this.output.write('\x1b[?2004h');
-        this.listener = (chunk: Buffer | string) => {
+        const listener = (chunk: Buffer | string): void => {
             for (const event of this.parser.parse(chunk.toString())) {
-                if (event.type === 'pointer' && !this.pointer) continue;
+                if (this.listener !== listener) break;
+                if (event.type === 'pointer' && (!this.pointer || (event.action === 'release' && !this.pointerReleases))) continue;
                 if (handleProjectInput(event)) continue;
                 this.onEvent(event);
             }
         };
-        this.input.on('data', this.listener);
+        this.listener = listener;
+        this.input.on('data', listener);
         if (this.pointer) this.setPointerReports(true);
     }
 
     /**
      * Turns pointer events on or off, also across a stop and a later start. While on, native text selection and
-     * scrollback need a modifier (usually Shift, or Option on macOS), so surfaces ask only while a picker or composer
-     * has focus. `onCursorReport` receives answers to a cursor position question (1-based row).
+     * scrollback need a modifier, so interactive surfaces ask for tracking only while they own input.
+     * `onCursorReport` receives answers to a cursor position question (1-based row).
      */
-    public trackPointer(on: boolean, onCursorReport?: (row: number) => void): void {
-        if (onCursorReport) this.parser.onCursorReport = onCursorReport;
+    public trackPointer(on: boolean, options: { readonly onCursorReport?: (row: number) => void; readonly releases?: true } = {}): void {
+        this.parser.onCursorReport = options.onCursorReport;
+        this.pointerReleases = options.releases === true;
         if (on === this.pointer) return;
         this.pointer = on;
         if (this.listener) this.setPointerReports(on);

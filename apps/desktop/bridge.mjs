@@ -44,6 +44,53 @@ async function engine(root) {
     return lookup.client;
 }
 
+/** Recognized tray states. Idle/unavailable projects leave the ordinary tray icon and menu alone. */
+const computerTrayStates = new Set(['active', 'human-paused', 'paused', 'stopped']);
+
+/** Read recent, effective desktop control without starting a native helper. */
+async function computerIndicator(client) {
+    const status = await client.request('computer-indicator', {}, 800, AbortSignal.timeout(1000)).catch(() => undefined);
+    if (!computerTrayStates.has(status?.state)) return undefined;
+    return { state: status.state, agent: typeof status.agent === 'string' ? status.agent : undefined };
+}
+
+/** The active owner wins; otherwise keep the agent name when several projects report the session's latch. */
+async function observeComputerTray(rows) {
+    const candidates = await Promise.all(rows.map(async (row) => {
+        if (row.status !== 'live' || !row.engine?.instanceId || !row.client || row.client.engine?.compatible === false) return undefined;
+        const status = await computerIndicator(row.client);
+        return status && { ...status, root: row.projectRoot, instanceId: row.engine.instanceId };
+    }));
+    const rank = ({ state, agent }) => state === 'active' ? 100 : state === 'human-paused' ? 80 : (agent ? 20 : 0) + (state === 'stopped' ? 2 : 1);
+    return candidates.filter(Boolean).sort((a, b) => rank(b) - rank(a))[0];
+}
+
+/** Revalidate the native menu's captured target and state before sending an existing authenticated control. */
+async function actOnComputerTray(params) {
+    const allowed = params.action === 'pause' ? ['active', 'human-paused']
+        : params.action === 'resume' ? ['paused', 'stopped']
+            : params.action === 'stop' ? ['active', 'human-paused', 'paused'] : [];
+    if (!allowed.includes(params.state) || typeof params.root !== 'string' || typeof params.instanceId !== 'string') {
+        throw new Error('The Computer Control action is no longer available.');
+    }
+    const row = await target(params.root);
+    if (row.status !== 'live' || row.engine?.instanceId !== params.instanceId) throw new Error('The project engine has changed. Open the tray menu again.');
+    const lookup = await lookupService(projectAt(row.projectRoot));
+    if (lookup.state !== 'running' || !lookup.engine.compatible || lookup.record.instanceId !== params.instanceId) {
+        throw new Error('This project engine cannot be controlled from the tray.');
+    }
+    const status = await computerIndicator(lookup.client);
+    // Opening the tray is itself human input; it may temporarily yield an otherwise unchanged agent.
+    // Resume is stricter so a stale pause item cannot clear a stop that arrived while the menu was open.
+    if (!status || !allowed.includes(status.state) || status.agent !== params.agent
+        || (params.action === 'resume' && status.state !== params.state)) {
+        throw new Error('Computer Control has changed. Open the tray menu again.');
+    }
+    const result = await lookup.client.request(`computer-${params.action}`);
+    if (result?.applied === false) throw new Error(result.outcome || 'Computer Control did not accept the action.');
+    return result;
+}
+
 /** Feature output for the main process, in order (it reaches only the feature's own view and window). */
 function post(feature, value) {
     process.send?.({ feature, ...value });
@@ -163,10 +210,12 @@ async function handle(method, params) {
         if (entry) await closeFeature(entry, typeof params.reason === 'string' ? params.reason : undefined);
         return {};
     }
-    if (method === 'observe') {
+    if (method === 'observe' || method === 'tray-observe') {
         const host = await observeHost();
-        return { ...host, rows: host.rows.map(({ client, known, engine, ...row }) => ({ ...row, engine: engine ? { pid: engine.pid, instanceId: engine.instanceId, engineVersion: engine.engineVersion } : undefined })) };
+        const computer = method === 'tray-observe' && !host.problem ? await observeComputerTray(host.rows) : undefined;
+        return { ...host, ...(computer && { computer }), rows: host.rows.map(({ client, known, engine, ...row }) => ({ ...row, engine: engine ? { pid: engine.pid, instanceId: engine.instanceId, engineVersion: engine.engineVersion } : undefined })) };
     }
+    if (method === 'tray-computer-action') return await actOnComputerTray(params);
     if (method === 'action') {
         if (!['start', 'start-paused', 'stop', 'force-stop', 'pause', 'resume', 'remove'].includes(params.action)) throw new Error('Unknown project action.');
         const row = await target(params.root);

@@ -178,9 +178,10 @@ test('terminal images: an image is sent once, and again only after its area was 
 test('pointer reports become events and can never arrive as typed text', () => {
     const parser = new KeyParser();
     assert.deepEqual(parser.parse('\x1b[<0;12;5M'), [{ type: 'pointer', action: 'press', row: 4, column: 11 }]);
-    assert.deepEqual(parser.parse('\x1b[<4;2;3M'), [{ type: 'pointer', action: 'press', row: 2, column: 1 }], 'with a modifier');
+    assert.deepEqual(parser.parse('\x1b[<4;2;3M'), [{ type: 'pointer', action: 'press', row: 2, column: 1, modified: true }], 'with a modifier');
     assert.deepEqual(parser.parse('\x1b[<64;1;1M\x1b[<65;1;1M').map((event) => event.action), ['wheel-up', 'wheel-down']);
-    assert.deepEqual(parser.parse('\x1b[<0;12;5m\x1b[<2;1;1M\x1b[<32;1;1M'), [], 'releases, other buttons and motion are not used');
+    assert.deepEqual(parser.parse('\x1b[<0;12;5m\x1b[<2;1;1M\x1b[<32;1;1M'), [{ type: 'pointer', action: 'release', row: 4, column: 11 }], 'other buttons and motion are not used');
+    assert.deepEqual(parser.parse('\x1b[<0;0;0M\x1b[<65;1;1m'), [], 'invalid coordinates and wheel releases do not navigate');
     assert.deepEqual(parser.parse('\x1b[M !!'), [], 'the legacy encoding is dropped with its raw bytes');
 
     assert.deepEqual(parser.parse('a\x1b[<0;12'), [{ type: 'text', text: 'a' }], 'a report cut by a read waits for its rest');
@@ -215,8 +216,12 @@ test('pointer tracking is asked for only while wanted, survives a stop and start
     assert.equal(taken(), '\x1b[?1000h\x1b[?1006h');
     session.trackPointer(true);
     assert.equal(taken(), '', 'asking again repeats nothing');
-    send('\x1b[<0;2;3M');
+    send('\x1b[<0;2;3M\x1b[<0;2;3m');
     assert.deepEqual(events.splice(0), [{ type: 'pointer', action: 'press', row: 2, column: 1 }]);
+    session.trackPointer(true, { releases: true });
+    assert.equal(taken(), '', 'adding release events does not change the terminal mode');
+    send('\x1b[<0;2;3m');
+    assert.deepEqual(events.splice(0), [{ type: 'pointer', action: 'release', row: 2, column: 1 }]);
 
     session.stop();
     assert.match(taken(), /\x1b\[\?1006l\x1b\[\?1000l/, 'stopping ends tracking');
@@ -235,6 +240,10 @@ test('the pointer is available where the terminal can report it and can be turne
     assert.equal(allowsPointer({}, 'linux'), true);
     assert.equal(allowsPointer({ PTBK_TERMINAL_POINTER: 'off' }, 'darwin'), false);
     assert.equal(allowsPointer({}, 'win32'), false, 'a Windows console stays keyboard-only');
+    assert.equal(allowsPointer({ TERM_PROGRAM: 'vscode' }, 'win32', '22.16.0'), false, 'older Node cannot read Windows raw VT input');
+    assert.equal(allowsPointer({ TERM_PROGRAM: 'vscode' }, 'win32', '22.17.0'), true);
+    assert.equal(allowsPointer({ WT_SESSION: 'test' }, 'win32', '24.2.0'), true);
+    assert.equal(allowsPointer({ TERM_PROGRAM: 'vscode', PTBK_TERMINAL_POINTER: 'off' }, 'win32', '24.2.0'), false);
     assert.equal(allowsPointer({ PTBK_TERMINAL_POINTER: 'on' }, 'win32'), true);
 });
 
