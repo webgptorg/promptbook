@@ -12,5 +12,6 @@ Error: spawn EFTYPE
 
 Edit only the MODEL of Router's Book (agents/.core/router.book), keeping its customized instructions, for example `a concrete MODEL`. If the user explicitly restricted the execution, keep that restriction and consult your team as your instructions direct.
 TASK AGENT @Fixer
+MODEL harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official
 TASK PURPOSE SYSTEM
 TASK ORIGIN maintenance: router bootstrap
