@@ -10,16 +10,18 @@ import test from 'node:test';
 const root = new URL('../', import.meta.url);
 /** Ubuntu bootstrap invoked only through its side-effect-free validation paths here. */
 const installer = fileURLToPath(new URL('deploy/ubuntu/install.sh', root));
+/** Live shared bootstrap URL used by all three providers. */
+const installerUrl = 'https://raw.githubusercontent.com/webgptorg/promptbook/main/deploy/ubuntu/install.sh';
 
-test('README deploy button targets the actual branch template and its installer', async () => {
+test('README deploy button targets the template on main and its shared installer', async () => {
     const readme = await readFile(new URL('README.md', root), 'utf8');
     const guide = await readFile(new URL('deploy/README.md', root), 'utf8');
     const template = JSON.parse(await readFile(new URL('deploy/azure/azuredeploy.json', root), 'utf8'));
     const button = readme.match(/\]\((https:\/\/portal\.azure\.com\/[^)]+)\)/)?.[1];
     assert.ok(button);
-    assert.equal(decodeURIComponent(button.split('/uri/')[1]), 'https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/deploy/azure/azuredeploy.json');
+    assert.equal(decodeURIComponent(button.split('/uri/')[1]), 'https://raw.githubusercontent.com/webgptorg/promptbook/main/deploy/azure/azuredeploy.json');
     assert.ok(guide.includes(button));
-    assert.equal(template.variables.installerUrl, 'https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/deploy/ubuntu/install.sh');
+    assert.equal(template.variables.installerUrl, installerUrl);
     const extension = template.resources.find(resource => resource.type === 'Microsoft.Compute/virtualMachines/extensions');
     assert.equal(extension.properties.type, 'CustomScript');
     assert.deepEqual(extension.properties.settings.fileUris, ["[variables('installerUrl')]"]);
@@ -91,9 +93,13 @@ test('the shared installer prepares by default for the website entry and provide
     assert.match(script, /if \[\[ "\$hand_off" == false \]\]; then\n[^\n]*Server prepared; initialization pending[^\n]*\n\s*exit 0/, 'without --init only preparation happens');
     assert.match(script, /runuser --pty --login --shell \/bin\/bash "\$engine_user" --command "\$init_command" <\/dev\/tty/, 'init runs as the engine user on the live terminal');
     assert.match(script, /PTBK_LOGIN_LOCATION=remote exec ptbk init/, 'the handoff supplies its remote sign-in context');
-    assert.match(await readFile(new URL('deploy/digitalocean/user-data.sh', root), 'utf8'), /bash "\$installer" --prepare-only\n$/);
+    const digitalOcean = await readFile(new URL('deploy/digitalocean/user-data.sh', root), 'utf8');
+    assert.ok(digitalOcean.includes(installerUrl));
+    assert.match(digitalOcean, /bash "\$installer" --prepare-only\n$/);
     const aws = JSON.parse(await readFile(new URL('deploy/aws/cloudformation.json', root), 'utf8'));
-    assert.match(aws.Resources.Engine.Properties.UserData['Fn::Base64']['Fn::Sub'], /bash "\$installer" --prepare-only\n$/);
+    const awsBootstrap = aws.Resources.Engine.Properties.UserData['Fn::Base64']['Fn::Sub'];
+    assert.ok(awsBootstrap.includes(installerUrl));
+    assert.match(awsBootstrap, /bash "\$installer" --prepare-only\n$/);
 });
 
 test('DigitalOcean is the first provider and rejects an unconfigured SSH client before provisioning', { skip: process.platform === 'win32' }, async () => {

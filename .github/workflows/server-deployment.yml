@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: ['deploy/**', 'test/server-deployment.test.mjs', 'test/fixtures/vps-handoff.py', '.github/workflows/server-deployment.yml']
   push:
-    branches: ['reborn/2026-10']
+    branches: ['main']
     paths: ['deploy/**', 'test/server-deployment.test.mjs', 'test/fixtures/vps-handoff.py', '.github/workflows/server-deployment.yml']
   workflow_dispatch:
 

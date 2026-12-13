@@ -42,7 +42,7 @@
   "variables": {
     "name": "[concat('ptbk-', uniqueString(resourceGroup().id))]",
     "networkApiVersion": "2023-09-01",
-    "installerUrl": "https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/deploy/ubuntu/install.sh"
+    "installerUrl": "https://raw.githubusercontent.com/webgptorg/promptbook/main/deploy/ubuntu/install.sh"
   },
   "resources": [
     {

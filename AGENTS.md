@@ -1,5 +1,6 @@
 ## How to Contribute
 
+-   Target `main` for ongoing Promptbook engine development and its pull requests.
 -   **Add changes in [Changelog](changelog/_current-preversion.md)**
 -   **Test are run automatically** after your work is performed and before the work is commited. But if you want to run them manually, look at `package.json` scripts for all available test commands.
 

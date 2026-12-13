@@ -12,6 +12,8 @@
 
 # Unreleased
 
+- Use `main` for engine development, CI workflows, and server deployment links now that the Reborn development branch is retired.
+
 - Trust a second, independent staging release key for the signed App UI. Releases signed with the original key keep installing.
 
 - Discover all 960 npm ptbk versions and queue 33 missing release-video tasks, from published 0.119.0-135 through 0.119.0-176, with exact publication metadata, preceding published versions, matching tag commits and per-version status files. Preserve existing tasks, publication receipts and protected voice-access work. For releases without npm gitHead, record registry provenance matching the release commit and package digest. Discovery performs no uploads.

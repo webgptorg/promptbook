@@ -1,10 +1,10 @@
 name: Check Promptbook Android
 on:
   push:
-    branches: ['reborn/**']
+    branches: ['main']
     paths: ['apps/android/**', 'src/**', 'specs/**', 'package*.json', 'scripts/build.mjs', '.github/workflows/android.yml', '.github/workflows/publish.yml']
   pull_request:
-    branches: ['reborn/**']
+    branches: ['main']
     paths: ['apps/android/**', 'src/**', 'specs/**', 'package*.json', 'scripts/build.mjs', '.github/workflows/android.yml', '.github/workflows/publish.yml']
   workflow_dispatch:
 permissions:
