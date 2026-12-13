@@ -70,5 +70,6 @@ Recent failed tasks (context):
 - {Reconcile core agent template updates (Chatter) — 2026-12-12 15:26:18}: Fixer reported the task as blocked: The release-video task still owns changelog/_current-preversion.md; the fresh claim timed out, preventing the mandatory entry.
 - {Reconcile core agent template updates (Chatter) — 2026-12-12 15:26:18}: Fixer reported the task as blocked: The release-video task holds changelog/_current-preversion.md; two claim attempts timed out, preventing the required entry.
 TASK AGENT @Fixer
+MODEL harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official
 TASK PURPOSE SYSTEM
 TASK ORIGIN maintenance: project health
