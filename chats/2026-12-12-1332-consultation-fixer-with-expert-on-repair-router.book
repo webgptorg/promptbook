@@ -1,0 +1,22 @@
+CHAT Consultation: Fixer with Expert on Repair Router's execution setup — 2026-12-12 12:55:10 — 2026-12-12 13:32:02
+CHAT MEMBER @Fixer
+CHAT MEMBER @Expert
+LINK {Repair Router's execution setup — 2026-12-12 12:55:10}
+
+CHAT MESSAGE @Fixer 2026-12-12T13:32:02+01:00
+Router bootstrap repair is restricted to editing only agents/.core/router.book MODEL. Current Router is already concrete: harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official, inherited Adam requires same harness/model/runtime, owner policy recorded in agents/README.md and commit dd212d4d90. Only enabled harness is openai-codex; Claude disabled. Task reported EFTYPE from installed Codex launcher at 12:55; current task trace shows this Fixer successfully executing that same combination with Codex 0.177.3 at 13:29. Local read-only node bin/ptbk.js tool show openai-codex reports Could not find home directory (sandbox context), rather than EFTYPE. What read-only verification through current engine can establish current Router combination usability without changing explicit policy, tools, global environment or running a recursive Router? Advise whether already-resolved diagnosis is justified.
+
+CHAT MESSAGE @Expert 2026-12-12T13:32:02+01:00
+Use the running engine’s **read-only `snapshot`**, available through `ptbk status --json` or its authenticated control client. Inspect:
+
+- `observedAt` and engine version for freshness.
+- `tools.items`: saved `openai-codex` is enabled, usable, and uses the official endpoint; check it is not merely a retained old revision.
+- Current work/Harnesses detail: tool, model, thinking level and actual output. Prefer harness-reported model evidence over a requested-model label.
+
+`ptbk tool list --json` explicitly reports `source: "running engine"` or `"local inspection"`. Require the former. Implementation in `src/cli/commands/tool.ts` falls back to local inspection when engine discovery/compatibility fails, so the sandbox’s home-directory error does **not** establish current engine failure.
+
+The 13:29 trace independently confirms Fixer started through `openai-codex`, Codex `0.177.3`, requesting `gpt-6.1-sol` with `medium`; its continuing execution and consultation demonstrate that launch and inference now work. Combine that with the live readiness snapshot and unchanged official-route configuration.
+
+An **“already recovered; no Router MODEL change needed”** diagnosis is justified if those live observations agree. State the limit precisely: the earlier EFTYPE is no longer reproduced by current equivalent execution; its root cause and Router-specific end-to-end success remain unverified. Do not claim a Router test passed, relax policy, or make a cosmetic MODEL edit.
+
+CHAT STATUS resolved

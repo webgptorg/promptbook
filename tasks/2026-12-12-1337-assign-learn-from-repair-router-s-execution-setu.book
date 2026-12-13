@@ -1,0 +1,8 @@
+TASK Assign routing: Learn from: Repair Router's execution setup — 2026-12-12 12:55:10 — 2026-12-12 13:36:58 — 2026-12-12 13:37:29
+GOAL Choose the responsible agent and the concrete execution (harness, model, thinking level, endpoint) of {Learn from: Repair Router's execution setup — 2026-12-12 12:55:10 — 2026-12-12 13:36:58}. Promptbook writes the decision into that task's TASK AGENT and single MODEL.
+TASK AGENT @Router
+TASK PRIORITY 1
+TASK PURPOSE SYSTEM
+TASK PARENT {Learn from: Repair Router's execution setup — 2026-12-12 12:55:10 — 2026-12-12 13:36:58}
+TASK ORIGIN assignment for {Learn from: Repair Router's execution setup — 2026-12-12 12:55:10 — 2026-12-12 13:36:58}
+TASK DONE 2026-12-12T13:38:24+01:00

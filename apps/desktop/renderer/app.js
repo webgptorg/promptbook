@@ -39,7 +39,7 @@ function notice(message, error = false) {
 
 /** Show the download action only while a matching installer is known. */
 function showUpdate(update) {
-    $('update-detail').textContent = update.available?.unsigned ? 'Unsigned experimental macOS build' : '';
+    $('update-detail').textContent = update.available?.unsigned ? 'Unsigned macOS build' : '';
     $('desktop-update').hidden = !update.available;
 }
 

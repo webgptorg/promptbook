@@ -16,7 +16,9 @@ const signed = release && signingInputs.every((key) => Boolean(process.env[key])
 if (process.platform !== 'darwin' || !['arm64', 'x64'].includes(arch)) {
     throw new Error('Build the macOS DMG on a native macOS arm64 or x64 runner.');
 }
-if (release && !signed && (!engine.version.includes('-') || signingInputs.some((key) => Boolean(process.env[key])))) {
+// Without any Apple credentials, a release (stable or prerelease) ships a clearly labelled ad-hoc `-unsigned.dmg`.
+// A partial signing configuration is a mistake and fails instead of silently dropping the signature.
+if (release && !signed && signingInputs.some((key) => Boolean(process.env[key]))) {
     throw new Error('macOS release signing requires all of: ' + signingInputs.join(', '));
 }
 

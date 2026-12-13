@@ -1,0 +1,18 @@
+TASK Repair Router's execution setup — 2026-12-12 12:55:10
+GOAL Router cannot run: OpenAI Codex is not usable now (openai-codex: Could not read Codex login status: node:internal/child_process:420
+    throw new ErrnoException(err, 'spawn');
+          ^
+
+Error: spawn EFTYPE
+    at ChildProcess.spawn (node:internal/child_process:420:11)
+    at spawn (node:child_process:787:9)
+    at file:///C:/Users/me/AppData/Local/Promptbook/runtime/node-v22.23.4-win-x64/node_modules/@openai/codex/bin/codex.js:247:15
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:).. Router must be directly runnable with an already concrete MODEL (harness, model, thinking level where the harness has one, and endpoint) from the usable tools, so it never needs to route itself.
+
+Edit only the MODEL of Router's Book (agents/.core/router.book), keeping its customized instructions, for example `a concrete MODEL`. If the user explicitly restricted the execution, keep that restriction and consult your team as your instructions direct.
+TASK AGENT @Fixer
+MODEL harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official
+TASK PURPOSE SYSTEM
+TASK ORIGIN maintenance: router bootstrap
+TASK DONE 2026-12-12T13:36:58+01:00
