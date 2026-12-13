@@ -88,7 +88,12 @@ test('STG-10: the build checks the exact pinned policy bytes and profile', async
     assert.throws(() => appBuildSource(source, 'staging', Buffer.from('{}')), /SHA-256/);
     assert.throws(() => appBuildSource(source, 'staging', Buffer.concat([policy, Buffer.from('\n')])), /SHA-256/);
     assert.throws(() => appBuildSource(source, 'unknown', policy), /Unknown/);
-    assert.doesNotMatch(appBuildSource(source, 'production', policy), /2yvEnNV41TFH/);
+    // The original key signs every public release, so adding the second one must not drop it.
+    assert.deepEqual(JSON.parse(policy.toString()).releaseKeys.map(({ publicKey }) => publicKey), [
+        '2yvEnNV41TFH_fqDTZusRBwNtJA7AyAw6OPgO5aYTkM',
+        'jdAa5svnTBpS_-e69yKAsGgF_vlI870_E_t04VrWZ4o',
+    ]);
+    assert.doesNotMatch(appBuildSource(source, 'production', policy), /2yvEnNV41TFH|jdAa5svnTBpS/);
 });
 
 test('npm publication requires the staging profile selected by the release wrapper', () => {

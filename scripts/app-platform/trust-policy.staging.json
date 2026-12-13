@@ -1,6 +1,9 @@
 {
   "profile": "staging",
-  "releaseKeys": [{ "publicKey": "2yvEnNV41TFH_fqDTZusRBwNtJA7AyAw6OPgO5aYTkM" }],
+  "releaseKeys": [
+    { "publicKey": "2yvEnNV41TFH_fqDTZusRBwNtJA7AyAw6OPgO5aYTkM" },
+    { "publicKey": "jdAa5svnTBpS_-e69yKAsGgF_vlI870_E_t04VrWZ4o" }
+  ],
   "maintainerKeys": [
     { "publicKey": "AilxSNi4YxKfx2kapjgBMVVRsoIcPx5K46EMhUqFpiM" },
     { "publicKey": "Fk_UTKnmDGRNUzozi9dXd0kEYH8t-lTpewW3uPtvVMk" },
