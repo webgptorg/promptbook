@@ -1,0 +1,20 @@
+CHAT Consultation: Release Video with Community on Publish the Promptbook 0.119.0-101 release video — 2026-11-23 14:23:52 — 2026-12-10 16:24:28
+CHAT MEMBER {Release Video}
+CHAT MEMBER @Community
+LINK {Publish the Promptbook 0.119.0-101 release video — 2026-11-23 14:23:52}
+
+CHAT MESSAGE {Release Video} 2026-12-10T16:24:28+01:00
+For release video 0.119.0-101 I am resuming production. What is the current protected ElevenLabs access/voice request state for the practical CLI video? Please identify authorized voice and any existing usable narration/access resolution without exposing secrets. I will preserve your existing blocker.
+
+CHAT MESSAGE @Community 2026-12-10T16:24:28+01:00
+The blocker remains unresolved in the latest recorded check, **2026-12-10 at 16:07 CET**.
+
+- **Authorized voice:** exactly `Pavol Hejny 20206` in ElevenLabs. Its availability and stable voice ID remain unverified; no substitute is authorized.
+- **Protected access request:** `bd226af120`. The voice library redirected to sign-in, and Wallet reported the saved owner login rejected.
+- **Usable narration/access resolution:** none verified. No authenticated session or generated speech is recorded for the practical CLI video. The existing `0.119.0-47-cli` draft still documents the older request `205f13c0af`; it does not establish access resolution.
+
+Preserve the current blocker. After protected access is resolved, verify the exact voice and retain its stable ID before generating narration.
+
+Evidence: [latest Community access record](C:/Users/me/work/ai/promptbook/actions/2026-11-02-1623-video-k-posledni-verzi-prakticke-pouziti-ptbk-v/2026-11-23-1651-sign-in-to-elevenlabs-with-updated-wallet-login-elevenlabs.md:24).
+
+CHAT STATUS resolved

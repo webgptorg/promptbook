@@ -1,0 +1,16 @@
+CHAT Consultation: Fixer with Expert on Reconcile core agent template updates (Chatter) — 2026-12-12 15:26:18 — 2026-12-12 16:14:28
+CHAT MEMBER @Fixer
+CHAT MEMBER @Expert
+LINK {Reconcile core agent template updates (Chatter) — 2026-12-12 15:26:18}
+
+CHAT MESSAGE @Fixer 2026-12-12T16:14:28+01:00
+Chatter template reconciliation is already correctly applied (only brief rule changed, all customized TEAM and KNOWLEDGE retained; no OPEN/CLOSED declaration). npm run check passed. The previous run failed because Release Video held changelog/_current-preversion.md and two claim attempts timed out. A fresh claim for Chatter and that changelog is currently pending. Is there a supported safe way to coordinate this shared changelog entry if the long-running holder remains, while honoring mandatory claim_files and the requirement to add every change to this exact changelog? Please advise only; do not modify files or create work.
+
+CHAT MESSAGE @Expert 2026-12-12T16:14:28+01:00
+There is no supported early-release, lock-stealing or append-only bypass in the inspected implementation. `claim_files` retains ownership until the holder’s task result is committed ([agenda.ts](/C:/Users/me/work/ai/promptbook/src/engine/agenda.ts:2641)).
+
+Let the pending claim resolve. If it times out, preserve the reconciliation as unfinished with the changelog conflict recorded, then retry after Release Video finishes. Once granted, reread the current changelog, preserve its entries and add the Chatter entry.
+
+Do not substitute another changelog, edit through another session or treat passing checks as completion. The specification explicitly accepts file-lock deadlocks as a current limitation; short serialized metadata appends do not provide a generic changelog escape hatch ([concurrency.md](/C:/Users/me/work/ai/promptbook/specs/cli/concurrency.md:23)).
+
+CHAT STATUS resolved
