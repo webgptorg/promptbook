@@ -57,7 +57,7 @@ dist-installer/
 /apps/desktop/update-policy.cjs
 
 
-# Old before `reborn/2026-10`
+# Legacy pre-Reborn directories
 /apps/agents-server
 /apps/coder-landing
 /apps/playground

@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/design/readme-wordmark-dark.svg" />
-    <img src="https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/design/readme-wordmark.svg" alt="Promptbook" width="570" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/webgptorg/promptbook/main/design/readme-wordmark-dark.svg" />
+    <img src="https://raw.githubusercontent.com/webgptorg/promptbook/main/design/readme-wordmark.svg" alt="Promptbook" width="570" />
   </picture>
 </p>
 
@@ -27,7 +27,7 @@
 Give Promptbook an ongoing responsibility, a goal and your rules. Its agents find useful work, carry it through and ask when a decision needs you. **Your engine runs on your computer or server, with your files and your choice of models.**
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/design/screenshots/app-home.png" alt="Promptbook App home of a project: Chatter asks the owner when the bakery closes for Christmas, the Site Maintainer agent is adding a gluten-free loaf to the menu, and recent chats list the agents' conversations." width="900" />
+  <img src="https://raw.githubusercontent.com/webgptorg/promptbook/main/design/screenshots/app-home.png" alt="Promptbook App home of a project: Chatter asks the owner when the bakery closes for Christmas, the Site Maintainer agent is adding a gluten-free loaf to the menu, and recent chats list the agents' conversations." width="900" />
   <br />
   <sub>The Promptbook App for a demo project: agents work on their own and ask you only when a decision needs you.</sub>
 </p>
@@ -96,7 +96,7 @@ Each provider button prepares a paid server in your own account; after preparati
 
 **DigitalOcean:** create an Ubuntu Droplet with your SSH key and paste the prepared startup script. It prepares persistent project storage and private dashboard access. [Open the DigitalOcean setup guide](deploy/README.md#digitalocean); it includes the required script-copy step, as this is not a Marketplace one-click image.
 
-[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fwebgptorg%2Fpromptbook%2Freborn%2F2026-10%2Fdeploy%2Fazure%2Fazuredeploy.json)
+[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fwebgptorg%2Fpromptbook%2Fmain%2Fdeploy%2Fazure%2Fazuredeploy.json)
 
 **Azure:** creates an Ubuntu VPS with a persistent disk, SSH restricted to your client IP, Node.js, Git, Chrome and the published engine.
 
@@ -110,22 +110,22 @@ These are unedited screenshots of the Promptbook App, bundled in the desktop cli
 
 <table>
   <tr>
-    <td width="50%"><img src="https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/design/screenshots/app-chat.png" alt="A chat with Chatter: the owner asks for a Christmas closure notice, Chatter queues a task and asks for the dates, the owner answers and Chatter queues the website update." /></td>
-    <td width="50%"><img src="https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/design/screenshots/app-tasks.png" alt="Tasks of the project: one waits for the owner's answer, one is ready, a weekly website review is scheduled and five tasks are finished, each with its responsible agent." /></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/webgptorg/promptbook/main/design/screenshots/app-chat.png" alt="A chat with Chatter: the owner asks for a Christmas closure notice, Chatter queues a task and asks for the dates, the owner answers and Chatter queues the website update." /></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/webgptorg/promptbook/main/design/screenshots/app-tasks.png" alt="Tasks of the project: one waits for the owner's answer, one is ready, a weekly website review is scheduled and five tasks are finished, each with its responsible agent." /></td>
   </tr>
   <tr>
     <td><b>Chat.</b> Ask in plain language. Chatter turns agreed work into tasks and asks when it needs a decision.</td>
     <td><b>Tasks.</b> What is running, waiting for you, scheduled and finished, and which agent is responsible.</td>
   </tr>
   <tr>
-    <td><img src="https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/design/screenshots/app-agents.png" alt="Agents of the project: Baker and Site Maintainer created for this project, and the built-in Chatter, Expert, Fixer, Teacher, Tasker, Router and Adam." /></td>
+    <td><img src="https://raw.githubusercontent.com/webgptorg/promptbook/main/design/screenshots/app-agents.png" alt="Agents of the project: Baker and Site Maintainer created for this project, and the built-in Chatter, Expert, Fixer, Teacher, Tasker, Router and Adam." /></td>
     <td valign="top"><b>Agents.</b> The first task created <i>Baker</i> and <i>Site Maintainer</i> from the project's description. The built-in agents route work, write tasks, repair problems and keep you informed. Each one is a readable <a href="#how-it-works">Book file</a>.<br /><br />The same project is also available in the terminal: <code>ptbk dashboard</code> and <code>ptbk chat</code>.</td>
   </tr>
 </table>
 
 ## How it works
 
-![The dashboard controls an independent engine. The engine coordinates agents and tasks, records file changes in Git, and uses your selected models and tools.](https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/design/readme-engine.svg)
+![The dashboard controls an independent engine. The engine coordinates agents and tasks, records file changes in Git, and uses your selected models and tools.](https://raw.githubusercontent.com/webgptorg/promptbook/main/design/readme-engine.svg)
 
 **Agent → Project → Task.** Agents keep the goals and rules; the project holds context; tasks record concrete work. This is the [APT Framework](specs/whitepaper.md).
 

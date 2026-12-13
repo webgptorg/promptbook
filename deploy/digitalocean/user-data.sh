@@ -35,6 +35,6 @@ ufw --force enable
 
 installer="$(mktemp)"
 trap 'rm -f -- "$installer"' EXIT
-curl --fail --silent --show-error --location --retry 3 https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/deploy/ubuntu/install.sh -o "$installer"
+curl --fail --silent --show-error --location --retry 3 https://raw.githubusercontent.com/webgptorg/promptbook/main/deploy/ubuntu/install.sh -o "$installer"
 # Unattended: prerequisites only. Initialization and AI sign-in continue attended over SSH.
 bash "$installer" --prepare-only

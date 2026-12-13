@@ -6,7 +6,7 @@
 
 ## DigitalOcean
 
-[Create a Droplet](https://cloud.digitalocean.com/droplets/new) · [Inspect the startup script](digitalocean/user-data.sh) · [Download the startup script](https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/deploy/digitalocean/user-data.sh)
+[Create a Droplet](https://cloud.digitalocean.com/droplets/new) · [Inspect the startup script](digitalocean/user-data.sh) · [Download the startup script](https://raw.githubusercontent.com/webgptorg/promptbook/main/deploy/digitalocean/user-data.sh)
 
 1. Choose **Ubuntu 24.04 LTS x64** (not ARM), your region and a plan with at least **4 GB RAM**, allowing more for heavier browser/harness workloads. Choose **SSH Key** authentication and select your public key. Review the paid plan, disk and backup options.
 2. Inspect the linked script and replace `REPLACE_WITH_YOUR_PUBLIC_IPV4/32` with your actual public IPv4 address followed by `/32`. Never insert a private key, password or AI token. A missing/invalid address or absent SSH key stops the script before system changes.
@@ -19,7 +19,7 @@ If your client IP changes, use the provider's recovery console to update UFW and
 
 ## Azure
 
-[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fwebgptorg%2Fpromptbook%2Freborn%2F2026-10%2Fdeploy%2Fazure%2Fazuredeploy.json)
+[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fwebgptorg%2Fpromptbook%2Fmain%2Fdeploy%2Fazure%2Fazuredeploy.json)
 
 The button opens a deployment form in **your Azure account**. It creates a paid Ubuntu 24.04 x86-64 VM, a persistent 64 GB OS disk, a public IP and a network allowing SSH only from the client address you supply. It installs Node.js 24, npm, Git, Chrome and the published `ptbk` engine (`install.sh --prepare-only`). It does **not** create an AI account, supply credentials or initialize an agenda.
 
@@ -34,7 +34,7 @@ The SSH administrator is `ptbkadmin`; the engine runs as the separate **non-sudo
 
 ## AWS
 
-[Open CloudFormation](https://console.aws.amazon.com/cloudformation/) · [Inspect the EC2 template](aws/cloudformation.json) · [Download the EC2 template](https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/deploy/aws/cloudformation.json)
+[Open CloudFormation](https://console.aws.amazon.com/cloudformation/) · [Inspect the EC2 template](aws/cloudformation.json) · [Download the EC2 template](https://raw.githubusercontent.com/webgptorg/promptbook/main/deploy/aws/cloudformation.json)
 
 1. Download and inspect the template. Open CloudFormation in your AWS account and select a commercial region with Canonical's Ubuntu SSM parameter and the selected instance type.
 2. Choose **Create stack → With new resources (standard) → Choose an existing template → Upload a template file**, and select `cloudformation.json`.
@@ -60,7 +60,7 @@ This attended entry point installs the missing prerequisites and published engin
 To inspect/run only system preparation or choose an exact engine version, keep the lower-level path:
 
 ```sh
-curl -fL https://raw.githubusercontent.com/webgptorg/promptbook/reborn/2026-10/deploy/ubuntu/install.sh -o install-promptbook.sh
+curl -fL https://raw.githubusercontent.com/webgptorg/promptbook/main/deploy/ubuntu/install.sh -o install-promptbook.sh
 less install-promptbook.sh
 sudo bash install-promptbook.sh
 ```
