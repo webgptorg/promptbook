@@ -545,7 +545,10 @@ test('Wallet in the real browser: the agent requests a login, never sees the pas
     const call = (name, input = {}) => checkedBrowserTool(tools, fleet, name, input);
 
     await call('browser_open', { url: origin });
-    let result = await call('wallet_login', { reason: 'read the dashboard' });
+    const discovery = await call('wallet_login', { reason: 'read the dashboard' });
+    assert.match(discovery.text, /No owner request was created/);
+    assert.equal(waits.length, 0);
+    let result = await call('wallet_login', { method: 'password', attemptOnly: false, reason: 'read the dashboard' });
     assert.match(result.text, /protected Wallet request was created/);
     assert.match(result.text, /never ask for the username or password in a chat/);
     assert.equal(waits.length, 1, 'the task is told to wait for the protected request');
@@ -1206,7 +1209,7 @@ test('Wallet additional login fields in the real browser: a required unknown fie
 
     // The required date of birth is unknown: one protected request, and the form is not submitted (no false rejection).
     await call('browser_open', { url: origin });
-    let result = await call('wallet_login', {});
+    let result = await call('wallet_login', { method: 'password', attemptOnly: false });
     assert.match(result.text, /asks for "Date of birth".*never ask for these values in a chat/s);
     assert.deepEqual(posts, [], 'nothing was submitted');
     assert.equal(wallet.view().pending[0].problem, 'field');
@@ -1217,7 +1220,7 @@ test('Wallet additional login fields in the real browser: a required unknown fie
 
     // Now the form is filled completely; the security question after the password is requested the same way.
     await call('browser_open', { url: origin });
-    result = await call('wallet_login', {});
+    result = await call('wallet_login', { method: 'password', attemptOnly: false });
     assert.match(result.text, /asks for "Answer to your security question"/);
     assert.deepEqual(posts, ['/login']);
     await wallet.supplyFields({ request: waits[1], fields: [{ label: 'Answer to your security question', value: 'blue heron', uncertain: true }] });
@@ -2233,4 +2236,117 @@ test('Wallet offers the site’s existing identity provider before asking for or
     assert.equal(first.status, 'waiting');
     assert.equal(again.action, first.action);
     assert.equal(entered.length, 0);
+});
+
+test('Wallet route probes do not mutate owner requests or keep retrying refused credentials', async (t) => {
+    const root = await temporaryDirectory(t, 'ptbk wallet route probe');
+    const { wallet } = walletAt(root, join(root, 'home'));
+    const { page, entered } = fakePage('https://provider.example', 'rejected');
+    await wallet.initialize();
+    assert.equal((await wallet.login(page, { attemptOnly: true })).status, 'deferred');
+    assert.equal((await wallet.login(page, { attemptOnly: true, method: 'manual' })).status, 'deferred');
+    await wallet.beginSetup();
+    await wallet.confirmSetup();
+    await wallet.save({ origin: 'https://provider.example', username: 'owner@example.test', password: 'provider fixture only' });
+    const first = await wallet.login(page, { attemptOnly: true });
+    assert.equal(first.status, 'deferred');
+    assert.equal(first.problem, 'rejected');
+    assert.equal((await wallet.login(page, { attemptOnly: true })).status, 'deferred');
+    assert.equal(entered.length, 1, 'a refusal is not another password attempt');
+    assert.deepEqual(wallet.view().pending, []);
+    const second = await wallet.login(page, { method: 'password', attemptOnly: false });
+    assert.equal(second.status, 'waiting');
+    assert.equal(second.problem, 'rejected');
+    assert.equal(entered.length, 1, 'a protected fallback also does not repeat the refused login');
+});
+
+test('Wallet provider routes in the real browser: try another provider after a quiet failure and verify the original account', { skip: await realBrowserSkip(), timeout: 90_000 }, async (t) => {
+    const teardown = [];
+    const root = await temporaryDirectory(t, 'ptbk wallet provider browser', teardown);
+    const project = { root, runtime: { root: join(root, '.ptbk'), state: join(root, '.ptbk', 'state'), temporary: join(root, '.ptbk', 'tmp'), browserProfile: join(root, '.ptbk', 'browser', 'profile') } };
+    await mkdir(project.runtime.temporary, { recursive: true });
+    const env = { ...process.env, PTBK_HOME: join(root, 'home'), PTBK_HOST_UNLOCK: 'insecure-test-file' };
+    const account = 'owner@example.test';
+    const password = 'provider password fixture';
+    const form = '<form method="post"><label>Email <input name="email" type="email" required></label><label>Password <input name="password" type="password" required></label><button>Sign in</button></form>';
+    /** Opens a local page fixture on its own origin. */
+    const startSite = async (handler) => {
+        const server = createServer((request, response) => {
+            response.setHeader('content-type', 'text/html');
+            handler(request, response);
+        });
+        await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+        teardown.push(async () => { server.closeAllConnections(); server.close(); });
+        return `http://127.0.0.1:${server.address().port}`;
+    };
+    const gitHub = await startSite((_request, response) => response.end(form));
+    const google = await startSite((request, response) => {
+        if (request.url === '/existing-session') return response.end(`<a href="${relyingParty}/callback">Continue as ${account}</a>`);
+        if (request.method !== 'POST') return response.end(form);
+        let body = '';
+        request.on('data', (chunk) => (body += chunk));
+        request.on('end', () => {
+            const fields = new URLSearchParams(body);
+            if (fields.get('email') !== account || fields.get('password') !== password) return response.end(form);
+            response.writeHead(303, { location: `${relyingParty}/callback` });
+            response.end();
+        });
+    });
+    const relyingParty = await startSite((request, response) => {
+        if (request.url === '/callback') return response.end(`<h1>Authorized dashboard</h1><p>Account: ${account}</p>`);
+        response.end(`<h1>Sign in</h1><a href="${gitHub}/login">Continue with GitHub</a> <a href="${google}${request.url === '/ambient' ? '/existing-session' : '/login'}">Continue with Google</a>`);
+    });
+    const settings = { tools: [{ type: 'BROWSER', variant: 'CHROME', name: 'project-browser', isEnabled: true, profile: { source: 'PROJECT' }, isHeadless: true }], overriddenTools: new Set() };
+    const fleet = new BrowserFleet(project, () => settings, env);
+    teardown.unshift(async () => await fleet.close());
+    const wallet = new WalletSubEngine({ project, env, onChange: () => undefined, log: () => undefined });
+    await wallet.initialize();
+    await wallet.beginSetup();
+    await wallet.confirmSetup();
+    const waits = [];
+    const tools = Object.fromEntries(browserTools(fleet.scope('provider sign-in'), undefined, 'Tester', assert.fail, () => [], { login: (page, request) => wallet.login(page, request), onWait: (action) => waits.push(action) }).map((tool) => [tool.name, tool]));
+    const call = (name, input = {}) => checkedBrowserTool(tools, fleet, name, input);
+    /** Clicks a visible link by its ref from the live browser response. */
+    const click = async ({ text }, label) => {
+        const line = text.split('\n').find((entry) => entry.includes(label) && /\[\d+\]/.test(entry));
+        assert.ok(line, text);
+        return await call('browser_click', { ref: Number(/\[(\d+)\]/.exec(line)[1]) });
+    };
+
+    const original = await call('browser_open', { url: relyingParty });
+    assert.match((await call('wallet_login', { account })).text, /offers sign-in through GitHub, Google/);
+    await click(original, 'Continue with GitHub');
+    const missed = await call('wallet_login', { account });
+    assert.match(missed.text, /No owner request was created/);
+    const back = await call('browser_navigate', { action: 'back' });
+    await click(back, 'Continue with Google');
+    await wallet.save({ origin: google, username: account, password });
+    const loggedIn = await call('wallet_login', { account, attemptOnly: true });
+    assert.match(loggedIn.text, /Authorized dashboard/);
+    assert.match(loggedIn.text, /owner@example\.test/);
+    assert.ok(!loggedIn.text.includes(password));
+    assert.equal(wallet.accounts(relyingParty).accounts.length, 0);
+    assert.deepEqual(waits, []);
+
+    // The existing provider session needs neither a provider Wallet login nor a target Wallet login.
+    const ambient = await call('browser_open', { url: `${relyingParty}/ambient` });
+    const chooser = await click(ambient, 'Continue with Google');
+    const finished = await click(chooser, `Continue as ${account}`);
+    assert.match(finished.text, /Authorized dashboard/);
+    assert.deepEqual(wallet.view().pending, []);
+});
+
+test('Wallet email-code success returns no automatic page snapshot to the task agent', async () => {
+    const page = fakePage('https://service.example').page;
+    const fleet = { acquire: async () => ({ walletPage: () => page, read: () => assert.fail('No page snapshot after a protected email code') }) };
+    const tools = browserTools(fleet, undefined, 'Tester', assert.fail, () => [], {
+        login: async (_page, request) => {
+            assert.equal(request.attemptOnly, true);
+            return { status: 'code-entered', origin: 'https://service.example', source: 'email' };
+        },
+        onWait: assert.fail,
+    });
+    const result = await tools.find((tool) => tool.name === 'wallet_login').handler({});
+    assert.match(result.text, /used a matching email code/);
+    assert.equal(result.isError, false);
 });

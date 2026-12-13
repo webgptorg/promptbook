@@ -54,6 +54,7 @@ final class NativeState {
     var observationEpoch: UInt64 = 0
     var lastHumanInputAt: TimeInterval = 0
     var lastHumanEventEmission: TimeInterval = 0
+    var lastCursorClickAt: TimeInterval?
     var manualPaused = false
     var stopped = false
     var externalInput = false
@@ -78,22 +79,122 @@ let syntheticTag: Int64 = 0x5054424B434F4D50
 let output = ProtocolOutput()
 let safety = NativeState()
 
-/// A click-through colored ring marks the agent's use of the shared system pointer honestly.
+/// Shared palette between the capsule and the click-through cursor halo.
+private let activeAccent = NSColor(srgbRed: 0.39, green: 0.78, blue: 1, alpha: 1)
+
+/// A click-through ring marks the agent's real pointer without covering its tip.
 final class AgentCursorHalo: NSView {
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.clear.setFill()
-        bounds.fill()
-        let outer = NSBezierPath(ovalIn: bounds.insetBy(dx: 3, dy: 3))
-        NSColor.white.withAlphaComponent(0.95).setStroke()
-        outer.lineWidth = 6
-        outer.stroke()
-        NSColor.systemBlue.withAlphaComponent(0.95).setStroke()
-        outer.lineWidth = 3
-        outer.stroke()
-        let center = NSBezierPath(ovalIn: NSRect(x: bounds.midX - 3, y: bounds.midY - 3, width: 6, height: 6))
-        NSColor.systemBlue.setFill()
-        center.fill()
+    var pulseProgress: CGFloat? {
+        didSet { if oldValue != pulseProgress { needsDisplay = true } }
     }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSGraphicsContext.current?.cgContext.clear(dirtyRect)
+        let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 10, dy: 10))
+        NSColor.black.withAlphaComponent(0.55).setStroke()
+        ring.lineWidth = 3.5
+        ring.stroke()
+        activeAccent.withAlphaComponent(0.9).setStroke()
+        ring.lineWidth = 1.5
+        ring.stroke()
+        if let progress = pulseProgress {
+            let inset = 10 - 8 * progress
+            let ripple = NSBezierPath(ovalIn: bounds.insetBy(dx: inset, dy: inset))
+            activeAccent.withAlphaComponent(0.75 * (1 - progress)).setStroke()
+            ripple.lineWidth = 2
+            ripple.stroke()
+        }
+    }
+}
+
+/// A rounded background for the transparent, titlebar-free native panel.
+final class ComputerCapsuleView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        let capsule = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 14, yRadius: 14)
+        NSColor(srgbRed: 0.10, green: 0.13, blue: 0.18, alpha: 0.98).setFill()
+        capsule.fill()
+        NSColor.white.withAlphaComponent(0.24).setStroke()
+        capsule.lineWidth = 1
+        capsule.stroke()
+    }
+}
+
+/// A compact status dot complements the explicitly written status.
+final class ComputerStatusDot: NSView {
+    var tint = activeAccent {
+        didSet { needsDisplay = true }
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        tint.setFill()
+        NSBezierPath(ovalIn: bounds).fill()
+    }
+}
+
+/// Keep native button behavior and accessibility in the nonactivating panel.
+final class ComputerCapsuleButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
+        NSColor.white.withAlphaComponent(isHighlighted ? 0.2 : 0.08).setFill()
+        shape.fill()
+        NSColor.white.withAlphaComponent(0.23).setStroke()
+        shape.lineWidth = 1
+        shape.stroke()
+        super.draw(dirtyRect)
+    }
+
+    /// Keep a readable action name and reserve red for the stop glyph.
+    func display(_ name: String, stop: Bool = false) {
+        title = name
+        setAccessibilityLabel(name)
+        let text = NSMutableAttributedString(string: "")
+        if stop {
+            text.append(NSAttributedString(string: "■  ", attributes: [
+                .foregroundColor: NSColor(srgbRed: 1, green: 0.42, blue: 0.42, alpha: 1),
+                .font: NSFont.systemFont(ofSize: 8, weight: .semibold),
+            ]))
+        }
+        text.append(NSAttributedString(string: name, attributes: [
+            .foregroundColor: NSColor.white.withAlphaComponent(isEnabled ? 0.96 : 0.47),
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+        ]))
+        attributedTitle = text
+        alignment = .center
+    }
+}
+
+/// The visible phase can differ from configuration or a manual resume latch.
+private enum ComputerCapsulePhase: Equatable {
+    case waiting, active, human, paused, stopped, unavailable
+
+    var text: String {
+        switch self {
+        case .waiting: return "Waiting for computer control"
+        case .active: return "Controlling this computer"
+        case .human: return "You have control"
+        case .paused: return "Paused"
+        case .stopped: return "Stopped"
+        case .unavailable: return "Desktop unavailable"
+        }
+    }
+
+    var tint: NSColor {
+        switch self {
+        case .active: return activeAccent
+        case .paused: return NSColor(srgbRed: 1, green: 0.73, blue: 0.38, alpha: 1)
+        case .stopped, .unavailable: return NSColor(srgbRed: 1, green: 0.42, blue: 0.42, alpha: 1)
+        case .human, .waiting: return NSColor(srgbRed: 0.66, green: 0.71, blue: 0.79, alpha: 1)
+        }
+    }
+}
+
+/// Skip repainting identical presentation after periodic safety checks and human mouse movement.
+private struct ComputerCapsulePresentation: Equatable {
+    let identity: String
+    let project: String
+    let phase: ComputerCapsulePhase
+    let manualPaused: Bool
 }
 
 /// All native input is posted through one helper, preserving interruption and held-input accounting.
@@ -101,8 +202,16 @@ final class ComputerHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var panel: NSPanel!
     private var halo: NSPanel!
     private var cursorTimer: Timer?
-    private var label: NSTextField!
-    private var pauseButton: NSButton!
+    private var identityLabel: NSTextField!
+    private var statusLabel: NSTextField!
+    private var stateDot: ComputerStatusDot!
+    private var pauseButton: ComputerCapsuleButton!
+    private var stopButton: ComputerCapsuleButton!
+    private var haloView: AgentCursorHalo!
+    private var previousPresentation: ComputerCapsulePresentation?
+    private var stopConfirmedAt: TimeInterval?
+    private let stopConfirmationDuration: TimeInterval = 1.6
+    private let cursorPulseDuration: TimeInterval = 0.28
     private var tap: CFMachPort?
     private var tapSource: CFRunLoopSource?
     private var watchdog: Timer?
@@ -161,40 +270,64 @@ final class ComputerHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// The always-visible nonactivating panel never takes keyboard focus from the user's application.
+    /// Keep the native safety window visible above apps without making it the focused application.
     private func makeIndicator() {
-        let screen = NSScreen.screens.first?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1_024, height: 768)
-        panel = NSPanel(contentRect: NSRect(x: screen.midX - 270, y: screen.maxY - 90, width: 540, height: 56),
-                        styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        let size = NSSize(width: 398, height: 54)
+        panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
+                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "Promptbook · Computer Control"
         panel.level = .floating
         panel.isFloatingPanel = true
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.isMovableByWindowBackground = true
         panel.delegate = self
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 540, height: 56))
-        label = NSTextField(labelWithString: "Waiting for engine · input disabled")
-        label.frame = NSRect(x: 12, y: 17, width: 320, height: 22)
-        label.lineBreakMode = .byTruncatingTail
-        label.maximumNumberOfLines = 1
-        label.toolTip = "The system pointer is shared. Physical input always takes priority."
-        pauseButton = NSButton(title: "Pause", target: self, action: #selector(togglePause))
-        pauseButton.frame = NSRect(x: 340, y: 12, width: 86, height: 30)
-        pauseButton.bezelStyle = .rounded
-        let stop = NSButton(title: "Stop", target: self, action: #selector(emergencyStop))
-        stop.frame = NSRect(x: 433, y: 12, width: 91, height: 30)
-        stop.bezelStyle = .rounded
-        stop.contentTintColor = .systemRed
-        container.addSubview(label)
+        let container = ComputerCapsuleView(frame: NSRect(origin: .zero, size: size))
+        stateDot = ComputerStatusDot(frame: NSRect(x: 14, y: 23, width: 8, height: 8))
+        identityLabel = NSTextField(labelWithString: "Promptbook")
+        identityLabel.frame = NSRect(x: 31, y: 27, width: 211, height: 17)
+        identityLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        identityLabel.textColor = .white
+        identityLabel.lineBreakMode = .byTruncatingTail
+        identityLabel.maximumNumberOfLines = 1
+        statusLabel = NSTextField(labelWithString: "Waiting for computer control")
+        statusLabel.frame = NSRect(x: 31, y: 10, width: 211, height: 15)
+        statusLabel.font = .systemFont(ofSize: 11, weight: .medium)
+        statusLabel.textColor = NSColor.white.withAlphaComponent(0.72)
+        statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.maximumNumberOfLines = 1
+        pauseButton = ComputerCapsuleButton(frame: NSRect(x: 247, y: 12, width: 70, height: 30))
+        pauseButton.isBordered = false
+        pauseButton.setButtonType(.momentaryPushIn)
+        pauseButton.target = self
+        pauseButton.action = #selector(togglePause)
+        pauseButton.toolTip = "Pause or return control to Promptbook"
+        pauseButton.display("Pause")
+        stopButton = ComputerCapsuleButton(frame: NSRect(x: 324, y: 12, width: 62, height: 30))
+        stopButton.isBordered = false
+        stopButton.setButtonType(.momentaryPushIn)
+        stopButton.target = self
+        stopButton.action = #selector(emergencyStop)
+        stopButton.toolTip = "Immediately stop computer control"
+        stopButton.display("Stop", stop: true)
+        container.addSubview(stateDot)
+        container.addSubview(identityLabel)
+        container.addSubview(statusLabel)
         container.addSubview(pauseButton)
-        container.addSubview(stop)
+        container.addSubview(stopButton)
         panel.contentView = container
-        // Capability/status queries start quietly. Only an attributed active lease shows the bar.
+        positionIndicator()
+        NotificationCenter.default.addObserver(self, selector: #selector(screenParametersDidChange(_:)),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        // Capability/status queries start quietly. An attributed lease or a manual latch can show the capsule.
         safety.synchronized { safety.indicatorVisible = false }
-        halo = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 34, height: 34),
-                       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+
+        let haloFrame = NSRect(x: 0, y: 0, width: 40, height: 40)
+        halo = NSPanel(contentRect: haloFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         halo.isOpaque = false
         halo.backgroundColor = .clear
         halo.hasShadow = false
@@ -202,19 +335,45 @@ final class ComputerHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
         halo.hidesOnDeactivate = false
         halo.level = .statusBar
         halo.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        halo.contentView = AgentCursorHalo(frame: NSRect(x: 0, y: 0, width: 34, height: 34))
+        haloView = AgentCursorHalo(frame: haloFrame)
+        halo.contentView = haloView
+    }
+
+    /// Reanchor if the main display or its usable desktop area changes.
+    @objc private func screenParametersDidChange(_ notification: Notification) {
+        positionIndicator()
+    }
+
+    /// Anchor to the primary display's usable area below the system menu bar.
+    private func positionIndicator() {
+        guard let screen = NSScreen.screens.first, let panel else { return }
+        let work = screen.visibleFrame
+        panel.setFrameOrigin(NSPoint(x: max(work.minX, work.maxX - panel.frame.width - 12),
+                                     y: max(work.minY, work.maxY - panel.frame.height - 12)))
     }
 
     /// Mirror actual pointer movement without stealing focus or implying a second independent OS cursor.
     private func updateCursorHalo() {
-        let active = safety.synchronized {
-            safety.externalInput && safety.indicatorVisible && safety.tapAvailable && safety.sessionActive
-                && !safety.manualPaused && !safety.stopped && Date().timeIntervalSince1970 - safety.lastHumanInputAt >= 5
+        let (active, clickedAt) = safety.synchronized {
+            (safety.externalInput && safety.indicatorVisible && safety.tapAvailable && safety.sessionActive
+             && !safety.manualPaused && !safety.stopped && Date().timeIntervalSince1970 - safety.lastHumanInputAt >= 5,
+             safety.lastCursorClickAt)
         }
         guard active, let halo, let screen = NSScreen.screens.first, let point = CGEvent(source: nil)?.location,
-              PrimaryDisplay.current().bounds.contains(point) else { halo?.orderOut(nil); return }
-        halo.setFrameOrigin(NSPoint(x: screen.frame.minX + point.x - 17, y: screen.frame.maxY - point.y - 17))
-        halo.orderFrontRegardless()
+              PrimaryDisplay.current().bounds.contains(point) else {
+            if halo?.isVisible == true { halo.orderOut(nil) }
+            return
+        }
+        if let clickedAt {
+            let progress = (ProcessInfo.processInfo.systemUptime - clickedAt) / cursorPulseDuration
+            haloView.pulseProgress = progress >= 0 && progress < 1 ? CGFloat(progress) : nil
+        } else {
+            haloView.pulseProgress = nil
+        }
+        let origin = NSPoint(x: screen.frame.minX + point.x - halo.frame.width / 2,
+                             y: screen.frame.maxY - point.y - halo.frame.height / 2)
+        if halo.frame.origin != origin { halo.setFrameOrigin(origin) }
+        if !halo.isVisible { halo.orderFrontRegardless() }
     }
 
     /// Listen-only input monitoring never blocks physical input or changes its destination.
@@ -320,6 +479,8 @@ final class ComputerHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Losing the visible indicator fails closed; a hidden panel can never leave inputs running.
     private func watchSafety() {
+        // The confirmation may disappear only once the engine has disarmed input and observation.
+        if shouldDismissStoppedIndicator() && panel.isVisible { panel.orderOut(nil) }
         let visible = panel != nil && panel.isVisible && !NSApplication.shared.isHidden
         let hadVisible = safety.synchronized { () -> Bool in
             let previous = safety.indicatorVisible
@@ -369,18 +530,41 @@ final class ComputerHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
             DispatchQueue.main.async { [weak self] in self?.updatePresentation() }
             return
         }
-        let text = safety.synchronized { () -> String in
-            let identity = [safety.project, safety.agent].filter { !$0.isEmpty }.joined(separator: " · ")
-            let state: String
-            if safety.stopped { state = "Stopped" }
-            else if safety.manualPaused { state = "Paused · observing disabled" }
-            else if Date().timeIntervalSince1970 - safety.lastHumanInputAt < 5 { state = "Human control" }
-            else { state = safety.presentationState }
-            pauseButton.title = safety.manualPaused ? "Resume" : "Pause"
-            pauseButton.isEnabled = !safety.stopped
-            return identity.isEmpty ? "\(state) · input disabled" : "\(identity) · \(state)"
+        let presentation = safety.synchronized {
+            let identity = safety.agent.isEmpty ? "Promptbook" : "Promptbook · \(safety.agent)"
+            let phase: ComputerCapsulePhase
+            if safety.stopped || safety.presentationState == "stopped" { phase = .stopped }
+            else if safety.manualPaused || safety.presentationState == "paused" { phase = .paused }
+            else if !safety.tapAvailable || !safety.sessionActive { phase = .unavailable }
+            else if safety.presentationState == "human-paused" ||
+                        Date().timeIntervalSince1970 - safety.lastHumanInputAt < 5 { phase = .human }
+            else if safety.externalInput { phase = .active }
+            else { phase = .waiting }
+            return ComputerCapsulePresentation(identity: identity, project: safety.project, phase: phase,
+                                               manualPaused: safety.manualPaused)
         }
-        label.stringValue = text
+        guard presentation != previousPresentation else { return }
+        previousPresentation = presentation
+        identityLabel.stringValue = presentation.identity
+        statusLabel.stringValue = presentation.phase.text
+        let detail = presentation.project.isEmpty ? "" : "\nProject: \(presentation.project)"
+        identityLabel.toolTip = "\(presentation.identity)\(detail)"
+        statusLabel.toolTip = "The system pointer is shared. Physical input always takes priority."
+        stateDot.tint = presentation.phase.tint
+        pauseButton.isEnabled = presentation.phase != .stopped
+        pauseButton.display(presentation.manualPaused ? "Resume" : "Pause")
+        stopButton.isEnabled = presentation.phase != .stopped
+        stopButton.display("Stop", stop: true)
+    }
+
+    /// Repeated engine status updates never restart the brief, disarmed Stop confirmation.
+    private func shouldDismissStoppedIndicator() -> Bool {
+        guard let stopConfirmedAt, ProcessInfo.processInfo.systemUptime - stopConfirmedAt >= stopConfirmationDuration else {
+            return false
+        }
+        return safety.synchronized {
+            safety.presentationState == "stopped" && !safety.externalInput && !safety.externalObservation
+        }
     }
 
     /// Control commands bypass the serial action queue so stop/pause can interrupt a long movement immediately.
@@ -399,8 +583,18 @@ final class ComputerHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 safety.externalInput = state == "active" && !safety.project.isEmpty && !safety.agent.isEmpty
                 safety.externalObservation = (state == "active" || state == "human-paused") && !safety.project.isEmpty && !safety.agent.isEmpty
             }
-            let shouldShow = state != "idle" && state != "disabled"
-            if shouldShow { panel.orderFrontRegardless() } else { panel.orderOut(nil) }
+            if state == "stopped" {
+                if stopConfirmedAt == nil { stopConfirmedAt = ProcessInfo.processInfo.systemUptime }
+            } else {
+                stopConfirmedAt = nil
+            }
+            let shouldShow = state != "idle" && state != "disabled" && !shouldDismissStoppedIndicator()
+            if shouldShow {
+                if !panel.isVisible { positionIndicator() }
+                panel.orderFrontRegardless()
+            } else if panel.isVisible {
+                panel.orderOut(nil)
+            }
             safety.synchronized { safety.indicatorVisible = shouldShow && panel.isVisible }
             if state != "active" { cancelAndRelease(invalidateObservation: state != "human-paused") }
             updatePresentation()
@@ -528,6 +722,7 @@ final class ComputerHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
         safety.synchronized {
             safety.epoch &+= 1
             if invalidateObservation { safety.observationEpoch &+= 1 }
+            safety.lastCursorClickAt = nil
             let keys = safety.heldKeys
             let buttons = safety.heldButtons
             safety.heldKeys.removeAll()
@@ -610,7 +805,8 @@ final class ComputerHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// Account for synthetic held buttons so interruptions can always release them.
-    private func mouseButton(_ code: Int, down: Bool, count: Int = 1, epoch: UInt64, display: PrimaryDisplay) throws {
+    private func mouseButton(_ code: Int, down: Bool, count: Int = 1, marksClick: Bool = false,
+                             epoch: UInt64, display: PrimaryDisplay) throws {
         guard let point = CGEvent(source: nil)?.location,
               let button = CGMouseButton(rawValue: UInt32(code)) else { throw HelperError("Unable to read pointer state.") }
         guard display.bounds.contains(point) else { throw HelperError("The current pointer is outside the supported primary display.") }
@@ -624,6 +820,7 @@ final class ComputerHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
             try ensureAllowed(epoch, input: true, topology: display.topology)
             if down { safety.heldButtons.insert(code) } else { safety.heldButtons.remove(code) }
             postUnconditionally(event)
+            if marksClick { safety.lastCursorClickAt = ProcessInfo.processInfo.systemUptime }
         }
     }
 
@@ -859,7 +1056,7 @@ final class ComputerHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard count == 1 || count == 2 else { throw HelperError("Click count must be one or two.") }
             let code = try buttonCode(command["button"])
             for index in 1...count {
-                try mouseButton(code, down: true, count: index, epoch: epoch, display: display)
+                try mouseButton(code, down: true, count: index, marksClick: true, epoch: epoch, display: display)
                 Thread.sleep(forTimeInterval: 0.025)
                 try mouseButton(code, down: false, count: index, epoch: epoch, display: display)
                 if index < count { Thread.sleep(forTimeInterval: 0.045) }

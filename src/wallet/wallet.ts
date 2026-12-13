@@ -183,6 +183,16 @@ export type WalletOutcome = { readonly action: string; readonly applied: boolean
  */
 export type SignInForm = 'password' | 'username' | 'code' | 'approval' | 'captcha' | 'none';
 
+/** An explicit email-code form observed on the current document, not a generic OTP or app approval.
+ * @private Wallet
+ */
+export type EmailCodeChallenge = { readonly key: string; readonly openedAt: number; readonly recipient?: string };
+
+/** Narrow request to an already signed-in mailbox in the same project browser profile.
+ * @private Wallet
+ */
+export type EmailCodeLookup = { readonly origin: string; readonly recipient: string; readonly notBefore: number; readonly signal: AbortSignal };
+
 /**
  * What a login page must offer the Wallet: the actual origin of the page (from the browser, never from an agent or the
  * page text) and trusted entry of the credentials, whose result is verified on the page.
@@ -194,7 +204,7 @@ export type SignInPage = {
     readonly target?: string;
     readonly browser: string;
     /** Origin of the page now open, and what of a login it shows. */
-    readonly inspect: () => Promise<{ readonly origin: string; readonly form: SignInForm; readonly providers?: readonly string[] }>;
+    readonly inspect: () => Promise<{ readonly origin: string; readonly form: SignInForm; readonly providers?: readonly string[]; readonly emailChallenge?: EmailCodeChallenge }>;
     /**
      * Enters the credentials of their origin (only while the page is on it; not recorded, never returned), submits and
      * verifies the resulting session.
@@ -204,7 +214,9 @@ export type SignInPage = {
      * Enters a one-time code into the page's code field (only while the page is on `origin`; not recorded), submits
      * and verifies the result: `rejected` when the site asks for a code again. Absent: codes cannot be entered here.
      */
-    readonly enterCode?: (origin: string, code: string) => Promise<SignInAttempt>;
+    readonly enterCode?: (origin: string, code: string, challenge?: EmailCodeChallenge) => Promise<SignInAttempt>;
+    /** Returns only a fresh, unambiguous code for the exact service and recipient. Never signs in to an inbox. */
+    readonly findEmailCode?: (lookup: EmailCodeLookup) => Promise<string | undefined>;
     /**
      * Brings the page's window forward so the attending owner can complete a step themselves; the browser's name, or
      * undefined when the browser shows no window (headless). Absent: no takeover here.
@@ -279,12 +291,14 @@ export type WalletLoginResult =
     | { readonly status: 'ambiguous'; readonly origin: string; readonly accounts: readonly string[] }
     /** No login of this origin, but of a related service domain: sign in on that login's own page instead. */
     | { readonly status: 'related'; readonly origin: string; readonly logins: readonly { readonly origin: string; readonly account: string }[] }
-    /** The site asks for a one-time code and the owner supplied none: the agent gets it from a channel it can read, or requests it. */
+    /** No applicable code could be obtained automatically. Only protected owner input remains. */
     | { readonly status: 'code-needed'; readonly origin: string }
-    /** The Wallet entered the owner's one-time code and the site accepted it. */
-    | { readonly status: 'code-entered'; readonly origin: string; readonly note?: string }
+    /** The Wallet entered the one-time code and the site accepted it. */
+    | { readonly status: 'code-entered'; readonly origin: string; readonly note?: string; readonly source?: 'email' }
     /** The page waits for the sign-in to be approved in the service's app or on another device: nothing to enter. */
     | { readonly status: 'approval-needed'; readonly origin: string }
+    /** This exploratory route needs owner input, but no request was created. */
+    | { readonly status: 'deferred'; readonly origin: string; readonly problem: WalletActionView['problem']; readonly reason: string }
     | { readonly status: 'waiting'; readonly origin: string; readonly action: string; readonly problem: WalletActionView['problem']; readonly reason: string }
     /** The owner rejected this request for this work (Reject request): no login was provided and none is asked again. */
     | { readonly status: 'rejected'; readonly origin: string; readonly action: string; readonly problem: WalletActionView['problem'] }
@@ -477,6 +491,25 @@ const SETTLED_RETENTION_MS = 604_800_000;
  * How long a one-time code the owner supplied stays usable (sites' codes expire within minutes anyway).
  */
 const CODE_VALIDITY_MS = 10 * 60_000;
+
+/** A fresh email code search is bounded independently of the task and Wallet mutex. */
+const EMAIL_CODE_LOOKUP_MS = 22_000;
+
+/** Do not search for an older challenge or pull older codes from the inbox. */
+const EMAIL_CHALLENGE_FRESH_MS = 2 * 60_000;
+
+/** Fully specified, unmasked mailbox address; display labels are never guessed. */
+const EMAIL_ADDRESS = /^[a-z\d][a-z\d._+\-]*@[a-z\d](?:[a-z\d.\-]*[a-z\d])?\.[a-z]{2,}$/i;
+
+/** Use a masked recipient only to check a previously established address, never to choose an inbox. */
+function emailRecipientMatches(shown: string, address: string): boolean {
+    const [actualLocal, actualDomain] = address.toLowerCase().split('@');
+    const [shownLocal, shownDomain] = shown.toLowerCase().split('@');
+    if (!shownLocal || !shownDomain || shownDomain !== actualDomain) return false;
+    const pieces = shownLocal.split(/[*•…]+/);
+    if (pieces.length === 1) return actualLocal === shownLocal;
+    return new RegExp(`^${pieces.map((piece) => piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}$`).test(actualLocal);
+}
 
 /**
  * Hex digits of the nonsecret host identity.
@@ -696,6 +729,10 @@ export class WalletSubEngine {
     private readonly testCancelled = new Set<string>();
     /** One-time codes the owner supplied, by origin: used once within their validity, held in memory only. */
     private readonly codes = new Map<string, { readonly code: string; readonly expires: number }>();
+    /** Account evidence from the saved login which opened a particular tab's explicit email challenge. */
+    private readonly emailStarts = new Map<string, { readonly account: string; readonly recipient: string; readonly openedAt: number }>();
+    /** A browser challenge gets at most one automatic attempt before protected input is offered. */
+    private readonly emailAttempts = new Map<string, number>();
     private readonly unlock: HostUnlock;
     private readonly host = hostIdentity();
     private state: WalletState = 'empty';
@@ -2171,7 +2208,8 @@ export class WalletSubEngine {
 
     /**
      * Signs the page in with a saved login of its actual origin, automatically and without per-use approval. Without a
-     * suitable login (missing, rejected, or a locked Wallet) one pending request for protected owner input is created.
+     * suitable login (missing, rejected, or a locked Wallet), requests protected owner input unless this is an
+     * exploratory route. Provider and related-origin attempts can fail without interrupting the owner.
      * The agent only ever receives the redacted outcome.
      */
     public async login(
@@ -2186,6 +2224,8 @@ export class WalletSubEngine {
             readonly ignoreRelated?: boolean;
             /** Request the direct site login or a human handoff after inspecting other offered methods. */
             readonly method?: 'password' | 'manual';
+            /** Try a saved login or return alternatives without creating or changing any owner request. */
+            readonly attemptOnly?: boolean;
             /** The site asks for a one-time code the agent cannot obtain itself: the owner enters it in protected input. */
             readonly requestCode?: boolean;
         },
@@ -2208,16 +2248,21 @@ export class WalletSubEngine {
             if (inspected.form === 'none') return alternative ?? { status: 'no-login-form', origin };
             if (inspected.form === 'approval') return { status: 'approval-needed', origin };
         }
+        // Do not hold the Wallet mutex while waiting for email. Other logins and protected owner input can continue.
+        const automaticCode = request.method !== 'manual' && inspected.form === 'code' && inspected.emailChallenge && ![...this.codes.keys()].some((candidate) => originMatches(candidate, origin))
+            ? await this.lookupEmailCode(page, origin, inspected.emailChallenge, account)
+            : undefined;
         const purpose = request.reason?.trim() ? ` (${request.reason.trim().slice(0, 200)})` : '';
         return await this.mutex.run(async (): Promise<WalletLoginResult> => {
             const waitFor = async (problem: WalletActionView['problem'], reason: string, asked?: { readonly fields: readonly string[]; readonly login: string }): Promise<WalletLoginResult> => {
+                if (request.attemptOnly) return { status: 'deferred', origin, problem, reason };
                 const action = await this.request({ origin, account, problem, reason, task: request.task, ...(request.agent ? { agent: request.agent } : {}), browser: page.browser, ...asked });
                 // The owner already rejected this very request for this work: it is not created or alerted again.
                 if (action.state === 'dismissed') return { status: 'rejected', origin, action: action.id, problem };
                 return { status: 'waiting', origin, action: action.id, problem, reason };
             };
             if (request.method === 'manual') return await waitFor('missing', `Manual sign-in to ${origin}${account ? ` (${account})` : ''} is needed${purpose}. Use the project browser and return control after signing in.`);
-            if (inspected.form === 'code') return await this.codeStep(page, origin, request.requestCode === true, purpose, waitFor);
+            if (inspected.form === 'code') return await this.codeStep(page, origin, request.requestCode === true, purpose, waitFor, automaticCode);
             // A host facility that was not available at startup (for example a credential store still locked) is
             // tried again before anyone is asked.
             if (this.state !== 'ready' && this.metadata) await this.unlockWithHost(this.metadata);
@@ -2239,9 +2284,9 @@ export class WalletSubEngine {
             }
             if (matching.length > 1) return { status: 'ambiguous', origin, accounts: matching.map((record) => record.account) };
             const record = matching[0]!;
-            const pendingRejection = this.actions.find((action) => action.state === 'pending' && action.problem === 'rejected' && originMatches(action.origin, origin));
-            // A rejected login is not retried silently (no lockouts, no repeated prompts): it waits for the owner's update.
-            if (record.lastOutcome === 'rejected' && pendingRejection) return await waitFor('rejected', pendingRejection.reason);
+            const rejectedReason = `${origin} rejected the saved login "${record.account}"${purpose}; update it in the Wallet.`;
+            // An exploratory rejection did not create an owner request, but the same password must not be retried.
+            if (record.lastOutcome === 'rejected') return alternative ?? await waitFor('rejected', rejectedReason);
             let credentials: Credentials;
             try {
                 credentials = this.credentials(record);
@@ -2249,6 +2294,7 @@ export class WalletSubEngine {
                 return { status: 'failed', reason: errorMessage(error) };
             }
             const { previousPassword, ...entered } = credentials;
+            const openedAt = Date.now();
             const signIn = async (password: string): Promise<SignInAttempt> => await page.signIn({ ...entered, password }).catch((error: unknown): SignInAttempt => ({ result: 'no-form', note: errorMessage(error) }));
             let attempt = await signIn(credentials.password);
             if (attempt.captcha) return { status: 'captcha', origin };
@@ -2267,12 +2313,19 @@ export class WalletSubEngine {
             }
             // Required fields of the form that no saved field answers: nothing was submitted, so the owner adds them.
             if (attempt.result === 'challenge' && attempt.missingFields?.length) {
+                if (alternative) return alternative;
                 const labels = attempt.missingFields.map((label) => `"${label}"`).join(', ');
                 return await waitFor('field', `The login form of ${origin} asks for ${labels}${purpose}, which the saved login "${record.account}" does not have; add ${attempt.missingFields.length === 1 ? 'it' : 'them'} in the Wallet.`, { fields: attempt.missingFields, login: record.id });
             }
             switch (attempt.result) {
                 case 'signed-in':
                 case 'challenge':
+                    if (attempt.result === 'challenge' && page.target && page.findEmailCode && EMAIL_ADDRESS.test(entered.username)) {
+                        const next = await page.inspect().catch(() => undefined);
+                        if (next?.form === 'code' && next.origin === origin && next.emailChallenge && (!next.emailChallenge.recipient || emailRecipientMatches(next.emailChallenge.recipient, entered.username))) {
+                            this.emailStarts.set(this.emailChallengeKey(page, origin, next.emailChallenge), { account: record.account, recipient: entered.username, openedAt });
+                        }
+                    }
                     update({ lastUsedAt: now, lastOutcome: 'signed-in' });
                     await this.writeRecords();
                     return attempt.result === 'signed-in' ? { status: 'signed-in', origin, account: record.account, note: attempt.note } : { status: 'challenge', origin, account: record.account, note: attempt.note };
@@ -2280,9 +2333,9 @@ export class WalletSubEngine {
                     update({ lastUsedAt: now, lastOutcome: 'rejected' });
                     await this.writeRecords();
                     if (alternative) return alternative;
-                    return await waitFor('rejected', `${origin} rejected the saved login "${record.account}"${purpose}; update it in the Wallet.`);
+                    return await waitFor('rejected', rejectedReason);
                 case 'no-form':
-                    return { status: 'failed', reason: `The login form of ${origin} could not be filled${attempt.note ? `: ${attempt.note}` : ''}.` };
+                    return alternative ?? { status: 'failed', reason: `The login form of ${origin} could not be filled${attempt.note ? `: ${attempt.note}` : ''}.` };
             }
         });
     }
@@ -2393,22 +2446,73 @@ export class WalletSubEngine {
     }
 
     /**
-     * The one-time code step of a sign-in: the owner's supplied code is entered once (and dropped either way); without
-     * one the agent obtains the code from a channel it can already read, or a protected request asks the owner.
+     * The challenge is identified by its exact origin, browser target and captured document/form, not just its domain.
      */
-    private async codeStep(page: SignInPage, origin: string, requestCode: boolean, purpose: string, waitFor: (problem: WalletActionView['problem'], reason: string) => Promise<WalletLoginResult>): Promise<WalletLoginResult> {
+    private emailChallengeKey(page: SignInPage, origin: string, challenge: EmailCodeChallenge): string {
+        return JSON.stringify([page.browser, page.target, origin, challenge.key]);
+    }
+
+    /** Reads one fresh code from the verified signed-in mailbox, without using the task agent or exposing mail contents. */
+    private async lookupEmailCode(page: SignInPage, origin: string, challenge: EmailCodeChallenge, account?: string): Promise<{ readonly challenge: EmailCodeChallenge; readonly code: string } | undefined> {
+        if (!page.findEmailCode || !page.target || !page.enterCode || !origin.startsWith('https://')) return undefined;
+        const now = Date.now();
+        const oldest = now - EMAIL_CHALLENGE_FRESH_MS;
+        for (const [key, start] of this.emailStarts) if (start.openedAt < oldest) this.emailStarts.delete(key);
+        for (const [key, started] of this.emailAttempts) if (started < oldest) this.emailAttempts.delete(key);
+        const key = this.emailChallengeKey(page, origin, challenge);
+        if (this.emailAttempts.has(key)) return undefined;
+        const tracked = this.emailStarts.get(key);
+        const expected = account?.toLowerCase();
+        const trackedRecipient = tracked && (!expected || expected === tracked.account.toLowerCase() || expected === tracked.recipient.toLowerCase()) ? tracked.recipient : undefined;
+        const displayed = challenge.recipient?.toLowerCase();
+        const recipient = trackedRecipient ?? (displayed && EMAIL_ADDRESS.test(displayed) && (!expected || expected === displayed) ? displayed : undefined);
+        const openedAt = trackedRecipient ? tracked!.openedAt : challenge.openedAt;
+        if (!recipient || !Number.isFinite(openedAt) || openedAt < oldest || openedAt > now) return undefined;
+        this.emailAttempts.set(key, now);
+        // A provider can deliver just before the document with the form opens. No lookup predates this attempt by more
+        // than the small redirect allowance, and the trusted adapter checks the received timestamp again.
+        const notBefore = Math.max(oldest, openedAt - (trackedRecipient ? 0 : 10_000));
+        const controller = new AbortController();
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        try {
+            const code = await Promise.race([
+                Promise.resolve().then(() => page.findEmailCode!({ origin, recipient, notBefore, signal: controller.signal })),
+                new Promise<undefined>((resolve) => { timeout = setTimeout(() => resolve(undefined), EMAIL_CODE_LOOKUP_MS); }),
+            ]);
+            return code && /^[0-9]{4,10}$/.test(code) ? { challenge, code } : undefined;
+        } catch {
+            return undefined;
+        } finally {
+            clearTimeout(timeout);
+            controller.abort();
+        }
+    }
+
+    /** The protected one-time code step. Auto-mail and owner-supplied codes are never reusable or model-visible. */
+    private async codeStep(page: SignInPage, origin: string, requestCode: boolean, purpose: string, waitFor: (problem: WalletActionView['problem'], reason: string) => Promise<WalletLoginResult>, automatic?: { readonly challenge: EmailCodeChallenge; readonly code: string }): Promise<WalletLoginResult> {
         const key = [...this.codes.keys()].find((candidate) => originMatches(candidate, origin));
         const held = key ? this.codes.get(key) : undefined;
         if (key) this.codes.delete(key);
-        if (held && held.expires > Date.now() && page.enterCode) {
-            const attempt = await page.enterCode(origin, held.code).catch((error: unknown): SignInAttempt => ({ result: 'no-form', note: errorMessage(error) }));
+        const ownerCode = held && held.expires > Date.now() ? held.code : undefined;
+        const email = ownerCode ? undefined : automatic;
+        const code = ownerCode ?? email?.code;
+        if (code && page.enterCode) {
+            if (email) {
+                const current = await page.inspect().catch(() => undefined);
+                if (current?.origin !== origin || current.form !== 'code' || current.emailChallenge?.key !== email.challenge.key || current.emailChallenge.recipient !== email.challenge.recipient) return { status: 'failed', reason: 'The email-code challenge changed while the Wallet checked the inbox. Inspect the current sign-in page again.' };
+            }
+            const attempt = await page.enterCode(origin, code, email?.challenge).catch((): SignInAttempt => ({ result: 'no-form' }));
             if (attempt.captcha) return { status: 'captcha', origin };
-            if (attempt.result === 'signed-in') return { status: 'code-entered', origin, ...(attempt.note ? { note: attempt.note } : {}) };
-            if (attempt.result === 'rejected') return await waitFor('code', `${origin} did not accept the one-time code${purpose}; enter the current one in the Wallet.`);
-            return { status: 'failed', reason: `The one-time code could not be entered on ${origin}${attempt.note ? `: ${attempt.note}` : ''}.` };
+            if (attempt.result === 'signed-in') return { status: 'code-entered', origin, ...(email ? { source: 'email' as const } : attempt.note ? { note: redact(attempt.note.split(code).join('[REDACTED]')) } : {}) };
+            if (attempt.result === 'challenge') return { status: 'approval-needed', origin };
+            if (attempt.result === 'rejected') {
+                if (email && !requestCode) return { status: 'code-needed', origin };
+                return await waitFor('code', `${origin} did not accept the one-time code${purpose}; enter the current one in the Wallet.`);
+            }
+            return { status: 'failed', reason: `The one-time code could not be entered on ${origin}.` };
         }
         if (!requestCode) return { status: 'code-needed', origin };
-        return await waitFor('code', `${origin} asks for a one-time code${purpose} that only the owner can provide.`);
+        return await waitFor('code', `${origin} asks for a one-time code${purpose}; no current code could be obtained automatically.`);
     }
 
     /**

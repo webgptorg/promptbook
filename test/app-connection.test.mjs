@@ -70,6 +70,17 @@ test('signed heartbeat bodies carry only the pending/done setup enum in v1 and v
     assert.equal(Object.hasOwn(JSON.parse(new TextDecoder().decode(buildHeartbeat(base))), 'setup'), false);
 });
 
+test('signed heartbeat bodies carry ownerHandoff only while it is ready, in v1 and v2', () => {
+    const base = { engineId: signed.key.engineId, seq: 1, ts: '2026-11-27T10:00:00Z', version: '1.0.0', uptimeS: 0,
+        diskPct: 10, ramPct: 20, cpuLoad: 'low', update: 'none', agents: 0, members: 0, setup: 'pending' };
+    const v1 = JSON.parse(new TextDecoder().decode(buildHeartbeat({ ...base, ownerHandoff: 'ready' })));
+    assert.equal(protocol.Heartbeat.parse(v1).ownerHandoff, 'ready');
+    assert.deepEqual(Object.keys(v1).slice(-2), ['setup', 'ownerHandoff'], 'in the schema’s order');
+    const v2 = JSON.parse(new TextDecoder().decode(protocol.buildHeartbeatV2({ ...base, ownerHandoff: 'ready', accessRequests: 0, acks: [] })));
+    assert.equal(protocol.HeartbeatV2.parse(v2).ownerHandoff, 'ready');
+    assert.equal(Object.hasOwn(JSON.parse(new TextDecoder().decode(buildHeartbeat(base))), 'ownerHandoff'), false);
+});
+
 test('golden vectors: registration and heartbeat signatures, engine ID and fingerprint', async () => {
     const { key, registration, heartbeat } = signed;
     const identity = await identityFromSeed(key.seedHex, key.publicKeyHex);
@@ -393,7 +404,7 @@ async function fakeApp(t) {
             const engineId = input.linkCode === linkCode('m') ? 'aaaaaaaaaaaaaaaaaaaaaaaaaa' : deriveEngineId(publicKey);
             app.engines.set(engineId, publicKey);
             response.writeHead(200, { 'content-type': 'application/json' });
-            response.end(JSON.stringify({ engineId, hostname: `${engineId}.${app.engineDomain}`, relays: ['relay-1.localhost'], memberKey: null, futureField: true }));
+            response.end(JSON.stringify({ engineId, hostname: `${engineId}.${app.engineDomain}`, relays: ['relay-1.localhost'], memberKey: null, ...(app.ownerSetupCommitment === undefined ? {} : { ownerSetupCommitment: app.ownerSetupCommitment }), futureField: true }));
             return;
         }
         const beat = /^\/v1\/engines\/([a-z2-7]{26})\/heartbeat$/.exec(request.url ?? '');
@@ -502,6 +513,25 @@ test('registration: signed, verified against the own key, stored privately witho
     assert.equal(await readRegistration(directory, identity, settings), undefined);
     assert.equal((await loadEngineIdentity(directory, { create: false })).engineId, identity.engineId, 'disconnecting keeps the identity');
     assert.equal((await storedAppView(directory, app.env)).state, 'unlinked');
+});
+
+test('registration: the pairing tab’s commitment comes back beside the registration and is never stored with it', async (t) => {
+    const app = await fakeApp(t);
+    const root = await temporaryDirectory(t, 'ptbk app handoff registration');
+    const directory = join(root, 'app');
+    const identity = await loadEngineIdentity(directory, { create: true });
+    const settings = appSettings(app.env);
+    app.ownerSetupCommitment = createHash('sha256').update(randomBytes(16).toString('base64url')).digest('base64url');
+    const outcome = await registerEngine({ identity, linkCode: linkCode('h'), settings, env: app.env, tls });
+    assert.equal(outcome.kind, 'registered', outcome.message);
+    assert.equal(outcome.ownerSetupCommitment, app.ownerSetupCommitment);
+    await storeRegistration(directory, outcome.registration);
+    assert.ok(!(await filesText(directory)).includes(app.ownerSetupCommitment), 'the commitment is not part of the stored registration');
+    app.ownerSetupCommitment = null;
+    assert.equal((await registerEngine({ identity, linkCode: linkCode('i'), settings, env: app.env, tls })).ownerSetupCommitment, null);
+    app.ownerSetupCommitment = 'not a commitment';
+    const malformed = await registerEngine({ identity, linkCode: linkCode('j'), settings, env: app.env, tls });
+    assert.deepEqual({ kind: malformed.kind, code: malformed.code }, { kind: 'refused', code: 'invalid-response' });
 });
 
 test('heartbeat: signed exact body, refusals and clock skew reported', async (t) => {

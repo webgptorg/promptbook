@@ -101,6 +101,16 @@ export function isTunnelMode(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 /**
+ * Whether the pairing tab may hand the owner setup to its own secret (ADR 0023 of the platform): on unless
+ * `PTBK_OWNER_HANDOFF=off`, which leaves the terminal's setup link as the only way to the owner seat.
+ *
+ * @private App connection
+ */
+export function ownerHandoffEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+    return env.PTBK_OWNER_HANDOFF !== 'off';
+}
+
+/**
  * Reads the App connection settings from an environment. Refuses switched-off certificate verification, which would
  * let anyone in the path impersonate the dashboard or a relay.
  *
@@ -110,6 +120,8 @@ export function appSettings(env: NodeJS.ProcessEnv = process.env): AppSettings {
     if (env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
         throw new PtbkError('NODE_TLS_REJECT_UNAUTHORIZED=0 switches off certificate verification, which the App connection refuses. Trust an inspecting proxy with NODE_EXTRA_CA_CERTS instead.', { kind: 'configuration' });
     }
+    // Refused before registering: a typo must not leave the handoff on for an operator who meant to switch it off.
+    if (env.PTBK_OWNER_HANDOFF && env.PTBK_OWNER_HANDOFF !== 'on' && env.PTBK_OWNER_HANDOFF !== 'off') throw new PtbkError('PTBK_OWNER_HANDOFF must be on or off.', { kind: 'configuration' });
     const dashboardUrl = env.PTBK_DASHBOARD_URL ? parseOrigin(env.PTBK_DASHBOARD_URL, 'PTBK_DASHBOARD_URL') : DEFAULT_DASHBOARD_URL;
     let engineDomain: string | undefined = APP_BUILD_PROFILE === 'staging' ? 'engines.ptbk.link' : undefined;
     if (env.PTBK_ENGINE_DOMAIN) {

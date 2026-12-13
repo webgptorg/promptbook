@@ -8,7 +8,7 @@ import { Mutex } from '../common/mutex.js';
 import { normalizeAgentName } from '../book/references.js';
 import { nameKeyPath } from '../tasks/identity.js';
 import type { ThinkingLevel } from '../project/config.js';
-import { WALLET_WAIT } from '../tasks/eligibility.js';
+import { BROWSER_HANDOFF_WAIT, WALLET_WAIT } from '../tasks/eligibility.js';
 
 /**
  * Phases of the active task's lifecycle, persisted for recovery.
@@ -200,6 +200,8 @@ export type ActiveRecord = {
     readonly waitingChatMessage?: number;
     /** Pending Wallet login request (protected owner input) this run waits for, instead of a chat reply. */
     readonly waitingWallet?: string;
+    /** A task-bound browser handoff checkpoint; an unknown session after restart never implies return. */
+    readonly waitingBrowser?: string;
     /**
      * Prerequisite tasks (names) this run created and waits for in the `awaiting-task` phase: it resumes once they are
      * completed (no person is asked; its task Book also declares them through `TASK DEPENDS ON`).
@@ -283,7 +285,8 @@ export function parkedReadiness(records: readonly ActiveRecord[]): { readonly aw
         } else if (record.phase === 'failed' && record.recovery && !record.recoveryChat) {
             // A scheduled automatic recheck needs no reply: it is recovery the engine performs by itself.
             integrations.set(key, `Failed: ${record.recovery.cause} Automatic recheck ${record.recovery.rounds} is due ${record.recovery.nextAt} (sooner when its source, tools or check change); no reply is needed.`);
-        } else awaitingUser.set(key, record.waitingWallet && record.phase === 'awaiting-user' ? WALLET_WAIT : (record.waitingChat ?? record.recoveryChat ?? 'checkpoint'));
+        } else if (record.waitingBrowser && record.phase === 'awaiting-user') awaitingUser.set(key, BROWSER_HANDOFF_WAIT);
+        else awaitingUser.set(key, record.waitingWallet && record.phase === 'awaiting-user' ? WALLET_WAIT : (record.waitingChat ?? record.recoveryChat ?? 'checkpoint'));
     }
     return { awaitingUser, integrations, prerequisites };
 }

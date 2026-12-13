@@ -1,8 +1,11 @@
+import { randomUUID } from 'node:crypto';
+import { acquireProjectLock } from '../../service/records.js';
 import { CONFORMANCE_BUILD } from '../../app/build.js';
 import { storedAppView, type AppPairingOutcome, type SetupLinkOutcome } from '../../app/connection.js';
 import { loadEngineIdentity } from '../../app/identity.js';
-import { forgetRegistration, parseAppLink, readRegistration, registerEngine, storeRegistration, type RegistrationOutcome } from '../../app/registration.js';
-import { appDirectory, appSettings } from '../../app/settings.js';
+import { forgetRegistration, parseAppLink, readRegistration, registerEngine, storePairing, type RegistrationOutcome } from '../../app/registration.js';
+import { appDirectory, appSettings, ownerHandoffEnabled } from '../../app/settings.js';
+import { AccessStore } from '../../app/web/access.js';
 import { EXIT, PtbkError, errorMessage, usageError } from '../../common/errors.js';
 import { IpcError } from '../../common/ipc.js';
 import type { AppConnectionView } from '../../engine/snapshot.js';
@@ -154,35 +157,42 @@ export default async function connect(context: CommandContext): Promise<number> 
     const directory = appDirectory(project.runtime.app, context.env);
     const identity = await loadEngineIdentity(directory, { create: true });
     if (!identity) throw new Error('The engine identity could not be created.');
-    const existing = await readRegistration(directory, identity, settings);
-    if (existing) {
-        // Already linked: no network call, and the code stays unused for another engine.
-        const view = await currentView(project, context.env);
-        if (json) printJson({ outcome: 'already-linked', app: view });
-        else renderView(context, view, { title: 'Already linked', message: `This project is already linked as ${existing.hostname}. To link it to another account, run \`ptbk disconnect\` first.`, tone: 'muted' });
-        return EXIT.success;
+    let outcome: RegistrationOutcome;
+    // Offline pairing writes the same access state as the running engine. Hold its project lock across registration.
+    const unlock = service.state === 'stopped' ? await acquireProjectLock(project, randomUUID(), 'App pairing') : undefined;
+    try {
+        const existing = await readRegistration(directory, identity, settings);
+        if (existing) {
+            // Already linked: no network call, and the code stays unused for another engine.
+            const view = await currentView(project, context.env);
+            if (json) printJson({ outcome: 'already-linked', app: view });
+            else renderView(context, view, { title: 'Already linked', message: `This project is already linked as ${existing.hostname}. To link it to another account, run \`ptbk disconnect\` first.`, tone: 'muted' });
+            return EXIT.success;
+        }
+        announce();
+        if (!json && context.terminal.pretty) {
+            const { terminal } = context;
+            terminal.write(`${terminal.style.muted(`Engine ${identity.engineId} · Fingerprint`)}\n${renderEngineFingerprint(identity.fingerprint, terminal, terminal.columns()).join('\n')}\n`);
+        }
+        outcome = await registerEngine({
+            identity,
+            linkCode,
+            settings,
+            env: context.env,
+            onRetry: (refused, delayMs) => {
+                if (!json) context.terminal.write(`${refused.message} Retrying in ${Math.round(delayMs / 1000)} s…\n`);
+            },
+        });
+        if (outcome.kind === 'refused') {
+            const view = await currentView(project, context.env);
+            if (json) printJson({ outcome: 'refused', code: outcome.code, ...(outcome.status ? { status: outcome.status } : {}), message: outcome.message, app: view });
+            else renderView(context, view, { title: 'Not linked', message: outcome.message, tone: 'error' });
+            return EXIT.failure;
+        }
+        await storePairing(directory, outcome, unlock && ownerHandoffEnabled(context.env) ? () => AccessStore.open(directory) : undefined);
+    } finally {
+        await unlock?.();
     }
-    announce();
-    if (!json && context.terminal.pretty) {
-        const { terminal } = context;
-        terminal.write(`${terminal.style.muted(`Engine ${identity.engineId} · Fingerprint`)}\n${renderEngineFingerprint(identity.fingerprint, terminal, terminal.columns()).join('\n')}\n`);
-    }
-    const outcome: RegistrationOutcome = await registerEngine({
-        identity,
-        linkCode,
-        settings,
-        env: context.env,
-        onRetry: (refused, delayMs) => {
-            if (!json) context.terminal.write(`${refused.message} Retrying in ${Math.round(delayMs / 1000)} s…\n`);
-        },
-    });
-    if (outcome.kind === 'refused') {
-        const view = await currentView(project, context.env);
-        if (json) printJson({ outcome: 'refused', code: outcome.code, ...(outcome.status ? { status: outcome.status } : {}), message: outcome.message, app: view });
-        else renderView(context, view, { title: 'Not linked', message: outcome.message, tone: 'error' });
-        return EXIT.failure;
-    }
-    await storeRegistration(directory, outcome.registration);
     const reload = await reloadEngine(project);
     const view = reload.kind === 'reloaded' ? reload.view : await currentView(project, context.env);
     if (json) printJson({ outcome: 'linked', app: view });

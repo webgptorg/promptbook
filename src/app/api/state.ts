@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { PtbkError } from '../../common/errors.js';
 import { readPrivateFile, writePrivateFile } from '../files.js';
 import { newOpaqueId } from '../web/access.js';
+import type { PublishedChatFile } from './chat-uploads.js';
 
 /**
  * The engine API's own state in the App data directory (mode 0600): what the App adds around the project's Books.
@@ -35,6 +36,9 @@ export type ApiFolder = { readonly id: string; name: string; readonly createdAt:
  */
 export type SentKey = { readonly chatId: string; readonly digest: string; readonly messageId: string; readonly at: string };
 
+/** A message's attachment IDs and the boundary between the original text and rendered Book links. @private App engine API */
+export type ChatAttachmentMessage = { readonly ids: readonly string[]; readonly bookTextDigest: string; readonly contentLength: number; readonly project: string };
+
 /**
  * The persisted state.
  */
@@ -51,6 +55,8 @@ type StateFile = {
     /** Message ID (`<chat>#<position>`) → the member who sent that User message through the App. */
     messageAuthors: Record<string, string>;
     sendKeys: Record<string, SentKey>;
+    chatFiles: Record<string, PublishedChatFile>;
+    chatAttachmentMessages: Record<string, ChatAttachmentMessage>;
 };
 
 /**
@@ -69,7 +75,7 @@ export function textDigest(text: string): string {
  * @private App engine API
  */
 export class EngineApiState {
-    private state: StateFile = { v: 1, folders: [], agentFolders: {}, agentVisibility: {}, agentCreators: {}, settings: {}, messageAuthors: {}, sendKeys: {} };
+    private state: StateFile = { v: 1, folders: [], agentFolders: {}, agentVisibility: {}, agentCreators: {}, settings: {}, messageAuthors: {}, sendKeys: {}, chatFiles: {}, chatAttachmentMessages: {} };
     private writes: Promise<void> = Promise.resolve();
 
     private constructor(private readonly directory: string) {}
@@ -91,10 +97,11 @@ export class EngineApiState {
     }
 
     /** Persists the state (serialized). */
-    private persist(): Promise<void> {
+    private persist(requireWrite = false): Promise<void> {
         const text = `${JSON.stringify(this.state, null, 2)}\n`;
-        this.writes = this.writes.then(() => writePrivateFile(this.directory, STATE_FILE, text)).catch(() => undefined);
-        return this.writes;
+        const result = this.writes.then(() => writePrivateFile(this.directory, STATE_FILE, text));
+        this.writes = result.catch(() => undefined);
+        return requireWrite ? result : this.writes;
     }
 
     /** Folders by name. */
@@ -193,10 +200,42 @@ export class EngineApiState {
 
     /** Records who sent a User message. */
     public async recordMessageAuthor(messageId: string, memberId: string): Promise<void> {
+        this.setMessageAuthor(messageId, memberId);
+        await this.persist();
+    }
+
+    /** Keeps a bounded local authorship index. */
+    private setMessageAuthor(messageId: string, memberId: string): void {
         this.state.messageAuthors[messageId] = memberId;
         const keys = Object.keys(this.state.messageAuthors);
         for (const key of keys.slice(0, Math.max(0, keys.length - MAX_MESSAGE_AUTHORS))) delete this.state.messageAuthors[key];
-        await this.persist();
+    }
+
+    /** Canonical chat attachment metadata. */
+    public chatFile(fileId: string, project: string): PublishedChatFile | undefined {
+        const file = Object.hasOwn(this.state.chatFiles, fileId) ? this.state.chatFiles[fileId] : undefined;
+        return file?.project === project ? file : undefined;
+    }
+
+    /** An unmodified message's references (manual edits do not inherit stale metadata at their old position). */
+    public chatAttachmentMessage(messageId: string, bookText: string, project: string): ChatAttachmentMessage | undefined {
+        const saved = this.state.chatAttachmentMessages[`${project}/${messageId}`];
+        return saved?.bookTextDigest === textDigest(bookText) ? saved : undefined;
+    }
+
+    /** Publishes staged files and binds all references to the accepted Book message before releasing the upload lock. */
+    public async recordChatAttachments(input: {
+        readonly messageId: string;
+        readonly memberId: string;
+        readonly sent?: { readonly key: string; readonly value: SentKey };
+        readonly message: ChatAttachmentMessage;
+        readonly published: readonly PublishedChatFile[];
+    }): Promise<void> {
+        for (const binding of input.published) this.state.chatFiles[binding.file.id] = binding;
+        this.state.chatAttachmentMessages[`${input.message.project}/${input.messageId}`] = input.message;
+        this.setMessageAuthor(input.messageId, input.memberId);
+        if (input.sent) this.setSentKey(input.sent.key, input.sent.value);
+        await this.persist(true);
     }
 
     /** A remembered send of a request key. */
@@ -206,9 +245,14 @@ export class EngineApiState {
 
     /** Remembers a send's request key. */
     public async recordSentKey(requestKey: string, sent: SentKey): Promise<void> {
+        this.setSentKey(requestKey, sent);
+        await this.persist();
+    }
+
+    /** Keeps a bounded local retry index. */
+    private setSentKey(requestKey: string, sent: SentKey): void {
         this.state.sendKeys[requestKey] = sent;
         const keys = Object.keys(this.state.sendKeys);
         for (const key of keys.slice(0, Math.max(0, keys.length - MAX_SEND_KEYS))) delete this.state.sendKeys[key];
-        await this.persist();
     }
 }

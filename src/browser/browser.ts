@@ -18,6 +18,7 @@ import { BROWSER_STARTUP_TIMEOUT_MS, BrowserPools, profileOwnerPid, type PoolRec
 import { TabReservations } from './tab-reservations.js';
 import { parseKeyPress, type KeyPress } from './input.js';
 import { CAPTCHA_GUIDANCE, PENDING_CAPTCHA_SCRIPT } from './verification.js';
+import { GMAIL_ORIGIN, gmailLoginSearch, gmailMailboxScript, gmailResultsScript, gmailThreadScript, loginSenderDomain, selectLoginEmailCode, type LoginEmail } from './email-code.js';
 import { progressiveDelay, WAITING_POLICIES } from '../engine/progressive-waiting.js';
 import {
     MAX_PAGE_TEXT,
@@ -43,7 +44,7 @@ import {
     newPasswordFormScript,
     type NewPasswordScan,
 } from './page-scripts.js';
-import { fieldAnswers, originMatches, type NewPasswordAttempt, type SignInAttempt, type SignInCredentials, type SignInPage } from '../wallet/wallet.js';
+import { fieldAnswers, originMatches, type EmailCodeChallenge, type EmailCodeLookup, type NewPasswordAttempt, type SignInAttempt, type SignInCredentials, type SignInPage } from '../wallet/wallet.js';
 
 /**
  * Window size of a headless browser (a desktop layout, as a person at a desktop sees websites).
@@ -494,8 +495,58 @@ export class ProjectBrowser {
     /** The open tabs of the shared browser with the task of this engine working in each (for choosing a tab to control). */
     public async pages(): Promise<Array<BrowserTab & { readonly task?: string; readonly reserved: boolean }>> {
         const connection = await this.connect();
-        const reserved = await this.reservedTabs();
-        return (await listPages(connection)).map((page) => ({ ...page, ...(this.ownerOf(page.targetId) ? { task: this.ownerOf(page.targetId)!.scope } : {}), reserved: reserved.has(page.targetId) }));
+        const pages = await listPages(connection);
+        const profile = this.connectedProfile;
+        const reservations = new Map((profile ? await this.reservations.list(profile) : []).map((entry) => [entry.targetId, entry.purpose]));
+        // A protected mail search or message can put mailbox details and the code itself in a tab's URL or title.
+        return pages.filter((page) => reservations.get(page.targetId) !== 'internal-wallet')
+            .map((page) => ({ ...page, ...(this.ownerOf(page.targetId) ? { task: this.ownerOf(page.targetId)!.scope } : {}), reserved: reservations.has(page.targetId) }));
+    }
+
+    /** Observe one still agent-owned tab without selecting, resizing or interacting with it. Never observe a human lease. */
+    public async watchFrame(targetId: string, taskKey: string, allowed: (origin: string) => boolean): Promise<{ origin?: string; loader?: string; width?: number; height?: number; jpeg?: Buffer }> {
+        const connection = this.connection;
+        const profile = this.profile;
+        const owner = this.ownerOf(targetId);
+        const privacy = owner?.viewerPrivacy();
+        const unreserved = async (): Promise<boolean> => Boolean(connection && profile && owner && privacy !== undefined && owner.scope === taskKey &&
+            this.connection === connection && this.profile === profile && this.ownerOf(targetId) === owner && owner.viewerPrivacy() === privacy &&
+            !(await this.reservations.protectedFromWatcher(profile, targetId)));
+        if (!connection || !(await unreserved())) return {};
+        let sessionId: string | undefined;
+        const document = async (): Promise<{ origin: string; loader: string } | undefined> => {
+            const tree = await connection.send('Page.getFrameTree', {}, sessionId);
+            const frame = (tree.frameTree as { frame?: { url?: string; loaderId?: string; unreachableUrl?: string } } | undefined)?.frame;
+            if (!frame?.url || !frame.loaderId || frame.unreachableUrl || !URL.canParse(frame.url)) return undefined;
+            const url = new URL(frame.url);
+            if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || !allowed(url.origin)) return undefined;
+            return { origin: url.origin, loader: frame.loaderId };
+        };
+        try {
+            sessionId = String((await connection.send('Target.attachToTarget', { targetId, flatten: true })).sessionId);
+            const before = await document();
+            if (!before || !(await unreserved())) return {};
+            const metrics = await connection.send('Page.getLayoutMetrics', {}, sessionId);
+            const viewport = metrics.cssVisualViewport as { pageX: number; pageY: number; clientWidth: number; clientHeight: number } | undefined;
+            if (!viewport) return {};
+            const width = Math.round(viewport.clientWidth), height = Math.round(viewport.clientHeight);
+            if (width < 1 || height < 1 || width > 16384 || height > 16384 || !Number.isFinite(width + height)) return {};
+            const scale = Math.min(1, 1200 / width, 900 / height);
+            let jpeg: Buffer | undefined;
+            for (const factor of [1, 0.6, 0.35]) {
+                if (!(await unreserved())) return {};
+                const shot = await connection.send('Page.captureScreenshot', { format: 'jpeg', quality: 55, captureBeyondViewport: false, clip: { x: viewport.pageX, y: viewport.pageY, width, height, scale: scale * factor } }, sessionId);
+                if (typeof shot.data !== 'string' || shot.data.length > 87_368) continue;
+                const image = Buffer.from(shot.data, 'base64');
+                if (image.length && image.length <= 65_536 - 13) { jpeg = image; break; }
+            }
+            const after = await document();
+            return after?.origin === before.origin && after.loader === before.loader && (await unreserved()) ? { ...before, width, height, jpeg } : {};
+        } catch {
+            return {};
+        } finally {
+            if (sessionId) await connection.send('Target.detachFromTarget', { sessionId }).catch(() => undefined);
+        }
     }
 
     /** The task of this engine working in a tab. */
@@ -509,9 +560,9 @@ export class ProjectBrowser {
     }
 
     /** A user handed a tab back: tasks that gave it up are told to revalidate it before acting on it. */
-    public handedBack(targetId: string, url: string | undefined): void {
+    public handedBack(targetId: string, url: string | undefined, reclaimFor?: string): void {
         this.invalidateReservations();
-        for (const session of this.sessions.values()) session.returned(targetId, url);
+        for (const session of this.sessions.values()) session.returned(targetId, url, reclaimFor === session.scope);
     }
 
     /**
@@ -1009,6 +1060,18 @@ export class TaskBrowser {
     private yieldedRecording = false;
     /** This task received the raw DevTools endpoint (tab control states that it cannot be held back). */
     private rawEndpoint = false;
+    /** Invalidate an in-flight passive frame across each trusted Wallet input interval. */
+    private walletFrameEpoch = 0;
+    private walletFrameBlocked = false;
+
+    /** A frame may only be sent with the same readable epoch before and after the capture. */
+    public viewerPrivacy(): number | undefined { return this.walletFrameBlocked ? undefined : this.walletFrameEpoch; }
+
+    /** Keep observation stopped if the Wallet cannot verify that sensitive fields were cleared. */
+    private markWalletFrameProtection(protectedInput: boolean): void {
+        this.walletFrameEpoch++;
+        this.walletFrameBlocked = protectedInput;
+    }
     /**
      * An agent call of this task selected the browser (an attached recorder alone is no acquisition): the task keeps
      * this configuration revision until it ends, while new acquisitions resolve the saved configuration.
@@ -1029,6 +1092,11 @@ export class TaskBrowser {
     /** Name of the browser tool. */
     public get name(): string {
         return this.browser.name;
+    }
+
+    /** Non-mutating reference to the tab this task is already working on. Never opens another tab. */
+    public handoffTarget(): { browser: ProjectBrowser; targetId: string } | undefined {
+        return this.targetId && this.ownTabs.has(this.targetId) ? { browser: this.browser, targetId: this.targetId } : undefined;
     }
 
     /** The connection ended (restart, kill, crash): this task's tabs are gone; its next action opens a new tab. */
@@ -1091,10 +1159,17 @@ export class TaskBrowser {
     }
 
     /** A tab this task gave up was handed back by the user: the agent revalidates it before acting on it. */
-    public returned(targetId: string, url: string | undefined): void {
-        if (!this.yielded.delete(targetId)) return;
+    public returned(targetId: string, url: string | undefined, reclaim = false): void {
+        if (!this.yielded.delete(targetId) && !reclaim) return;
+        if (reclaim) {
+            this.ownTabs.add(targetId);
+            this.returnedTarget = targetId;
+        }
         this.notice = `Note: the user handed back the tab ${targetId}${url ? ` (now at ${url})` : ''}. It may have changed while they used it: select it with browser_tabs and read it again before acting on it, and recheck the latest instructions.`;
     }
+
+    /** A task-linked handoff returns to this exact target and requires a new observation before acting. */
+    private returnedTarget?: string;
 
     /** The note for the agent's next page result (given once). */
     private takeNotice(): string {
@@ -1107,9 +1182,16 @@ export class TaskBrowser {
      * Ensures the connection and this task's working tab, with recording following that tab. A tab a user controls
      * is never used: the current one is given up (with a note for the agent), and only tabs no user controls are chosen.
      */
-    private async active(): Promise<{ connection: CdpConnection; sessionId: string }> {
+    private async active(observe = false): Promise<{ connection: CdpConnection; sessionId: string }> {
         const connection = await this.browser.connect();
         const reserved = await this.browser.reservedTabs();
+        if (this.returnedTarget) {
+            if (!observe) throw new PtbkError('The owner returned this tab. Read the current page with browser_read before acting on it.', { kind: 'conflict' });
+            const target = this.returnedTarget;
+            if (reserved.has(target)) throw new PtbkError('The tab remains reserved. Wait for the handoff to settle.', { kind: 'conflict' });
+            if (!(await listPages(connection)).some((page) => page.targetId === target)) throw new PtbkError('The returned tab no longer exists. No browser action was replayed.', { kind: 'conflict' });
+            if (this.targetId !== target || !this.sessionId) await this.attachPage(connection, target);
+        }
         if (this.targetId && reserved.has(this.targetId)) await this.yieldTab(connection, this.targetId);
         if (!this.sessionId) {
             // Another of this task's tabs, else a new tab of its own (never another task's or a user-controlled one).
@@ -1149,8 +1231,8 @@ export class TaskBrowser {
     }
 
     /** Evaluates JavaScript in the current page and returns its value. */
-    private async evaluate<T>(expression: string): Promise<T> {
-        const { connection, sessionId } = await this.active();
+    private async evaluate<T>(expression: string, observe = false): Promise<T> {
+        const { connection, sessionId } = await this.active(observe);
         const result = await connection.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
         if (result.exceptionDetails) throw new Error(`Page script failed: ${JSON.stringify(result.exceptionDetails).slice(0, 300)}`);
         return (result.result as { value: T }).value;
@@ -1214,12 +1296,13 @@ export class TaskBrowser {
 
     /** Text and numbered interactive elements of the complete current page (dialogs, shadow DOM and same-origin frames included). */
     public async read(): Promise<string> {
-        const page = await this.evaluate<PageReading>(readPageScript());
+        const page = await this.evaluate<PageReading>(readPageScript(), true);
         const connection = await this.browser.connect();
         const tabs = (await listPages(connection)).filter((candidate) => this.ownTabs.has(candidate.targetId)).length;
         const omitted = page.omitted ? `\n… ${page.omitted} more elements are not listed (scroll to them, or use browser_evaluate).` : '';
         const note = this.browser.modeNote;
         const verification = page.captcha ? `\n\n${CAPTCHA_GUIDANCE}` : '';
+        this.returnedTarget = undefined;
         return `${this.takeNotice()}${page.title}\n${page.url}${tabs > 1 ? `\n(${tabs} of your tabs are open; browser_tabs lists and switches them)` : ''}${verification}\n\n${page.text}\n\nInteractive elements (their numbers are the ref of other browser tools):\n${page.elements.join('\n') || '(none)'}${omitted}${note ? `\n\nNote: ${note}` : ''}`;
     }
 
@@ -1514,16 +1597,13 @@ export class TaskBrowser {
     public async protocol(method: string, params: Readonly<Record<string, unknown>>, scope: 'page' | 'browser'): Promise<string> {
         if (!/^[A-Z][A-Za-z]*\.[a-z][A-Za-z]*$/.test(method.trim())) throw new PtbkError('Name a DevTools protocol method such as Page.printToPDF or Emulation.setGeolocationOverride.', { kind: 'usage' });
         const { connection, sessionId } = await this.active();
-        if (scope === 'browser') {
-            if (await walletDesktopBlocked(this.env)) throw new PtbkError('Browser-wide DevTools commands are unavailable during protected Wallet desktop control. Use your own tabs.', { kind: 'conflict' });
-            // While a user controls a tab of this browser, browser-wide commands cannot reach it: none naming it, none
-            // attaching to every target and none ending the browser under the user.
-            const reserved = await this.browser.reservedTabs();
-            const text = JSON.stringify(params);
-            const reaching = [...reserved].find((targetId) => text.includes(targetId));
-            const sweeping = reserved.size > 0 && /^(Target\.(setAutoAttach|attachToBrowserTarget|exposeDevToolsProtocol|setDiscoverTargets|getTargets)|Browser\.(close|crash|crashGpuProcess)|Storage\.clear)/.test(method.trim());
-            if (reaching || sweeping) throw new PtbkError(`${method.trim()} would reach a tab the user controls now; it is not available until they hand it back. Use your own tabs.`, { kind: 'conflict' });
-        }
+        if (scope === 'browser' && await walletDesktopBlocked(this.env)) throw new PtbkError('Browser-wide DevTools commands are unavailable during protected Wallet desktop control. Use your own tabs.', { kind: 'conflict' });
+        // A page session can also issue Target commands. Protect reservations regardless of the requested CDP scope.
+        const reserved = await this.browser.reservedTabs();
+        const text = JSON.stringify(params);
+        const reaching = [...reserved].find((targetId) => text.includes(targetId));
+        const sweeping = reserved.size > 0 && /^(Target\.(setAutoAttach|attachToBrowserTarget|exposeDevToolsProtocol|setDiscoverTargets|getTargets)|Browser\.(close|crash|crashGpuProcess)|Storage\.clear)/.test(method.trim());
+        if (reaching || sweeping) throw new PtbkError(`${method.trim()} can reach a protected browser session and is not available now. Use your own tabs.`, { kind: 'conflict' });
         const result = await withTimeout(connection.send(method.trim(), { ...params }, scope === 'browser' ? undefined : sessionId), SCRIPT_TIMEOUT_MS, method);
         return truncate(JSON.stringify(result, null, 2), MAX_PAGE_TEXT);
     }
@@ -1575,22 +1655,121 @@ export class TaskBrowser {
      * never recorded, returned or left readable in the page (password fields are cleared afterwards).
      */
     public walletPage(): SignInPage {
+        const target = this.targetId;
         return {
-            target: this.targetId,
+            target,
             browser: this.name,
             inspect: async () => {
                 const scan = await this.scanLogin();
-                return { origin: scan.origin, providers: scan.providers, form: scan.captcha ? 'captcha' : scan.password ? 'password' : scan.username ? 'username' : scan.otp ? 'code' : scan.approval ? 'approval' : 'none' };
+                return { origin: scan.origin, providers: scan.providers, form: scan.captcha ? 'captcha' : scan.password ? 'password' : scan.username ? 'username' : scan.otp ? 'code' : scan.approval ? 'approval' : 'none', ...(target && target === this.targetId && scan.emailChallenge ? { emailChallenge: scan.emailChallenge } : {}) };
             },
             takeOver: async () => (this.browser.headful ? (await this.bringToFront(), this.name) : undefined),
             signIn: async (credentials) => await this.walletSignIn(credentials),
-            enterCode: async (origin, code) => await this.walletEnterCode(origin, code),
+            enterCode: async (origin, code, challenge) => await this.walletEnterCode(origin, code, challenge, target),
+            findEmailCode: async (lookup) => await this.walletFindEmailCode(lookup),
             newPasswordForm: async () => {
                 const [scan, form] = [await this.scanLogin(), await this.evaluate<NewPasswordScan>(newPasswordFormScript())];
                 return form.fresh.length ? { asksCurrent: form.current, captcha: scan.captcha, ...(form.minLength ? { minLength: form.minLength } : {}), ...(form.maxLength ? { maxLength: form.maxLength } : {}) } : undefined;
             },
             submitNewPassword: async (entry) => await this.walletSubmitNewPassword(entry),
         };
+    }
+
+    /** Searches an already signed-in Gmail in this acquired profile using a reserved, unrecorded background tab. */
+    private async walletFindEmailCode({ origin, recipient, notBefore, signal }: EmailCodeLookup): Promise<string | undefined> {
+        const connection = await this.browser.connect();
+        const profile = this.browser.profile;
+        if (!profile || signal.aborted) return undefined;
+        const unprotectDesktop = await protectDesktop(this.env, 'The Wallet is checking a protected email verification message.');
+        const generation = shortId(16);
+        let target: string | undefined;
+        let reserved = false;
+        let openedMailbox = false;
+        try {
+            signal.throwIfAborted();
+            const created = await withTimeout(connection.send('Target.createTarget', { url: 'about:blank', background: true }), 2_500, 'Protected mailbox tab creation');
+            if (typeof created.targetId !== 'string') return undefined;
+            target = created.targetId;
+            await this.browser.reservations.reserve(profile, { targetId: target, generation, instanceId: this.browser.instanceId, project: this.browser.projectRoot, purpose: 'internal-wallet' });
+            reserved = true;
+            this.browser.invalidateReservations();
+            // Existing raw CDP holders cannot be restricted retrospectively. Never open the inbox in that case.
+            if ((await this.browser.reservations.rawEndpoints(profile, true)).length) return undefined;
+            await delay(RESERVATION_CACHE_MS);
+            signal.throwIfAborted();
+            const session = String((await withTimeout(connection.send('Target.attachToTarget', { targetId: target, flatten: true }), 2_500, 'Protected mailbox connection')).sessionId);
+            const navigate = async (url: string): Promise<void> => {
+                signal.throwIfAborted();
+                await withTimeout(connection.send('Page.navigate', { url }, session), 2_500, 'Protected mailbox navigation');
+            };
+            const read = async <T>(expression: string): Promise<T | undefined> => {
+                signal.throwIfAborted();
+                const result = await withTimeout(connection.send('Runtime.evaluate', { expression, returnByValue: true }, session), 2_500, 'Protected mailbox search').catch(() => undefined);
+                return (result?.result as { value?: T } | undefined)?.value;
+            };
+            const waitFor = async <T>(probe: () => Promise<T | undefined>, milliseconds: number): Promise<T | undefined> => {
+                const deadline = Date.now() + milliseconds;
+                do {
+                    const value = await probe();
+                    if (value !== undefined) return value;
+                    await delay(250);
+                } while (!signal.aborted && Date.now() < deadline);
+                return undefined;
+            };
+            // Resolve the intended existing account in the private tab. Never use a default or fall back to another mailbox.
+            openedMailbox = true;
+            await navigate(`${GMAIL_ORIGIN}/mail/u/?authuser=${encodeURIComponent(recipient)}`);
+            const mailbox = await waitFor(async () => (await read<string | null>(gmailMailboxScript(recipient))) ?? undefined, 5_000);
+            if (!mailbox || !/^\/mail\/u\/\d+\/$/.test(mailbox)) return undefined;
+            const sender = loginSenderDomain(origin);
+            const searchHash = `#search/${encodeURIComponent(gmailLoginSearch(sender, recipient, notBefore))}`;
+            const search = `${GMAIL_ORIGIN}${mailbox}${searchHash}`;
+            const resultCount = async (): Promise<number | undefined> => await waitFor(async () => {
+                const count = await read<number>(gmailResultsScript(recipient, searchHash));
+                return typeof count === 'number' && count > 0 ? count : undefined;
+            }, 3_000);
+            await navigate(search);
+            let count = await resultCount();
+            if (!count) {
+                signal.throwIfAborted();
+                await withTimeout(connection.send('Page.reload', {}, session), 2_500, 'Refreshing protected mailbox search');
+                count = await resultCount();
+            }
+            if (!count || count > 3) return undefined;
+            const messages: LoginEmail[] = [];
+            for (let row = 0; row < count; row++) {
+                if (row > 0) {
+                    await navigate(search);
+                    if ((await resultCount()) !== count) return undefined;
+                }
+                if ((await read<number>(gmailResultsScript(recipient, searchHash, row))) !== count) return undefined;
+                const thread = await waitFor(async () => {
+                    const evidence = await read<LoginEmail[] | null>(gmailThreadScript(recipient, searchHash, notBefore));
+                    return evidence?.length ? evidence : undefined;
+                }, 2_000);
+                if (!thread) return undefined;
+                messages.push(...thread);
+            }
+            return selectLoginEmailCode(messages, sender, recipient, notBefore);
+        } finally {
+            let closed = false;
+            if (target) {
+                const close = async (browser: CdpConnection): Promise<boolean> => {
+                    const result = await withTimeout(browser.send('Target.closeTarget', { targetId: target }), 2_000, 'Closing protected mailbox').catch(() => undefined);
+                    if (result?.success === true) return true;
+                    const targets = await withTimeout(listPages(browser), 2_000, 'Checking protected mailbox closure').catch(() => undefined);
+                    return Boolean(targets && !targets.some((page) => page.targetId === target));
+                };
+                closed = await close(connection);
+                if (!closed && openedMailbox) {
+                    const activeBrowser = await withTimeout(this.browser.connect(), 2_000, 'Reconnecting to close protected mailbox').catch(() => undefined);
+                    if (activeBrowser) closed = await close(activeBrowser);
+                }
+                if (reserved && (closed || !openedMailbox)) await this.browser.reservations.release(profile, target, generation).catch(() => false);
+                this.browser.invalidateReservations();
+            }
+            if (!openedMailbox || closed) await unprotectDesktop();
+        }
     }
 
     /**
@@ -1682,6 +1861,7 @@ export class TaskBrowser {
      */
     private async walletSignIn(credentials: SignInCredentials): Promise<SignInAttempt> {
         const unprotectDesktop = await protectDesktop(this.env, 'The Wallet is entering protected credentials.');
+        this.markWalletFrameProtection(true);
         try {
             await this.recorder.pause('Wallet sign-in (credentials are not recorded)');
             let scan = await this.scanLogin();
@@ -1739,11 +1919,12 @@ export class TaskBrowser {
                 if (after.otp) return { result: 'challenge', note: 'the site asks for a one-time code' };
                 if (after.approval) return APPROVAL_ASKED;
             }
+            if (after.blank || !/^https?:\/\//.test(after.origin)) return { result: 'no-form', note: 'the browser did not return a page where sign-in could be checked' };
             return { result: 'signed-in' };
         } finally {
             const cleared = await this.evaluate<boolean>(clearLoginFieldsScript()).catch(() => false);
             // Do not reopen whole-desktop access when clearing protected values could not be verified.
-            try { await this.recorder.resume(); } finally { if (cleared) await unprotectDesktop(); }
+            try { await this.recorder.resume(); } finally { if (cleared) { await unprotectDesktop(); this.markWalletFrameProtection(false); } }
         }
     }
 
@@ -1752,26 +1933,99 @@ export class TaskBrowser {
      * (not recorded), and verifies the result: the code field shown again means the site did not accept it, and an
      * approval asked for next is a further step.
      */
-    private async walletEnterCode(origin: string, code: string): Promise<SignInAttempt> {
+    private async walletEnterCode(origin: string, code: string, challenge?: EmailCodeChallenge, target?: string): Promise<SignInAttempt> {
         const unprotectDesktop = await protectDesktop(this.env, 'The Wallet is entering a protected one-time code.');
+        this.markWalletFrameProtection(true);
+        let releaseGuard: (() => Promise<boolean>) | undefined;
+        let mayContainCode = false;
         try {
+            if (challenge) {
+                const profile = this.browser.profile;
+                if (!profile) return { result: 'no-form' };
+                const generation = shortId(16);
+                // Block new raw CDP grants during the submission too. This is a reserved marker, not the live login tab.
+                const marker = `wallet-email-${generation}`;
+                await this.browser.reservations.reserve(profile, { targetId: marker, generation, instanceId: this.browser.instanceId, project: this.browser.projectRoot, purpose: 'internal-wallet' });
+                this.browser.invalidateReservations();
+                releaseGuard = async () => await this.browser.reservations.release(profile, marker, generation);
+                if ((await this.browser.reservations.rawEndpoints(profile, true)).length) return { result: 'no-form' };
+                await delay(RESERVATION_CACHE_MS);
+            }
             await this.recorder.pause('Wallet one-time code entry (the code is not recorded)');
             const scan = await this.scanLogin();
-            if (!originMatches(origin, scan.origin)) return { result: 'no-form', note: `the page moved to ${scan.origin}` };
+            if (challenge ? scan.origin !== origin || !target || this.targetId !== target || scan.emailChallenge?.key !== challenge.key : !originMatches(origin, scan.origin)) return { result: 'no-form', note: 'the sign-in page changed' };
             if (!scan.otp) return { result: 'no-form', note: 'no one-time code field is shown' };
             if (scan.captcha) return CAPTCHA_ASKED;
-            await this.enterLoginField('code', code);
-            await this.submitLogin();
+            if (challenge) {
+                // Bind both entry and submission to the exact form object. A replaced document destroys the object.
+                const { connection, sessionId } = await this.active();
+                if (this.targetId !== target) return { result: 'no-form' };
+                const found = await connection.send('Runtime.evaluate', { expression: `(() => { const scan = ${loginFormScript()}; return scan.origin === ${JSON.stringify(origin)} && !scan.captcha && scan.emailChallenge?.key === ${JSON.stringify(challenge.key)} ? document.querySelector('[data-ptbk-wallet="code"]') : null; })()` }, sessionId);
+                const objectId = (found.result as { objectId?: string } | undefined)?.objectId;
+                if (!objectId) return { result: 'no-form' };
+                try {
+                    mayContainCode = true;
+                    const inserted = await connection.send('Runtime.callFunctionOn', {
+                        objectId,
+                        functionDeclaration: `function(value, origin) {
+                            const form = this.form;
+                            const submit = form?.querySelector('button[type="submit"], input[type="submit"], button:not([type])');
+                            const action = () => (submit?.hasAttribute('formaction') ? submit.formAction : form.action);
+                            const originalAction = form && action();
+                            const valid = (enabled = false) => this.isConnected && this.ownerDocument === document && !this.disabled && !this.readOnly && location.origin === origin && this.form === form && form?.isConnected &&
+                                (submit ? submit.form === form && (!enabled || !submit.disabled) : !form.querySelector('button[type="submit"], input[type="submit"], button:not([type])')) &&
+                                (submit?.getAttribute('formmethod') || form.method).toLowerCase() === 'post' &&
+                                /^(|_self)$/i.test(submit?.getAttribute('formtarget') || form.target) &&
+                                action() === originalAction && new URL(originalAction).origin === origin;
+                            if (!valid()) return false;
+                            const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+                            set.call(this, value);
+                            try {
+                                this.dispatchEvent(new Event('input', { bubbles: true }));
+                                this.dispatchEvent(new Event('change', { bubbles: true }));
+                                if (!valid(true) || this.value !== value) return false;
+                                if (submit) HTMLFormElement.prototype.requestSubmit.call(form, submit);
+                                else HTMLFormElement.prototype.requestSubmit.call(form);
+                                return true;
+                            } finally {
+                                set.call(this, '');
+                            }
+                        }`,
+                        arguments: [{ value: code }, { value: origin }],
+                        returnByValue: true,
+                    }, sessionId);
+                    if ((inserted.result as { value?: boolean } | undefined)?.value !== true) return { result: 'no-form' };
+                } finally {
+                    await connection.send('Runtime.releaseObject', { objectId }, sessionId).catch(() => undefined);
+                }
+                if (this.targetId !== target) return { result: 'no-form' };
+                await delay(SUBMIT_SETTLE_MS);
+                await this.settle(15_000);
+            } else {
+                mayContainCode = true;
+                await this.enterLoginField('code', code);
+                await this.submitLogin();
+            }
             const after = await this.scanSubmitted();
             if (after.captcha) return CAPTCHA_ASKED;
+            if (after.blank || !/^https?:\/\//.test(after.origin) || (target && this.targetId !== target)) return { result: 'no-form', note: 'the browser did not return a page where the code result could be checked' };
             if (after.otp && originMatches(origin, after.origin)) return { result: 'rejected', note: 'the site asks for a code again' };
             if (after.password && originMatches(origin, after.origin)) return { result: 'rejected', note: 'the site returned to its login form' };
             if (after.approval) return APPROVAL_ASKED;
             return { result: 'signed-in' };
         } finally {
-            const cleared = await this.evaluate<boolean>(clearLoginFieldsScript()).catch(() => false);
-            // Do not reopen whole-desktop access when clearing protected values could not be verified.
-            try { await this.recorder.resume(); } finally { if (cleared) await unprotectDesktop(); }
+            const cleared = !mayContainCode || await this.evaluate<boolean>(clearLoginFieldsScript()).catch(() => false);
+            // Do not reopen desktop access or live viewing when clearing protected values could not be verified.
+            try { await this.recorder.resume(); } finally {
+                if (cleared) {
+                    if (releaseGuard) {
+                        await releaseGuard().catch(() => false);
+                        this.browser.invalidateReservations();
+                    }
+                    await unprotectDesktop();
+                    this.markWalletFrameProtection(false);
+                }
+            }
         }
     }
 
@@ -1782,6 +2036,7 @@ export class TaskBrowser {
      */
     private async walletSubmitNewPassword(entry: { readonly origin: string; readonly password: string; readonly current?: string }): Promise<NewPasswordAttempt> {
         const unprotectDesktop = await protectDesktop(this.env, 'The Wallet is entering a protected password.');
+        this.markWalletFrameProtection(true);
         try {
             await this.recorder.pause('Wallet password entry (the password is not recorded)');
             const scan = await this.scanLogin();
@@ -1801,7 +2056,7 @@ export class TaskBrowser {
         } finally {
             const cleared = await this.evaluate<boolean>(clearLoginFieldsScript()).catch(() => false);
             // Do not reopen whole-desktop access when clearing protected values could not be verified.
-            try { await this.recorder.resume(); } finally { if (cleared) await unprotectDesktop(); }
+            try { await this.recorder.resume(); } finally { if (cleared) { await unprotectDesktop(); this.markWalletFrameProtection(false); } }
         }
     }
 

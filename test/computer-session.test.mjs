@@ -65,6 +65,45 @@ function interruptible(backend, op) {
     return started;
 }
 
+test('tray observation reports the attributed native episode without starting a helper', async (t) => {
+    const { make } = await fixture(t);
+    const first = make('first');
+    const second = make('second');
+    const probe = first.backend.status.bind(first.backend);
+    let probes = 0;
+    first.backend.status = async () => { probes++; return probe(); };
+    assert.deepEqual(await first.control.indicatorStatus(), { state: 'idle' });
+    assert.equal(probes, 0);
+
+    const agent = 'Kája';
+    await first.control.execute({ op: 'screenshot' }, { agent });
+    assert.deepEqual(await first.control.indicatorStatus(), { state: 'active', agent });
+    assert.deepEqual(await second.control.indicatorStatus(), { state: 'idle' });
+    first.backend.emit('human-input');
+    assert.deepEqual(await first.control.indicatorStatus(), { state: 'human-paused', agent });
+
+    await first.control.pause();
+    assert.deepEqual(await first.control.indicatorStatus(), { state: 'paused', agent });
+    assert.deepEqual(first.backend.indicator, { project: 'first', state: 'paused', agent });
+    assert.deepEqual(await second.control.indicatorStatus(), { state: 'paused' });
+    await first.control.stop();
+    assert.deepEqual(await first.control.indicatorStatus(), { state: 'stopped', agent });
+    assert.equal(first.backend.indicator.agent, agent);
+    await first.control.resume();
+    assert.deepEqual(await first.control.indicatorStatus(), { state: 'idle' });
+});
+
+test('ending an episode immediately clears its tray activity', async (t) => {
+    const { make } = await fixture(t);
+    const { control, backend } = make('first');
+    await control.execute({ op: 'screenshot' }, { agent: 'Adam' });
+    await control.release('Adam');
+    assert.deepEqual(await control.indicatorStatus(), { state: 'idle' });
+    await control.execute({ op: 'screenshot' }, { agent: 'Chatter' });
+    backend.emit('unavailable');
+    assert.deepEqual(await control.indicatorStatus(), { state: 'idle' });
+});
+
 test('desktop observations are single-use and invalidated by topology and focus changes', async (t) => {
     const { make } = await fixture(t);
     const { control, backend } = make('first');

@@ -44,6 +44,7 @@ export type KeyName =
     | 'pagedown'
     | 'tab'
     | 'space'
+    | 'b'
     | 'c'
     | 'd'
     | 'a'
@@ -131,6 +132,7 @@ const CONTROL: Readonly<Record<string, KeyEvent>> = {
     ' ': { type: 'key', name: 'space' },
     '\x7f': { type: 'key', name: 'backspace' },
     '\b': { type: 'key', name: 'backspace' },
+    '\x02': { type: 'key', name: 'b', ctrl: true },
     '\x03': { type: 'key', name: 'c', ctrl: true },
     '\x04': { type: 'key', name: 'd', ctrl: true },
     '\x01': { type: 'key', name: 'a', ctrl: true },

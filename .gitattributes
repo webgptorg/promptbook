@@ -3,3 +3,4 @@
 src/vendor/app-platform.js linguist-generated=true -diff
 src/vendor/gateway-pages/simplewebauthn-browser.umd.min.js linguist-generated=true -diff
 src/vendor/member-profile.js linguist-generated=true -diff
+src/vendor/project-brief.js linguist-generated=true -diff

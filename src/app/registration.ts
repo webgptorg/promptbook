@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import type { AccessStore } from './web/access.js';
 import { PtbkError } from '../common/errors.js';
 import { ENGINE_VERSION } from '../common/version.js';
 import { encodeBase64Url, isBase64UrlOfLength } from './encoding.js';
@@ -108,6 +110,8 @@ export type StoredRegistration = {
     readonly dashboardUrl: string;
     readonly engineDomain: string;
     readonly registeredAt: string;
+    /** Local identifier binding an accepted setup slot to this exact pairing. */
+    readonly handoffId?: string;
 };
 
 /**
@@ -128,7 +132,12 @@ export async function signRegistration(identity: EngineIdentity, linkCode: strin
  * @private App connection
  */
 export type RegistrationOutcome =
-    | { readonly kind: 'registered'; readonly registration: StoredRegistration }
+    | {
+          readonly kind: 'registered';
+          readonly registration: StoredRegistration;
+          /** The pairing tab's `base64url(SHA-256(S))` (ADR 0023 of the platform); kept apart so it is never stored with the registration. */
+          readonly ownerSetupCommitment: string | null;
+      }
     | {
           readonly kind: 'refused';
           /** The problem code, or `unavailable`/`invalid-response`/`identity-mismatch` for what the engine detected. */
@@ -172,7 +181,7 @@ function problemCode(body: Buffer): string | undefined {
  * Reads the known fields of a `RegisterEngineResponse` tolerantly (unknown fields are dropped), or `undefined` when a
  * known field is invalid.
  */
-function readRegisterResponse(body: Buffer): { engineId: string; hostname: string; relays: string[]; memberKey: string | null; ownerDisplayNameSuggestion?: string } | undefined {
+function readRegisterResponse(body: Buffer): { engineId: string; hostname: string; relays: string[]; memberKey: string | null; ownerSetupCommitment: string | null; ownerDisplayNameSuggestion?: string } | undefined {
     let parsed: Record<string, unknown>;
     try {
         parsed = JSON.parse(body.toString('utf8')) as Record<string, unknown>;
@@ -186,9 +195,11 @@ function readRegisterResponse(body: Buffer): { engineId: string; hostname: strin
     if (relays.length < 1 || relays.length > MAX_RELAYS || relays.some((relay) => !relay) || new Set(relays).size !== relays.length) return undefined;
     const memberKey = parsed.memberKey === undefined || parsed.memberKey === null ? null : parsed.memberKey;
     if (memberKey !== null && !isBase64UrlOfLength(memberKey, 32)) return undefined;
+    const ownerSetupCommitment = parsed.ownerSetupCommitment === undefined || parsed.ownerSetupCommitment === null ? null : parsed.ownerSetupCommitment;
+    if (ownerSetupCommitment !== null && !isBase64UrlOfLength(ownerSetupCommitment, 32)) return undefined;
     const suggestion = MemberDisplayName.safeParse(parsed.ownerDisplayNameSuggestion);
     return {
-        engineId: parsed.engineId, hostname, relays: relays as string[], memberKey,
+        engineId: parsed.engineId, hostname, relays: relays as string[], memberKey, ownerSetupCommitment,
         ...(suggestion.success ? { ownerDisplayNameSuggestion: suggestion.data } : {}),
     };
 }
@@ -281,7 +292,16 @@ async function interpretRegistration(status: number, body: Buffer, identity: Eng
         if (check.kind !== 'ok') {
             return { kind: 'refused', code: check.kind, status, final: true, message: `The Promptbook App answered with ${check.kind === 'engine-id-mismatch' ? 'an engine ID this engine’s key does not derive' : 'a hostname outside the engine domain'}; the registration was refused and nothing was stored.` };
         }
-        return { kind: 'registered', registration: { v: 1, engineId: answer.engineId, hostname: answer.hostname, relays: answer.relays, memberKey: answer.memberKey, ...(answer.ownerDisplayNameSuggestion === undefined ? {} : { ownerDisplayNameSuggestion: answer.ownerDisplayNameSuggestion }), dashboardUrl: settings.dashboardUrl, engineDomain: check.engineDomain, registeredAt: new Date().toISOString() } };
+        return {
+            kind: 'registered',
+            registration: {
+                v: 1, engineId: answer.engineId, hostname: answer.hostname, relays: answer.relays, memberKey: answer.memberKey,
+                dashboardUrl: settings.dashboardUrl, engineDomain: check.engineDomain, registeredAt: new Date().toISOString(),
+                ...(answer.ownerSetupCommitment ? { handoffId: randomUUID() } : {}),
+                ...(answer.ownerDisplayNameSuggestion === undefined ? {} : { ownerDisplayNameSuggestion: answer.ownerDisplayNameSuggestion }),
+            },
+            ownerSetupCommitment: answer.ownerSetupCommitment,
+        };
     }
     const code = problemCode(body);
     const known = code ? REGISTRATION_MESSAGES[code] : undefined;
@@ -333,6 +353,20 @@ function isDashboardOrigin(text: string): boolean {
  */
 export async function storeRegistration(directory: string, registration: StoredRegistration): Promise<void> {
     await writePrivateFile(directory, REGISTRATION_FILE, `${JSON.stringify(registration, null, 4)}\n`);
+}
+
+/**
+ * Saves the pairing tab's slot before publishing the registration. The caller that owns the project's write lock
+ * supplies its access store. A persisted slot from an interrupted or previous pairing has a different handoff ID.
+ * @private App connection
+ */
+export async function storePairing(directory: string, outcome: Extract<RegistrationOutcome, { kind: 'registered' }>, openAccess?: () => Promise<AccessStore>): Promise<void> {
+    const { registration, ownerSetupCommitment } = outcome;
+    if (openAccess && registration.handoffId && ownerSetupCommitment) {
+        const access = await openAccess();
+        await access.acceptOwnerHandoff(ownerSetupCommitment, registration.registeredAt, registration.handoffId);
+    }
+    await storeRegistration(directory, registration);
 }
 
 /**

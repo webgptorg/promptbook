@@ -28812,6 +28812,7 @@ var KNOWN_CAPABILITIES = {
   runs: { id: "runs", version: 1 },
   tasks: { id: "tasks", version: 1 },
   files: { id: "files", version: 1 },
+  chatAttachments: { id: "chat-attachments", version: 1 },
   triggers: { id: "triggers", version: 1 },
   integrations: { id: "integrations", version: 1 },
   testChat: { id: "test-chat", version: 1 },
@@ -29528,6 +29529,7 @@ var FILE_ROUTES = {
     description: "Clients check a file against it before uploading; the upload route enforces the same policy.",
     permission: "files.write",
     capability,
+    alternateCapability: KNOWN_CAPABILITIES.chatAttachments,
     query: FileUploadPolicyQuery,
     responses: { 200: { kind: "json", schema: FileUploadPolicy } }
   }),
@@ -29538,6 +29540,7 @@ var FILE_ROUTES = {
     summary: "Upload a file",
     permission: "files.write",
     capability,
+    alternateCapability: KNOWN_CAPABILITIES.chatAttachments,
     body: { kind: "multipart", schema: UploadFileBody },
     responses: { 201: { kind: "json", schema: FileMetadata } },
     problems: ["payload-too-large", "unsupported-media-type"]
@@ -29549,6 +29552,7 @@ var FILE_ROUTES = {
     summary: "Get a file's metadata",
     permission: "files.read",
     capability,
+    alternateCapability: KNOWN_CAPABILITIES.chatAttachments,
     params: FileParams,
     responses: { 200: { kind: "json", schema: FileMetadata } }
   }),
@@ -29571,6 +29575,7 @@ var FILE_ROUTES = {
     description: "Always sent as an attachment with `X-Content-Type-Options: nosniff`. On an engine with `file-scanning@1`, a file whose scan found malware is never served: 409 `file-infected`.",
     permission: "files.read",
     capability,
+    alternateCapability: KNOWN_CAPABILITIES.chatAttachments,
     params: FileParams,
     query: FileContentQuery,
     responses: { 200: { kind: "binary" } },
@@ -29583,6 +29588,7 @@ var FILE_ROUTES = {
     summary: "Delete a file with all its versions",
     permission: "files.write",
     capability,
+    alternateCapability: KNOWN_CAPABILITIES.chatAttachments,
     params: FileParams,
     responses: { 204: { kind: "empty" } }
   })
@@ -32307,6 +32313,9 @@ var CreateChatBody = strictObject({
 });
 var MESSAGE_STATUSES = ["streaming", "completed", "failed", "cancelled"];
 var MESSAGE_PHASES = ["progress", "final"];
+var MAX_CHAT_ATTACHMENTS = 10;
+var chatAttachmentFields = { id: FileId, name: FileName };
+var ChatAttachment = strictObject(chatAttachmentFields);
 var messageFields = {
   type: literal("message"),
   id: MessageId,
@@ -32319,6 +32328,7 @@ var messageFields = {
 };
 var Message = strictObject({
   ...messageFields,
+  attachments: array(ChatAttachment).min(1).max(MAX_CHAT_ATTACHMENTS).optional(),
   author: ParticipantRef,
   phase: _enum(MESSAGE_PHASES).nullable(),
   steps: array(ReplyStep).max(MAX_REPLY_STEPS)
@@ -32332,6 +32342,7 @@ var ChatEntry = discriminatedUnion("type", [Message, JoinedEntry, TitledEntry, S
 var ChatEntryPage = pageOf(ChatEntry);
 var MessageReader = object({
   ...messageFields,
+  attachments: array(object(chatAttachmentFields)).min(1).max(MAX_CHAT_ATTACHMENTS).optional(),
   status: openEnum(MESSAGE_STATUSES),
   author: ParticipantRefReader,
   phase: openEnum(MESSAGE_PHASES).nullable().default(null),
@@ -32368,9 +32379,13 @@ var ChatEntryPageReader = object({
 var ChatParams = strictObject({ chatId: ChatId });
 var ChatMessageParams = strictObject({ chatId: ChatId, messageId: MessageId });
 var SendMessageBody = strictObject({
-  content: string2().min(1).max(MAX_MESSAGE_LENGTH),
+  content: string2().max(MAX_MESSAGE_LENGTH),
+  fileIds: array(FileId).min(1).max(MAX_CHAT_ATTACHMENTS).refine((ids) => new Set(ids).size === ids.length, "Expected distinct file IDs.").optional(),
   requestKey: RequestKey.optional(),
   replyTo: MessageId.optional()
+}).refine(({ content, fileIds }) => content.length > 0 || fileIds !== undefined, {
+  error: "Expected text or an attachment.",
+  path: ["content"]
 });
 var SendMessageResult = strictObject({ message: Message });
 var SendMessageResultReader = toTolerant(object({ message: MessageReader }));
@@ -32454,7 +32469,7 @@ var CHAT_ROUTES = {
     params: ChatParams,
     body: { kind: "json", schema: SendMessageBody },
     responses: { 202: { kind: "json", schema: SendMessageResult, read: SendMessageResultReader } },
-    problems: ["request-key-reused"]
+    problems: ["request-key-reused", "capability-not-supported", "file-infected"]
   }),
   markChatRead: defineRoute({
     id: "markChatRead",

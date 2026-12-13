@@ -1,4 +1,4 @@
-- Reorganize the README: one Install table for npm, the Ubuntu one-liner, Windows, macOS and Android; everyday commands in Quickstart; persistence, attention and updates under Running in the background; the project folder layout and a documentation map. The README now shows real screenshots of the Promptbook App: the home, a chat, tasks and agents of a demo project the agents worked on.
+- Complete first-owner setup in the browser tab that paired the project, even when the installer runs over SSH or in PowerShell. The terminal still prints a fallback link and QR code.
 
 - Ask what Promptbook should help with during project setup, show an example and make it clear that a description is optional. The App and Console review show what will happen on confirmation without repeating the project name and folder.
 
@@ -910,3 +910,4 @@
 - A message typed into a chat during a live voice call no longer gets an extra written reply now and then: when two chat updates overlapped, the second could decide before the voice call had taken the message.
 
 - Speed up releases by preparing each tag independently, publishing the already verified macOS installers, and keeping npm latest from moving backwards when releases finish out of order.
+- Validate and save agent Books from the paired App, with revision history and protection against overwriting a newer edit. Engine-owned agents stay read-only, and the same project Book writer handles authorized saves.

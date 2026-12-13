@@ -382,6 +382,8 @@ export type LoginScan = {
     readonly username: boolean;
     readonly password: boolean;
     readonly otp: boolean;
+    /** A visible email-only challenge and the exact document/form on which it was observed. */
+    readonly emailChallenge?: { readonly key: string; readonly openedAt: number; readonly recipient?: string };
     /**
      * Other empty fields of the login form (date of birth, security answer, customer number, …), marked `field-<n>`,
      * with their visible label and whether the form requires them. Without a username or password field, only required
@@ -463,6 +465,17 @@ export function loginFormScript(): string {
         const approval = text.length > 0 && text.length < 3000 && /(approve|confirm|allow)[^.!?\\n]{0,60}(sign.?in|log.?in|request|it.?s (really )?you)|(check|open)[^.!?\\n]{0,30}(phone|mobile|device|authenticator|app)\\b|(sent|pushed)[^.!?\\n]{0,40}(notification|push|prompt)|waiting for (your )?(approval|confirmation)|(tap|select) the number/i.test(text);
         const captcha = ${PENDING_CAPTCHA_SCRIPT};
         const blank = document.readyState !== 'complete' || (!inputs.length && !text.length);
+        // A generic one-time-code field can be SMS/TOTP, and an email in a footer proves nothing about the challenge.
+        const codeText = code && !username && !password ? (document.body?.innerText || '').slice(0, 4000) : '';
+        const emailContext = codeText.match(/(?:check.{0,30}(?:e-?mail|inbox)|(?:code|kód).{0,70}(?:sent|odesl|zasl|posl).{0,55}(?:e-?mail|@)|(?:sent|odesl|zasl|posl).{0,55}(?:code|kód).{0,65}(?:e-?mail|@)|(?:e-?mail|do schránky).{0,50}(?:verification|security|sign.in|ověřovac|přihlašovac).{0,40}(?:code|kód)|zkontrolujte.{0,25}(?:e-?mail|schránku))[^\\n]{0,80}/i);
+        const codeForm = code?.form;
+        const codeSubmit = codeForm?.querySelector('button[type="submit"], input[type="submit"], button:not([type])');
+        const codeAction = (codeSubmit?.hasAttribute('formaction') ? codeSubmit.formAction : codeForm?.action) || location.href;
+        const samePagePost = codeForm && (codeSubmit?.getAttribute('formmethod') || codeForm.method).toLowerCase() === 'post' && /^(|_self)$/i.test(codeSubmit?.getAttribute('formtarget') || codeForm.target) && new URL(codeAction, location.href).origin === location.origin;
+        const emailRecipients = emailContext ? [...new Set((emailContext[0].toLowerCase().match(/[a-z0-9._+*•…-]+@[a-z0-9.-]+\\.[a-z]{2,}/g) || []))] : [];
+        const emailChallenge = emailContext && emailRecipients.length <= 1 && samePagePost
+            ? { key: JSON.stringify([performance.timeOrigin, location.href, code.name, code.id, codeAction, emailRecipients[0]]), openedAt: performance.timeOrigin, recipient: emailRecipients[0] }
+            : undefined;
         const providers = new Set();
         for (const element of document.querySelectorAll('button, a, [role="button"], input[type="button"], input[type="submit"]')) {
             if (!visible(element)) continue;
@@ -470,7 +483,7 @@ export function loginFormScript(): string {
             const match = /^(?:sign[ -]?in|log[ -]?in|continue|connect|přihlásit se|pokračovat) (?:with|using|via|through|přes|pomocí)(?: účtu)? (Google|Apple|Microsoft|Facebook|GitHub|Okta|SSO|single sign[ -]on)(?: account)?$/i.exec(name);
             if (match) providers.add(match[1]);
         }
-        return { origin: location.origin, providers: [...providers], username: Boolean(username), password: Boolean(password), otp: Boolean(code), fields, approval, captcha, blank };
+        return { origin: location.origin, providers: [...providers], username: Boolean(username), password: Boolean(password), otp: Boolean(code), fields, approval, captcha, blank, emailChallenge };
     })()`;
 }
 

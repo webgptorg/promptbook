@@ -105,6 +105,10 @@ Computer Control is now an engine capability, independent of the App UI bundle a
 
 `GET /engine` may include `bookLanguage` for the paired App editor. Generate its keywords, MODEL aliases and fields, harness variants and thinking levels from the exact language tables compiled into the running engine. This is data for drafting and highlighting, not a way to send executable code or enumerate installed tools. It does not imply `book-editor@1` or grant permission to edit agents. Older clients may ignore it, and older engines need not send it.
 
+An initialized engine advertises `book-editor@1` when it can validate and save a project agent Book and serve its recent editor revisions. Reads need `agents.read`, and validation and saves need `agents.write`. The current source and its revision describe the same file content. A save is refused if the source changed after it was opened, has an error diagnostic, or belongs to the engine. A content edit keeps the identity of the selected agent and does not rename its Book. The existing project writer serializes edits, observes active work ownership, and publishes only the Book being saved.
+
+The revisions API includes the current source, the prior baseline, and recent App saves. Those snapshots are bounded and kept in the engine's private App state, never in the dashboard or relay. The project's Git history remains the full publication record. A direct edit of the Book changes its current revision and cannot be overwritten by an older App draft.
+
 ## Commercial authority, 13 November 2026
 
 Follow [website licensing](licensing.md). Website handles billing and capability grants; App coverage is advisory. Never stop or gate the engine for an absent/expired/over-capacity license, or sync failure. Existing security/ownership rules and manual pause remain unchanged. Website/App account handoff is distinct from engine pairing.

@@ -36,7 +36,8 @@ async function publishInstaller(installerPath) {
     const windows = name === `Promptbook-Setup-${release.version}-windows-x64.exe`;
     const macNames = ['arm64', 'x64'].flatMap((arch) => {
         const prefix = `Promptbook-${release.version}-macos-${arch}`;
-        return [`${prefix}.dmg`, ...(release.version.includes('-') ? [`${prefix}-unsigned.dmg`] : [])];
+        // Without Apple credentials, stable releases also ship the clearly labelled ad-hoc signed DMG.
+        return [`${prefix}.dmg`, `${prefix}-unsigned.dmg`];
     });
     const android = [`Promptbook-${release.version}-android-arm64.apk`, `Promptbook-${release.version}-android-arm64-preview.apk`].includes(name);
     if (!windows && !macNames.includes(name) && !android) throw new Error(`The installer ${name} does not identify a supported platform and version ${release.version}.`);

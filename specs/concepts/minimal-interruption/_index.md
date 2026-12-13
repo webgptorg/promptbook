@@ -17,7 +17,7 @@ The dashboard, project Books, Git history and External activity log already prov
 - [User control](../user-control.md) covers intervention, exclusive takeover and continued independent work.
 - [Decision-making and attention](decision-making.md): autonomy, genuine human dependencies, recovery and authority.
 - [Content and system work](work-purpose.md): project-relative judgment, core provenance and evolving task classification.
-- [Authentication examples](authentication-examples.md): sessions, several accounts, Wallet and second factors.
+- [Authentication examples](authentication-examples.md): sessions, several accounts and Wallet, including [federated sign-in](authentication-examples.md#federated-sign-in) and [verification by email](authentication-examples.md#verification-by-email).
 - [Technical recovery examples](technical-examples.md): dependencies, documents, connectivity and host health.
 - [Content decisions and boundary cases](content-examples.md): payments, publishing, project abstraction and instrumental work.
 - [Acceptance scenarios](acceptance.md): observable outcomes across these domains.

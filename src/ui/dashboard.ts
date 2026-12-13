@@ -11,6 +11,8 @@ import { formatBytes, formatMiB, type CachePreview, type SwapPlan } from '../eng
 import type { ServiceSnapshot } from '../engine/snapshot.js';
 import type { ChatAgentChoice } from '../chats/service.js';
 import { runChatClient, type ChatSource } from './chat-client.js';
+import { handoffLine, liveBrowserHandoff, snapshotBrowserHandoffs, TerminalBrowserHandoffs, waitingChatTargets } from './browser-handoffs.js';
+import { remoteTerminal } from '../harness/voice.js';
 import { singleLineVisual } from './badges.js';
 import { appSummaryLine } from './app-connection.js';
 import { KeyboardSession, type KeyEvent, type PointerInput } from './keys.js';
@@ -147,6 +149,11 @@ export function plainDifference(previous: ServiceSnapshot | undefined, next: Ser
         if (!previousWaiting.has(`${chat.name}\u0000${chat.messages}`)) {
             lines.push(`ATTENTION ${chat.awaiting?.sender ?? chat.agent ?? 'An agent'} waits for you in {${chat.name}}: ${(chat.awaiting?.text ?? '').split('\n')[0]} (answer with: ptbk answer "${chat.name}" "<answer>")`);
         }
+    }
+    const previousHandoffs = new Map((previous ? snapshotBrowserHandoffs(previous) ?? [] : []).map((handoff) => [handoff.id, handoff.state]));
+    for (const handoff of snapshotBrowserHandoffs(next) ?? []) {
+        if (previousHandoffs.get(handoff.id) === handoff.state || (!previous && !liveBrowserHandoff(handoff))) continue;
+        lines.push(`Browser handoff · ${handoffLine(handoff, true)}${handoff.chat && liveBrowserHandoff(handoff) ? ` · open the chat {${handoff.chat}} in the App or interactive CLI` : ''}`);
     }
     return lines;
 }
@@ -437,7 +444,16 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
      */
     const viewers = new Map<string, { relay: TabSurfaceRelay; state: FeatureSurfaceState }>();
 
-    const pageContext = (): PageContext => ({ snapshot, terminal, frame, inventory, owning: source.owning, viewers: new Map([...viewers].map(([id, entry]) => [id, { url: entry.relay.url, state: entry.state }])), tabControl: Boolean(source.tabs) });
+    const remoteHandoff = remoteTerminal(process.env);
+    const browserHandoffs = source.tabs && !remoteHandoff ? new TerminalBrowserHandoffs(source.tabs, () => draw()) : undefined;
+    let taskHandoffBusy = false;
+    const pageContext = (): PageContext => ({
+        snapshot, terminal, frame, inventory, owning: source.owning,
+        viewers: new Map([...viewers].map(([id, entry]) => [id, { url: entry.relay.url, state: entry.state }])),
+        tabControl: Boolean(source.tabs),
+        taskBrowserHandoffs: Boolean(source.tabs && snapshotBrowserHandoffs(snapshot)),
+        browserHandoffLink: (id) => browserHandoffs?.waitingLink(id),
+    });
 
     const draw = (): void => {
         if (plain || nested) return;
@@ -501,6 +517,12 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                     const key = keys[index];
                     if (key !== undefined) bodyTarget(rendered, row, `item:${key}`, () => openPageItem(page, key));
                 }
+            }
+            if (terminal.pointer && page.kind === 'tasks' && page.selected) {
+                const reference = page.selected;
+                for (const { row, id } of built.browserHandoffRows ?? []) bodyTarget(rendered, row, `browser-handoff:${reference}:${id ?? ''}`, () => {
+                    if (page.selected === reference) void takeTaskTab(reference, id);
+                });
             }
             page.scroll = rendered.scroll;
             screen.draw(rendered.lines, undefined, page.kind === 'file' ? fileImageOverlay(page.view, terminal, rendered) : undefined, displayed);
@@ -809,7 +831,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
         pointer.clear();
         keyboard.stop();
         try {
-            await runChatClient(terminal, source.chats, target, { embedded: true, screen, projectClient });
+            await runChatClient(terminal, source.chats, target, { embedded: true, screen, projectClient, browserHandoffs });
         } catch (error) {
             feedback = `Chat failed: ${errorMessage(error)}`;
         } finally {
@@ -879,14 +901,15 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
 
     /** A: the conversation of the most urgent (focused) agent waiting for the user, with its real author. */
     const openWaiting = (): void => {
-        const chat = snapshot.chats.waiting[focusRequest] ?? snapshot.chats.waiting[0];
+        const waiting = waitingChatTargets(snapshot);
+        const chat = waiting[focusRequest] ?? waiting[0];
         if (!chat) {
-            notify('No agent is waiting for you.');
+            notify('No agent is waiting for you in a chat.');
             return;
         }
         const item = attention.get('chats');
         if (item) item.seen = true;
-        void openChat({ kind: 'existing', name: chat.name });
+        void openChat({ kind: 'existing', name: chat });
     };
 
     /** C: a new chat — Chat with Chatter (default) or Choose another agent. */
@@ -971,6 +994,21 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
             nested = false;
             title.refresh(true);
             draw();
+        }
+    };
+
+    /** Opens the browser handoff actions of exactly the selected task. */
+    const takeTaskTab = async (task: string, id?: string): Promise<void> => {
+        if (taskHandoffBusy) return;
+        if (!browserHandoffs) return notify(remoteHandoff ? 'Open this task in the App to control a tab from another computer.' : 'Browser tabs require a local terminal attached to a running engine.');
+        taskHandoffBusy = true;
+        try {
+            const result = await browserHandoffs.choose(terminal, { task }, outside, id);
+            if (result) notify(result);
+        } catch (error) {
+            notify(`Browser tabs: ${errorMessage(error)}`);
+        } finally {
+            taskHandoffBusy = false;
         }
     };
 
@@ -1670,6 +1708,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                 else if (key === 'w') page.showSupporting = !page.showSupporting;
                 else if (key === 'x') page.filter = {};
                 else if (key === 't') void chatWith('Tasker');
+                else if (key === 'b' && task && context.taskBrowserHandoffs) void takeTaskTab(task.ref);
                 // Only a task with a project source has a Book to edit (an engine-owned task has none).
                 else if (key === 'e' && task?.source) void openBook({ path: task.source });
                 else if (key === 'o' && task?.source && task.kind !== 'engine' && traceBasenameOf(task.source)) {
@@ -1918,10 +1957,12 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
             case 'a':
                 openWaiting();
                 return;
-            case 'n':
-                focusRequest = snapshot.chats.waiting.length ? (focusRequest + 1) % snapshot.chats.waiting.length : 0;
-                notify(snapshot.chats.waiting.length ? `A opens {${snapshot.chats.waiting[focusRequest]!.name}}.` : 'No agent is waiting for you.');
+            case 'n': {
+                const waiting = waitingChatTargets(snapshot);
+                focusRequest = waiting.length ? (focusRequest + 1) % waiting.length : 0;
+                notify(waiting.length ? `A opens {${waiting[focusRequest]}}.` : 'No agent is waiting for you in a chat.');
                 return;
+            }
             case 'c':
                 void startNewChat();
                 return;
@@ -2067,7 +2108,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                 if (plain) process.stdout.write(plainDifference(previous, next).map(plainLine).join(''));
                 previous = next;
                 snapshot = next;
-                if (focusRequest >= snapshot.chats.waiting.length) focusRequest = 0;
+                if (focusRequest >= waitingChatTargets(snapshot).length) focusRequest = 0;
                 if (!homeTiles(snapshot).includes(focus)) focus = 'harnesses';
                 // A page of a domain that disappeared (autosync turned off) returns to the home screen.
                 if (pages.some((page) => page.kind === 'sync') && !snapshot.sync) pages.length = 0;
@@ -2104,6 +2145,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
     const reason = await done;
     finished = undefined;
     // The viewers end with this dashboard; their tabs stay with the user (no handoff) until returned or reopened.
+    await browserHandoffs?.close();
     await Promise.all([...viewers.values()].map(async (entry) => await entry.relay.close('The terminal dashboard closed. The tab stays with you until you return it from a dashboard.')));
     process.stdout.write(`${style.muted(`Left the dashboard at ${formatShortTime(Date.now())}.`)}${source.owning ? '' : style.muted(reason === 'ended' ? ' The service is no longer running.' : ' The service keeps running; `ptbk stop` stops it.')}\n`);
     return reason;

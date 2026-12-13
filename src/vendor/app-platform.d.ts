@@ -20,6 +20,7 @@ export type ContractRoute = {
     readonly summary: string;
     readonly permission: string | null;
     readonly capability?: { readonly id: string; readonly version: number };
+    readonly alternateCapability?: { readonly id: string; readonly version: number };
     readonly params?: ContractSchema;
     readonly query?: ContractSchema;
     readonly body?: { readonly kind: 'json' | 'multipart'; readonly schema: ContractSchema };
@@ -62,6 +63,8 @@ export type LiveClientMessage = {type:'hello'; versions:number[]} | {type:'view'
 
 /** `@ptbk/engine-api` as the engine uses it. */
 export declare const api: {
+    readonly MAX_BOOK_SOURCE_LENGTH: number;
+    readonly Revision: ContractSchema;
     readonly MAX_PENDING_ACCESS_REQUESTS: number;
     readonly ACCESS_REQUEST_TTL_MS: number;
     readonly MAX_ACCESS_CODE_ATTEMPTS: number;

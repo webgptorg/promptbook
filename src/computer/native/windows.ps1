@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -33,8 +34,13 @@ public static class PromptbookDesktop
     private static readonly HashSet<string> HeldButtons = new HashSet<string>();
     private static Overlay Bar;
     private static CursorHalo Pointer;
-    private static Label Caption;
-    private static Button PauseButton;
+    private static Label Caption, Detail;
+    private static CapsuleButton PauseButton, StopButton;
+    private static ToolTip CapsuleTooltip;
+    private static string TooltipText;
+    private static long StopConfirmationUntil;
+    private static uint CapsuleDpi;
+    private static Rectangle LastWorkArea;
     private static System.Windows.Forms.Timer HealthTimer;
     private static IntPtr MouseHook, KeyboardHook;
     private static HookProc MouseCallback = MouseEvent, KeyboardCallback = KeyboardEvent;
@@ -45,6 +51,15 @@ public static class PromptbookDesktop
     private static volatile string IndicatorState = "idle";
     private static string Project = "Promptbook", Agent = "", Topology = "", ExpectedContext = "";
 
+    /** Shared colors for the visible capsule and the click-through pointer marker. */
+    private static readonly Color Surface = Color.FromArgb(25, 30, 40);
+    private static readonly Color Outline = Color.FromArgb(67, 76, 91);
+    private static readonly Color MainText = Color.FromArgb(244, 247, 252);
+    private static readonly Color SecondaryText = Color.FromArgb(188, 198, 211);
+    private static readonly Color ActiveTint = Color.FromArgb(107, 193, 252);
+    private static readonly Color PausedTint = Color.FromArgb(246, 191, 107);
+    private static readonly Color StopTint = Color.FromArgb(255, 151, 148);
+
     /** FIFO protocol queue keeps JSON serialization and stdout backpressure away from native input hooks. */
     private sealed class ProtocolItem
     {
@@ -53,31 +68,185 @@ public static class PromptbookDesktop
         public ProtocolItem(object value, ManualResetEventSlim flushed) { Value = value; Flushed = flushed; }
     }
 
-    /** Visible without activating or stealing the user's keyboard focus. */
+    /** A rounded frame that leaves the user's foreground window and keyboard focus untouched. */
     private sealed class Overlay : Form
     {
+        private Color statusColor = SecondaryText;
+
+        public Overlay()
+        {
+            AutoScaleMode = AutoScaleMode.None;
+            FormBorderStyle = FormBorderStyle.None;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        public void SetStatusColor(Color color)
+        {
+            if (statusColor == color) return;
+            statusColor = color;
+            Invalidate();
+        }
+
         protected override bool ShowWithoutActivation { get { return true; } }
         protected override CreateParams CreateParams
         {
             get { CreateParams p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x00000080; return p; }
         }
+
+        protected override void WndProc(ref Message message)
+        {
+            if (message.Msg == 0x0021) { message.Result = new IntPtr(3); return; } // WM_MOUSEACTIVATE / MA_NOACTIVATE
+            base.WndProc(ref message);
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if (ClientSize.Width < 2 || ClientSize.Height < 2) return;
+            using (GraphicsPath path = RoundedPath(ClientRectangle, ClientSize.Height * 0.26f)) Region = new Region(path);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            float scale = ClientSize.Height / 54f;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (GraphicsPath path = RoundedPath(new RectangleF(0.5f, 0.5f, ClientSize.Width - 1f, ClientSize.Height - 1f), 14 * scale))
+            using (Pen outline = new Pen(Outline, Math.Max(1f, scale))) e.Graphics.DrawPath(outline, path);
+            using (SolidBrush dot = new SolidBrush(statusColor)) e.Graphics.FillEllipse(dot, 12 * scale, 16 * scale, 7 * scale, 7 * scale);
+        }
     }
 
-    /** A click-through visual marker for the agent; the actual Windows pointer remains shared. */
+    /** Draw discrete rounded actions while retaining native button hit testing and accessibility. */
+    private sealed class CapsuleButton : Button
+    {
+        private readonly bool stop;
+        private bool hot, pressed;
+
+        public CapsuleButton(bool stop)
+        {
+            this.stop = stop;
+            TabStop = false;
+            UseVisualStyleBackColor = false;
+            FlatStyle = FlatStyle.Flat;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hot = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hot = pressed = false; Invalidate(); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); pressed = e.Button == MouseButtons.Left; Invalidate(); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); pressed = false; Invalidate(); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            float scale = Height / 30f;
+            e.Graphics.Clear(Surface);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            Color fill = !Enabled ? Surface : pressed && hot ? Color.FromArgb(60, 69, 84) : hot ? Color.FromArgb(46, 55, 69) : Color.FromArgb(37, 44, 56);
+            using (GraphicsPath path = RoundedPath(new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), 7 * scale))
+            using (SolidBrush brush = new SolidBrush(fill))
+            using (Pen border = new Pen(Outline, Math.Max(1f, scale)))
+            {
+                e.Graphics.FillPath(brush, path);
+                e.Graphics.DrawPath(border, path);
+            }
+            Color text = !Enabled ? SecondaryText : stop ? StopTint : MainText;
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, text,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    /** Use the same curve proportions for the capsule and both action buttons. */
+    private static GraphicsPath RoundedPath(RectangleF bounds, float radius)
+    {
+        float diameter = Math.Min(radius * 2, Math.Min(bounds.Width, bounds.Height));
+        GraphicsPath path = new GraphicsPath();
+        path.AddArc(bounds.Left, bounds.Top, diameter, diameter, 180, 90);
+        path.AddArc(bounds.Right - diameter, bounds.Top, diameter, diameter, 270, 90);
+        path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
+        path.AddArc(bounds.Left, bounds.Bottom - diameter, diameter, diameter, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    /** Mark the real shared pointer, with a brief ripple only after a successful synthetic click. */
     private sealed class CursorHalo : Form
     {
+        private const double PulseDurationMs = 300;
+        private readonly System.Windows.Forms.Timer pulseTimer;
+        private long pulseStarted;
+
+        public CursorHalo()
+        {
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            pulseTimer = new System.Windows.Forms.Timer { Interval = 16 };
+            pulseTimer.Tick += delegate
+            {
+                if (PulseProgress() >= 1) CancelPulse();
+                Invalidate();
+            };
+        }
+
+        public void Pulse()
+        {
+            if (!Visible) return;
+            pulseStarted = Stopwatch.GetTimestamp();
+            pulseTimer.Start();
+            Invalidate();
+        }
+
+        public void CancelPulse()
+        {
+            pulseStarted = 0;
+            pulseTimer.Stop();
+        }
+
+        private double PulseProgress()
+        {
+            return pulseStarted == 0 ? 1 : (Stopwatch.GetTimestamp() - pulseStarted) * 1000.0 / Stopwatch.Frequency / PulseDurationMs;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) pulseTimer.Dispose();
+            base.Dispose(disposing);
+        }
+
         protected override bool ShowWithoutActivation { get { return true; } }
         protected override CreateParams CreateParams
         {
             get { CreateParams p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x00000080 | 0x00000020 | 0x00080000; return p; }
         }
+
+        protected override void WndProc(ref Message message)
+        {
+            if (message.Msg == 0x0084) { message.Result = new IntPtr(-1); return; } // WM_NCHITTEST / HTTRANSPARENT
+            base.WndProc(ref message);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using (Pen border = new Pen(Color.White, 5)) e.Graphics.DrawEllipse(border, 5, 5, 29, 29);
-            using (Pen ring = new Pen(Color.FromArgb(130, 75, 255), 3)) e.Graphics.DrawEllipse(ring, 5, 5, 29, 29);
-            using (SolidBrush label = new SolidBrush(Color.White)) e.Graphics.DrawString("AI", SystemFonts.SmallCaptionFont, label, 23, 25);
+            float scale = ClientSize.Width / 46f;
+            float center = ClientSize.Width * 0.5f;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            const float ringRadius = 9f;
+            using (Pen border = new Pen(Color.FromArgb(23, 40, 61), 3.2f * scale))
+                DrawRing(e.Graphics, border, center, ringRadius * scale);
+            using (Pen ring = new Pen(ActiveTint, 1.7f * scale))
+                DrawRing(e.Graphics, ring, center, ringRadius * scale);
+            double progress = PulseProgress();
+            if (progress < 1)
+            {
+                float radius = (float)(11 + 10 * progress) * scale;
+                using (Pen ripple = new Pen(Color.FromArgb((int)(210 * (1 - progress)), ActiveTint), 1.5f * scale))
+                    DrawRing(e.Graphics, ripple, center, radius);
+            }
+        }
+
+        private static void DrawRing(Graphics graphics, Pen pen, float center, float radius)
+        {
+            graphics.DrawEllipse(pen, center - radius, center - radius, radius * 2, radius * 2);
         }
     }
 
@@ -97,6 +266,7 @@ public static class PromptbookDesktop
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string module);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] private static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
@@ -119,17 +289,21 @@ public static class PromptbookDesktop
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Bar = new Overlay { Text = "Promptbook Computer Control", TopMost = true, ShowInTaskbar = false,
-            FormBorderStyle = FormBorderStyle.FixedToolWindow, StartPosition = FormStartPosition.Manual,
-            Width = 470, Height = 92, BackColor = Color.FromArgb(22, 33, 50), ForeColor = Color.White };
-        Caption = new Label { Left = 10, Top = 9, Width = 265, Height = 48, AutoEllipsis = true, Text = "Promptbook - idle" };
-        PauseButton = new Button { Left = 280, Top = 12, Width = 78, Height = 32, Text = "Pause" };
-        Button stop = new Button { Left = 366, Top = 12, Width = 78, Height = 32, Text = "Stop", BackColor = Color.Firebrick, ForeColor = Color.White };
+            StartPosition = FormStartPosition.Manual, Location = Screen.PrimaryScreen.WorkingArea.Location, BackColor = Surface, ForeColor = MainText };
+        Caption = new Label { BackColor = Surface, ForeColor = MainText, UseMnemonic = false, AutoEllipsis = true, Text = "Promptbook",
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft };
+        Detail = new Label { BackColor = Surface, ForeColor = SecondaryText, UseMnemonic = false, AutoEllipsis = true,
+            Font = new Font("Segoe UI", 8f), TextAlign = ContentAlignment.MiddleLeft };
+        PauseButton = new CapsuleButton(false) { Text = "Pause", Font = new Font("Segoe UI", 9f) };
+        StopButton = new CapsuleButton(true) { Text = "Stop", Font = new Font("Segoe UI", 9f) };
         PauseButton.Click += delegate { if (ManualPaused && !Stopped) { try { Resume(true); } catch { Stop(true); } } else Pause(true); };
-        stop.Click += delegate { Stop(true); };
-        Bar.Controls.Add(Caption); Bar.Controls.Add(PauseButton); Bar.Controls.Add(stop);
-        PositionBar();
+        StopButton.Click += delegate { Stop(true); };
+        CapsuleTooltip = new ToolTip();
+        Bar.Controls.Add(Caption); Bar.Controls.Add(Detail); Bar.Controls.Add(PauseButton); Bar.Controls.Add(StopButton);
+        Color haloKey = Color.FromArgb(19, 21, 28);
         Pointer = new CursorHalo { FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, TopMost = true,
-            StartPosition = FormStartPosition.Manual, Width = 44, Height = 44, BackColor = Color.Lime, TransparencyKey = Color.Lime };
+            StartPosition = FormStartPosition.Manual, AutoScaleMode = AutoScaleMode.None, BackColor = haloKey, TransparencyKey = haloKey };
+        PositionBar();
         Bar.FormClosing += delegate { Closing = true; ObservationGeneration++; CancelInputs(); Application.ExitThread(); };
         // Create a message target without showing a window; capability probes stay unobtrusive.
         if (Bar.Handle == IntPtr.Zero) throw new InvalidOperationException("Unable to create desktop helper message target.");
@@ -155,6 +329,7 @@ public static class PromptbookDesktop
             CancelInputs();
             if (HealthTimer != null) HealthTimer.Dispose();
             if (Pointer != null) Pointer.Dispose();
+            if (CapsuleTooltip != null) CapsuleTooltip.Dispose();
             if (MouseHook != IntPtr.Zero) UnhookWindowsHookEx(MouseHook);
             if (KeyboardHook != IntPtr.Zero) UnhookWindowsHookEx(KeyboardHook);
             Output.CompleteAdding();
@@ -204,13 +379,19 @@ public static class PromptbookDesktop
             {
                 case "status": case "permissions": result = Status(); break;
                 case "indicator":
-                    Project = Short(Text(request, "project", "Promptbook"), 70);
-                    Agent = Short(Text(request, "agent", ""), 70);
+                    string project = Short(Text(request, "project", "Promptbook"), 70);
                     string next = Text(request, "state", "idle");
+                    if (next == "active" || next == "human-paused")
+                        Agent = Short(Text(request, "agent", ""), 70).Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ').Trim();
+                    else if (project != Project || next == "idle" || next == "disabled") Agent = "";
+                    Project = project;
                     if (next != "active" && next != IndicatorState) CancelInputs();
                     if (next != "active" && next != "human-paused" && next != IndicatorState) ObservationGeneration++;
+                    if (next != "stopped") StopConfirmationUntil = 0;
+                    else if (IndicatorState != "stopped") StopConfirmationUntil = Bar.Visible ? Now() + 1600 : 0;
                     IndicatorState = next;
-                    if (next == "idle" || next == "disabled") Bar.Hide(); else if (!Bar.Visible) Bar.Show();
+                    if (next == "idle" || next == "disabled" || (next == "stopped" && Stopped && Now() >= StopConfirmationUntil)) Bar.Hide();
+                    else if (!Bar.Visible) { PositionBar(); Bar.Show(); }
                     UpdateCaption();
                     result = new { visible = Bar.Visible, state = IndicatorState };
                     break;
@@ -276,6 +457,8 @@ public static class PromptbookDesktop
                     RequireAllowed(generation, false); MouseButton(button, true);
                     try { await Task.Delay(35); RequireAllowed(generation, false, false); }
                     finally { if (HeldButtons.Contains(button)) MouseButton(button, false); }
+                    UpdatePointer();
+                    Pointer.Pulse();
                     ExpectedContext = CurrentContext();
                     if (i + 1 < count) await Task.Delay(70);
                 }
@@ -539,6 +722,9 @@ public static class PromptbookDesktop
         {
             Topology = topology; IndicatorState = "idle"; ObservationGeneration++; CancelInputs(); PositionBar(); Emit("unavailable", "Primary display changed; reacquire the current screen.");
         }
+        if (Bar.Visible && Screen.PrimaryScreen.WorkingArea != LastWorkArea) PositionBar();
+        // Dismiss only an acknowledged, latched stop. Visibility remains mandatory for all live authority.
+        if (IndicatorState == "stopped" && Stopped && Bar.Visible && Now() >= StopConfirmationUntil) Bar.Hide();
         if (HumanPaused && Now() - LastHuman >= 5000)
         {
             HumanPaused = false; UpdateCaption();
@@ -610,32 +796,72 @@ public static class PromptbookDesktop
         throw new ArgumentException("Unsupported key name; use text input for arbitrary characters.");
     }
 
-    /** Keep status text bounded; it never contains typed text or clipboard contents. */
+    /** Attribute the last displayed lease, including when a human has paused or stopped it. */
     private static void UpdateCaption()
     {
         if (Caption == null) return;
-        string state = Stopped ? "STOPPED" : ManualPaused ? "PAUSED" : HumanPaused ? "Human has control" : DesktopLost ? "Desktop unavailable" : IndicatorState;
-        Caption.Text = Project + (Agent.Length > 0 ? " / " + Agent : "") + "\n" + state;
-        PauseButton.Text = ManualPaused && !Stopped ? "Resume" : "Pause";
+        bool stopped = Stopped || IndicatorState == "stopped";
+        bool paused = ManualPaused || IndicatorState == "paused";
+        bool human = HumanPaused || IndicatorState == "human-paused";
+        bool active = IndicatorState == "active" && !stopped && !paused && !human && !DesktopLost;
+        string state = stopped ? "Stopped" : DesktopLost ? "Desktop unavailable" : paused ? "Paused" : human ? "You have control"
+            : active ? "Controlling this computer" : "Not controlling this computer";
+        string title = Agent.Length > 0 ? "Promptbook \u00B7 " + Agent : "Promptbook";
+        Caption.Text = title;
+        Detail.Text = state;
+        Bar.SetStatusColor(stopped ? StopTint : paused ? PausedTint : active ? ActiveTint : SecondaryText);
+        PauseButton.Text = paused && !stopped ? "Resume" : "Pause";
+        PauseButton.Enabled = !stopped;
+        StopButton.Enabled = !stopped;
+        string tooltip = title + "\n" + state + (Project.Length == 0 ? "" : "\nProject: " + Project);
+        if (TooltipText != tooltip)
+        {
+            TooltipText = tooltip;
+            CapsuleTooltip.SetToolTip(Bar, tooltip);
+            CapsuleTooltip.SetToolTip(Caption, tooltip);
+            CapsuleTooltip.SetToolTip(Detail, tooltip);
+        }
         UpdatePointer();
     }
-    /** Mark synthetic pointer use without intercepting clicks or taking application focus. */
+
+    /** The shared pointer marker cannot be shown while the agent does not own active input. */
     private static void UpdatePointer()
     {
         if (Pointer == null || Pointer.IsDisposed) return;
-        if (Closing || Stopped || ManualPaused || HumanPaused || DesktopLost || IndicatorState != "active" || Bar == null || !Bar.Visible)
-        {
-            Pointer.Hide(); return;
-        }
         Point point;
-        if (!GetCursorPos(out point)) { Pointer.Hide(); return; }
-        Pointer.Location = new System.Drawing.Point(point.X - 20, point.Y - 20);
+        if (Closing || Stopped || ManualPaused || HumanPaused || DesktopLost || IndicatorState != "active" || Bar == null || !Bar.Visible || !GetCursorPos(out point))
+        {
+            Pointer.CancelPulse();
+            Pointer.Hide();
+            return;
+        }
+        Pointer.Location = new System.Drawing.Point(point.X - Pointer.Width / 2, point.Y - Pointer.Height / 2);
         if (!Pointer.Visible) Pointer.Show();
     }
+
+    /** Anchor the capsule in the primary work area, above a bottom taskbar, at the display's pixel scale. */
     private static void PositionBar()
     {
         Rectangle work = Screen.PrimaryScreen.WorkingArea;
-        Bar.Location = new System.Drawing.Point(Math.Max(work.Left, work.Right - Bar.Width - 12), work.Top + 12);
+        if (!Screen.PrimaryScreen.Bounds.IntersectsWith(Bar.Bounds)) Bar.Location = work.Location;
+        uint dpi = 96;
+        try { uint nativeDpi = GetDpiForWindow(Bar.Handle); if (nativeDpi != 0) dpi = nativeDpi; }
+        catch (EntryPointNotFoundException) { }
+        Func<int, int> px = dip => (int)Math.Round(dip * dpi / 96.0);
+        if (CapsuleDpi != dpi)
+        {
+            CapsuleDpi = dpi;
+            Bar.ClientSize = new Size(px(376), px(54));
+            Caption.SetBounds(px(26), px(8), px(191), px(18));
+            Detail.SetBounds(px(26), px(26), px(191), px(18));
+            PauseButton.SetBounds(px(224), px(12), px(72), px(30));
+            StopButton.SetBounds(px(304), px(12), px(60), px(30));
+            Pointer.ClientSize = new Size(px(46), px(46));
+        }
+        int margin = px(12);
+        Bar.Location = new System.Drawing.Point(Math.Max(work.Left, work.Right - Bar.Width - margin),
+            Math.Max(work.Top, work.Bottom - Bar.Height - margin));
+        LastWorkArea = work;
     }
     private static string CurrentContext() { return GetForegroundWindow().ToInt64().ToString("x", System.Globalization.CultureInfo.InvariantCulture); }
     private static string CurrentTopology()

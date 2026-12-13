@@ -9,7 +9,7 @@ import type { ComputerReadiness } from '../tools/readiness.js';
 import type { TaskTrace } from '../engine/task-trace.js';
 import { setting, type EffectiveSettings } from '../project/config.js';
 import type { Project } from '../project/workspace.js';
-import { NativeComputerBackend, type ComputerBackend, type ComputerBackendStatus, type ComputerCommand } from './native.js';
+import { NativeComputerBackend, type ComputerBackend, type ComputerBackendStatus, type ComputerCommand, type ComputerIndicator } from './native.js';
 import { claimWalletDesktop, computerDirectory, desktopExclusive, desktopProtectionReason, releaseWalletDesktop, walletDesktopBlocked, type DesktopTabReservation } from './protection.js';
 import { recordComputerScreenshot } from './recording.js';
 
@@ -18,6 +18,9 @@ type ControlLatch = { readonly state: 'running' | 'paused' | 'stopped'; readonly
 
 /** Bounded observation/action episode, shared by every engine of the current OS user. */
 type DesktopLease = { readonly owner: string; readonly pid: number; readonly started: number; readonly expires: number };
+
+/** Read-only projection of the native Computer Control capsule, for the local Console tray. */
+type IndicatorStatus = { readonly state: ComputerIndicator['state']; readonly agent?: string };
 
 /** A fresh observation, bound to its human-input epoch and desktop coordinate space. */
 type Observation = { readonly frame: string; readonly topology: string; readonly context?: string; readonly humanAt: number; readonly at: number };
@@ -77,6 +80,7 @@ export class ComputerControl {
     private closed = false;
     private used = false;
     private seenRevision = '';
+    private indicator: IndicatorStatus = { state: 'idle' };
     private lastReadiness?: ComputerReadiness;
     private readonly unsubscribe: () => void;
 
@@ -101,7 +105,10 @@ export class ComputerControl {
                 void this.latch(event.event === 'stop' ? 'stopped' : 'paused').catch(() => undefined);
             } else if (event.event === 'resume') {
                 void this.resume().catch(() => undefined);
-            } else if (event.event === 'unavailable') this.active?.abort();
+            } else if (event.event === 'unavailable') {
+                this.active?.abort();
+                this.indicator = { state: 'idle' };
+            }
             this.changed();
         });
         let checking = false;
@@ -127,6 +134,28 @@ export class ComputerControl {
         return stopped ? { ...value, state: 'stopped' } : value;
     }
 
+    /** Keep native and Console attribution in step without allowing the presentation to grant access. */
+    private async setIndicator(state: ComputerIndicator['state'], agent?: string): Promise<void> {
+        const name = agent ?? (state === 'paused' || state === 'stopped' ? this.indicator.agent : undefined);
+        await this.backend.setIndicator({ project: basename(this.project.root), agent: name ?? '', state });
+        this.indicator = state === 'idle' || state === 'disabled' || !name ? { state } : { state, agent: name };
+    }
+
+    /** Local observation only: do not start a helper, request permissions, or infer activity from an unlocked latch. */
+    public async indicatorStatus(): Promise<IndicatorStatus> {
+        if (!this.enabled()) return { state: 'disabled' };
+        const { state: latch } = await this.control();
+        const { state, agent } = this.indicator;
+        const identity = agent ? { agent } : {};
+        if (latch !== 'running') return { state: latch, ...identity };
+        if (state !== 'active' && state !== 'human-paused') return { state: 'idle' };
+        if (!this.active && !this.walletDesktop) {
+            const lease = await readJsonIfExists<DesktopLease>(join(this.directory, 'lease.json'));
+            if (!agent || lease?.owner !== this.owner(agent) || lease.expires <= Date.now()) return { state: 'idle' };
+        }
+        return { state: Date.now() - this.humanAt < HUMAN_IDLE_MS ? 'human-paused' : state, ...identity };
+    }
+
     /** Persist deliberate pause/stop before acknowledging it to any client. */
     private async latch(state: ControlLatch['state']): Promise<void> {
         this.active?.abort();
@@ -137,7 +166,7 @@ export class ComputerControl {
         if (this.used) {
             await this.backend.releaseInputs();
             if (state === 'stopped') await this.backend.stop?.(); else await this.backend.pause?.();
-            await this.backend.setIndicator({ project: basename(this.project.root), agent: 'User', state: state === 'stopped' ? 'stopped' : 'paused' });
+            await this.setIndicator(state === 'stopped' ? 'stopped' : 'paused');
         }
         this.changed();
     }
@@ -191,6 +220,7 @@ export class ComputerControl {
         for (const name of stops.filter((name) => /^stop-[a-f0-9]+\.json$/.test(name))) await rm(join(this.directory, name), { force: true });
         if (this.used) await this.backend.resume();
         await writeFileAtomic(join(this.directory, 'control.json'), `${JSON.stringify({ state: 'running', revision: randomBytes(12).toString('hex') })}\n`, { mode: 0o600 });
+        this.indicator = { state: 'idle' };
         this.changed();
         return { state: 'running', requiresObservation: true };
     }
@@ -348,7 +378,7 @@ export class ComputerControl {
                 try { await this.backend.releaseInputs(); }
                 catch { await this.backend.releaseInputs().catch(() => this.backend.close()); }
                 const state = (await this.control().catch(() => ({ state: 'stopped' as const }))).state;
-                await this.backend.setIndicator({ project: basename(this.project.root), agent: 'Wallet owner', state: state === 'running' ? 'idle' : state }).catch(() => undefined);
+                await this.setIndicator(state === 'running' ? 'idle' : state).catch(() => undefined);
             }
             await releaseWalletDesktop(this.env, wallet.leaseId);
             this.walletDesktop = undefined;
@@ -403,7 +433,7 @@ export class ComputerControl {
                         this.validate(command, native);
                         // Owner takeover has its own explicitly authorized observation/input path.
                         if (owner && !wallet && native.isPaused) await this.backend.resume();
-                        await this.backend.setIndicator({ project: basename(this.project.root), agent: context.agent, state: !owner && Date.now() - humanAt < HUMAN_IDLE_MS ? 'human-paused' : 'active' });
+                        await this.setIndicator(!owner && Date.now() - humanAt < HUMAN_IDLE_MS ? 'human-paused' : 'active', context.agent);
                         signal.throwIfAborted();
                         if (wallet && !observes) wallet.frames.clear(); // A partial or interrupted input still consumes the authorization.
                         dispatched = true;
@@ -439,7 +469,7 @@ export class ComputerControl {
                             const state = (await this.control()).state;
                             if (state !== 'running') {
                                 if (state === 'stopped') await this.backend.stop?.(); else await this.backend.pause?.();
-                                await this.backend.setIndicator({ project: basename(this.project.root), agent: 'User', state });
+                                await this.setIndicator(state);
                             }
                         }
                     }
@@ -473,7 +503,7 @@ export class ComputerControl {
                     else if (control.state === 'paused') await this.backend.pause?.();
                     this.frames.clear();
                     if (own) await rm(file, { force: true });
-                    await this.backend.setIndicator({ project: basename(this.project.root), agent: 'User', state: control.state === 'running' ? 'idle' : control.state });
+                    await this.setIndicator(control.state === 'running' ? 'idle' : control.state);
                 }
             });
         });
@@ -502,7 +532,7 @@ export class ComputerControl {
             await rm(file, { force: true });
             return true;
         });
-        if (released && this.used) await this.backend.setIndicator({ project: basename(this.project.root), agent, state: 'idle' });
+        if (released && this.used) await this.setIndicator('idle');
     }
 
     /** Engine shutdown cancels its native work and releases its own lease, preserving human pause/stop. */

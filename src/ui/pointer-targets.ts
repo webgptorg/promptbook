@@ -61,6 +61,7 @@ function shortcut(label: string): KeyEvent | undefined {
         case 'Space': return { type: 'key', name: 'space' };
         case 'Tab': return { type: 'key', name: 'tab' };
         case 'Shift+Enter/Ctrl+J': return { type: 'key', name: 'newline', shift: true };
+        case 'Ctrl+B': return { type: 'key', name: 'b', ctrl: true };
         case 'Ctrl+C': return { type: 'key', name: 'c', ctrl: true };
         case 'Ctrl+G': return { type: 'key', name: 'g', ctrl: true };
         case 'Ctrl+N': return { type: 'key', name: 'n', ctrl: true };

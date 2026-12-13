@@ -14,7 +14,8 @@ export function localSetupBrowser(env: NodeJS.ProcessEnv, platform: NodeJS.Platf
 
 /**
  * Shows the owner secret only on the requesting terminal. This never uses an engine logger or a dashboard snapshot.
- * Browser launch failure leaves the printable link usable.
+ * Browser launch failure leaves the printable link usable. While the pairing tab holds the handoff (ADR 0023), it opens
+ * the setup page itself, so a second page here would only race it.
  * @private owner setup
  */
 export async function showOwnerSetup(context: CommandContext, setup: Extract<SetupLinkOutcome, { kind: 'issued' }>, reset = false): Promise<void> {
@@ -22,13 +23,14 @@ export async function showOwnerSetup(context: CommandContext, setup: Extract<Set
     if (!terminal.interactive) return;
     const { style } = terminal;
     terminal.write(`\nThis one-time setup link expires at ${new Date(setup.expiresAt).toLocaleTimeString()}. Whoever uses it first becomes the owner.\n`);
+    if (setup.handoff) terminal.write('Continue in the Promptbook App tab where you copied the install command. If you closed that tab, use the fallback link below.\n');
     const fingerprint = terminal.pretty ? matchingEngineFingerprint(setup) : undefined;
     if (fingerprint) {
         terminal.write(`Before creating the passkey, compare the fingerprint with the App dashboard.\nEngine ID: ${setup.engineId}\n${renderEngineFingerprint(fingerprint, terminal, terminal.columns()).join('\n')}\n`);
     } else {
         terminal.write(`Before creating the passkey, check engine ${setup.engineId} and fingerprint ${setup.fingerprint}.\n`);
     }
-    if (flag(context, 'open') !== false && localSetupBrowser(context.env) && !await openInBrowser(setup.url, context.env)) {
+    if (!setup.handoff && flag(context, 'open') !== false && localSetupBrowser(context.env) && !await openInBrowser(setup.url, context.env)) {
         terminal.write('Could not launch the browser automatically.\n');
     }
 

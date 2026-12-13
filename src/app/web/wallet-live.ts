@@ -7,7 +7,7 @@ import type { RemoteTabNavigation, TabControlSession } from '../../browser/tab-c
 import type { Actor } from './access.js';
 import { computerCommand } from '../../computer/agent-tools.js';
 import { WalletDesktopFrameStale, type ComputerControl, type WalletDesktopAccess, type WalletDesktopBlocked } from '../../computer/session.js';
-import { parseWalletLiveBrowserMessage, WALLET_LIVE_BROWSER_VERSION, type LiveBrowserInput } from './wallet-live-browser.js';
+import { parseWalletLiveBrowserMessage, remoteInput, WALLET_LIVE_BROWSER_VERSION } from './wallet-live-browser.js';
 
 /** The wallet item selected by the owner, checked again by the host before reserving the tab. */
 export type WalletTarget = { kind: 'request'; id: string; step: number } | { kind: 'record'; id: string };
@@ -105,6 +105,9 @@ export class WalletLive {
 
     /** Separate engine capability; native host availability remains a per-lease runtime question. */
     public get hasDesktop(): boolean { return Boolean(this.desktopHost); }
+
+    /** A Wallet session keeps its routes separate from ordinary task viewers. */
+    public owns(id: string): boolean { return this.entry?.id === id; }
 
     /** Public contract data contains only the currently permitted origin and opaque resource identities. */
     private resource(e: Entry) {
@@ -641,52 +644,4 @@ export class WalletLive {
         }, 55);
         pump.unref();
     }
-}
-
-/** Map strictly validated live input to page input. Only Shift and the contract's named or printable keys are available. */
-function remoteInput(event: LiveBrowserInput): { method: string; params: Record<string, unknown> } {
-    if (event.kind === 'wheel')
-        return {
-            method: 'Input.dispatchMouseEvent',
-            params: { type: 'mouseWheel', x: event.x, y: event.y, deltaX: event.deltaX, deltaY: event.deltaY, pointerType: 'mouse' },
-        };
-    if (event.kind === 'pointer')
-        return {
-            method: 'Input.dispatchMouseEvent',
-            params: {
-                type: { down: 'mousePressed', up: 'mouseReleased', move: 'mouseMoved' }[event.action],
-                button: event.button,
-                x: event.x,
-                y: event.y,
-                clickCount: event.clicks,
-                pointerType: 'mouse',
-                ...(event.buttons === undefined ? {} : { buttons: event.buttons }),
-            },
-        };
-    const printable = [...event.key].length === 1;
-    const keys: Record<string, number> = {
-        Enter: 13,
-        Tab: 9,
-        Backspace: 8,
-        Delete: 46,
-        Escape: 27,
-        ArrowLeft: 37,
-        ArrowUp: 38,
-        ArrowRight: 39,
-        ArrowDown: 40,
-        Home: 36,
-        End: 35,
-        PageUp: 33,
-        PageDown: 34,
-    };
-    return {
-        method: 'Input.dispatchKeyEvent',
-        params: {
-            type: event.action === 'up' ? 'keyUp' : printable ? 'keyDown' : 'rawKeyDown',
-            key: event.key,
-            windowsVirtualKeyCode: keys[event.key] ?? 0,
-            modifiers: event.shift ? 8 : 0,
-            ...(event.action === 'down' && printable ? { text: event.key } : {}),
-        },
-    };
 }

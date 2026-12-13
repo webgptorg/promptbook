@@ -61,6 +61,8 @@ export type HeartbeatInput = {
     readonly agents: number;
     readonly members: number;
     readonly setup?: 'pending' | 'done';
+    /** `ready` while the pairing tab may send the owner to `/setup` (ADR 0023 of the platform). */
+    readonly ownerHandoff?: 'ready';
 };
 
 /**
@@ -98,6 +100,7 @@ export function buildHeartbeat(input: HeartbeatInput): Uint8Array {
         agents: count(input.agents),
         members: count(input.members),
         ...(input.setup !== undefined ? { setup: input.setup } : {}),
+        ...(input.ownerHandoff !== undefined ? { ownerHandoff: input.ownerHandoff } : {}),
     });
     const bytes = new TextEncoder().encode(body);
     if (bytes.length > HEARTBEAT_MAX_BODY_BYTES) throw new RangeError('The heartbeat body exceeds its size limit.');

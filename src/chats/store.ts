@@ -139,7 +139,12 @@ export type ChatPersistenceState = 'committed' | 'pending' | 'uncommitted';
  *
  * @private chats
  */
-export type ChatWrite = StoredChat & { readonly commit?: string; readonly persistence?: ChatPersistenceState };
+export type ChatWrite = StoredChat & {
+    readonly commit?: string;
+    readonly persistence?: ChatPersistenceState;
+    /** Materialized attachment paths of this write, in composer order. */
+    readonly attachmentPaths?: readonly string[];
+};
 
 /**
  * Folder (inside `chats/`, never scanned for chat Books) holding the attachments of chat messages.
@@ -225,7 +230,7 @@ export class ChatStore {
         await validateAttachments(segments);
         const directory = join(this.directory, CHAT_ASSETS_DIRECTORY, basename(chatPath).replace(/\.book$/i, ''), String(messageNumber));
         const link = (name: string): string => relative(dirname(chatPath), join(directory, name)).split(sep).join('/');
-        return await materializeAttachments(segments, { directory, link });
+        return await materializeAttachments(segments, { directory, link, projectRoot: this.project.root });
     }
 
     /**
@@ -318,7 +323,7 @@ export class ChatStore {
             if (options.status && options.status !== 'waiting-for-user' && stored.chat.status === 'waiting-for-user') await this.resolvePings(stored.chat, () => true);
             // Ignored evidence (traces not committed) never enters a commit: the batch only commits changed, unignored files.
             const persisted = isHumanFacing(chat) ? await this.persist(stored.path, chat.name, options.trailers, undefined, [...assets.files, ...(options.evidence ?? [])]) : { persistence: 'uncommitted' as const };
-            return { ...stored, chat, ...persisted };
+            return { ...stored, chat, ...persisted, ...(assets.files.length ? { attachmentPaths: assets.files } : {}) };
         });
     }
 

@@ -4,7 +4,7 @@ import { GATEWAY_ASSETS, GATEWAY_ASSET_PATH, api, isSafeNextPath, pickGatewayLan
 import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
 import type { EngineFingerprint } from '../identity.js';
 import type { AccessStore, AccessTicket, Actor, NewPasskey, StoredPasskey } from './access.js';
-import { SESSION_ABSOLUTE_TIMEOUT_MS } from './access.js';
+import { OwnerSetupRefused, SESSION_ABSOLUTE_TIMEOUT_MS } from './access.js';
 import { cloudOwnerMarker, DigitalOceanOwner } from './digitalocean-owner.js';
 import type { SecureConnectionInfo } from './tls.js';
 
@@ -490,20 +490,30 @@ export class Gateway {
         const info = verification.registrationInfo;
         if (!verification.verified || !info) return problem(400, 'passkey-not-verified');
         const attachment = (body?.response as { authenticatorAttachment?: unknown } | undefined)?.authenticatorAttachment;
-        const { member, passkey } = await this.options.access.completeSetup(secret, {
-            credentialId: info.credential.id,
-            name: 'Passkey',
-            publicKey: encodeBase64Url(info.credential.publicKey),
-            counter: info.credential.counter,
-            transports: [...(info.credential.transports ?? [])],
-            attachment: attachment === 'platform' || attachment === 'cross-platform' ? attachment : null,
-            backedUp: info.credentialBackedUp,
-            rpId: connection.hostname,
-        });
+        let completed: Awaited<ReturnType<AccessStore['completeSetup']>>;
+        try {
+            completed = await this.options.access.completeSetup(secret, {
+                credentialId: info.credential.id,
+                name: 'Passkey',
+                publicKey: encodeBase64Url(info.credential.publicKey),
+                counter: info.credential.counter,
+                transports: [...(info.credential.transports ?? [])],
+                attachment: attachment === 'platform' || attachment === 'cross-platform' ? attachment : null,
+                backedUp: info.credentialBackedUp,
+                rpId: connection.hostname,
+            }, client);
+        } catch (error) {
+            if (error instanceof OwnerSetupRefused) return problem(error.reason === 'owner-exists' ? 409 : 403, error.reason);
+            throw error;
+        }
+        const { member, passkey, via } = completed;
         const { token } = await this.options.access.signIn(member.id, passkey.id, client);
         this.options.audit?.({ action: 'passkey.registered', memberId: member.id, outcome: 'success', client, target: { kind: 'passkey', id: passkey.id } });
         this.options.audit?.({ action: 'auth.sign-in', memberId: member.id, outcome: 'success', client });
-        this.options.log?.('The engine owner set up App access with a passkey.', 'info');
+        if (via === 'owner-handoff') {
+            const reset = this.options.onboarding ? `ptbk connect --onboarding ${this.options.engineId} --reset-owner` : 'ptbk connect --reset-owner';
+            this.options.log?.(`The engine owner was set up from the Promptbook App tab that paired this engine. If that was not you, run \`${reset}\` on this host.`, 'warning');
+        } else this.options.log?.('The engine owner set up App access with a passkey.', 'info');
         return Response.json({ next: '/' }, { headers: { 'set-cookie': sessionCookie(token), 'cache-control': 'no-store' } });
     }
 

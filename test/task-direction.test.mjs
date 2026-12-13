@@ -190,6 +190,18 @@ test('amendments reach the prompt by scope; literal history stays out of the ins
     assert.match(prompt(Date.parse('2026-11-01T14:00:00+01:00')), /use French/, 'a run that begins later receives it');
 });
 
+test('Wallet task guidance tries authorized sign-in routes and code lookup before asking the owner', () => {
+    const item = task('TASK Read the dashboard', 'GOAL Read the authorized account.');
+    const agent = { name: 'Reader', instructions: [], team: [], model: { rows: [], explicit: false } };
+    const prompt = (wallet) => buildTaskPrompt({ agent, task: item, projectRoot: '/p', tasksDirectory: 'tasks', tools: { team: false, askUser: false, browser: true, wallet }, attempt: 1 });
+    const withWallet = prompt(true);
+    assert.match(withWallet, /Reuse a signed-in session of the requested website after checking the account/);
+    assert.match(withWallet, /actual provider origin.+?`wallet_login` with `attemptOnly: true`.+?service or provider already tried/);
+    assert.match(withWallet, /Return to the original service and verify access to the intended account/);
+    assert.match(withWallet, /At a one-time code step, call `wallet_login` with `attemptOnly: true`.+?Only after viable routes are exhausted.+?`requestCode: true`/);
+    assert.doesNotMatch(prompt(false), /`wallet_login`|`attemptOnly: true`/);
+});
+
 test('TASK CHANGE and TASK REOPEN share the common vocabulary and highlighting', () => {
     const source = `TASK Example\nGOAL Work.\nTASK CHANGE ${STAMP} task {Chat}\nChange it.\nTASK REOPEN ${STAMP}\n`;
     const document = parseBook(source);

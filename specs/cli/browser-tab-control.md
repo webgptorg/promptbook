@@ -33,6 +33,14 @@ An explicit handoff stops further user input to the tab and ends the live view. 
 
 Closing the Console surface or temporarily losing the connection ends streaming and discards unaccepted credential candidates without a handoff. If the controlled tab still exists, leave its work intact and outside agent control. Show the detached state and let the user reopen control with fresh access, explicitly return the tab, or end their use of the tab without resuming its dependent operation. Explicitly closing the App popup instead ends its private sign-in session. It does not verify the sign-in or release a waiting task. If the tab or browser disappears, report the interruption and recover the affected checkpoint without assuming authorization or replaying actions. An engine Stop still applies its normal lifecycle rules.
 
+## Take over during a task
+
+The source chat and task detail show the same live browser handoff. An authorized user can watch an eligible task's tab without pausing it, or explicitly take control of that exact tab. An agent can offer a tab from its own run and, when human review is needed or the user asked to leave a draft open, checkpoint until the owner responds. Only the owner action takes control. A handoff is not a new sign-in flow or a grant to submit.
+
+An explicit takeover gates further agent access and pauses only the affected task at a safe checkpoint. Retain the actual tab, browser instance and profile (not just the URL), and keep independent work running. No viewer gets input until the checkpoint is saved. Paused agents and other watchers do not observe the human-controlled interval. If the owner detaches, closes the viewer, or briefly loses their connection, keep the exact live tab and allow a fresh authorized attachment.
+
+**Return control** safely restores this same tab to the run. The agent must observe its current page and honor the latest instructions before acting. **Give up** ends control without confirmation. It may return custody after the same protected-field checks, and does not approve any new or repeated action. Losing the browser/tab or restarting the engine does not confirm the action or replay it. Credentials and private verification remain in Wallet. Native Computer Control is a separate capability.
+
 ## Acceptance outcomes
 
 - In headless and headful modes, open the original site in the intended profile, complete a form with extra fields, a QR or phone flow, a code and a human CAPTCHA. Verify editable URL, Back/Forward/Reload, shortcut and context-menu input, hover, selection, drag, scroll, touch and two-way text clipboard with permission allowed and denied.

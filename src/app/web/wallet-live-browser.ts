@@ -86,3 +86,51 @@ export function parseWalletLiveBrowserMessage(text: string, version: 1 | 2): Liv
     const parsed = api.parseLiveClientMessage(text, 1);
     return parsed.kind === 'ok' ? parsed.message : undefined;
 }
+
+/** Map strictly validated live input to page input. Only Shift and the contract's named or printable keys are available. @private live browser */
+export function remoteInput(event: LiveBrowserInput): { method: string; params: Record<string, unknown> } {
+    if (event.kind === 'wheel')
+        return {
+            method: 'Input.dispatchMouseEvent',
+            params: { type: 'mouseWheel', x: event.x, y: event.y, deltaX: event.deltaX, deltaY: event.deltaY, pointerType: 'mouse' },
+        };
+    if (event.kind === 'pointer')
+        return {
+            method: 'Input.dispatchMouseEvent',
+            params: {
+                type: { down: 'mousePressed', up: 'mouseReleased', move: 'mouseMoved' }[event.action],
+                button: event.button,
+                x: event.x,
+                y: event.y,
+                clickCount: event.clicks,
+                pointerType: 'mouse',
+                ...(event.buttons === undefined ? {} : { buttons: event.buttons }),
+            },
+        };
+    const printable = [...event.key].length === 1;
+    const keys: Record<string, number> = {
+        Enter: 13,
+        Tab: 9,
+        Backspace: 8,
+        Delete: 46,
+        Escape: 27,
+        ArrowLeft: 37,
+        ArrowUp: 38,
+        ArrowRight: 39,
+        ArrowDown: 40,
+        Home: 36,
+        End: 35,
+        PageUp: 33,
+        PageDown: 34,
+    };
+    return {
+        method: 'Input.dispatchKeyEvent',
+        params: {
+            type: event.action === 'up' ? 'keyUp' : printable ? 'keyDown' : 'rawKeyDown',
+            key: event.key,
+            windowsVirtualKeyCode: keys[event.key] ?? 0,
+            modifiers: event.shift ? 8 : 0,
+            ...(event.action === 'down' && printable ? { text: event.key } : {}),
+        },
+    };
+}
