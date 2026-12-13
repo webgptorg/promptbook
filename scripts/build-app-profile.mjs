@@ -3,9 +3,9 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { protocol } from '../src/vendor/app-platform.js';
 
 /** Exact platform snapshot whose public staging keys the maintainer approved (ENG-121). */
-export const STAGING_PLATFORM_COMMIT = '60958c0b9290d89875087460d5b2333d2442d620';
+export const STAGING_PLATFORM_COMMIT = 'b02b1d2c869e624d5475c0bfb83e751f33b39e7f';
 /** SHA-256 of apps/engine-ui/release/trust-policy.staging.json at that commit. */
-export const STAGING_POLICY_SHA256 = 'b642b6eb3236d986695d5951e91927642bb2d194d3cf1b02539d353a770c9f64';
+export const STAGING_POLICY_SHA256 = '449128d50a21f132c8a631339c7dde3d3f9326373cd905c0135e4808d4c85973';
 
 /** Generates immutable JavaScript; only the build process, never engine runtime, selects its profile. */
 export function appBuildSource(source, profile, policyBytes) {
