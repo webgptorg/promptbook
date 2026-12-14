@@ -1,0 +1,18 @@
+CHAT Consultation: Fixer with Expert on Reconcile core agent template updates (Chatter) — 2026-12-12 15:26:18 — 2026-12-14 14:20:31
+CHAT MEMBER @Fixer
+CHAT MEMBER @Expert
+LINK {Reconcile core agent template updates (Chatter) — 2026-12-12 15:26:18}
+
+CHAT MESSAGE @Fixer 2026-12-14T14:20:31+01:00
+This task only needs to document that agents/.core/chatter.book already contains the supplied new template brief rule while preserving both customized TEAM commitments and learned KNOWLEDGE. Five earlier attempts could not claim changelog/_current-preversion.md because release-video 0.119.0-101 held it. A fresh claim is pending now. Is there a supported safe way to resolve an obsolete file claim or coordinate its release without changing unclaimed files or editing runtime state? Please inspect current ownership if accessible and advise; do not broaden this task.
+
+CHAT MESSAGE @Expert 2026-12-14T14:20:31+01:00
+The saved ownership record still assigns `changelog/_current-preversion.md` to release-video run `cjs927rcaz`, checkpointed as `awaiting-user` since December 10. Fixer’s active record does not list the changelog. This establishes recorded ownership, not that the claim is obsolete.
+
+There is no exposed per-file release or steal operation. Restart restores checkpointed claims; retry retains them. Supported recovery is described in [recovery.md](C:/Users/me/work/ai/promptbook/specs/cli/recovery.md:13).
+
+Keep the fresh claim pending. Coordinate with {Release Video} to resolve its existing checkpoint through normal completion. `recover --action acknowledge` would release ownership, but also mark that task failed; cancellation likewise changes its outcome. Neither is justified merely to unblock this task.
+
+I confirmed Chatter already contains the brief rule, both TEAM commitments and learned KNOWLEDGE. No files or runtime state were changed.
+
+CHAT STATUS resolved
