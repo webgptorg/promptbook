@@ -37,15 +37,18 @@ if (args[0] === 'install' && spec) {
         process.exit(1);
     }
     const version = spec.slice('ptbk@'.length);
-    const manifestPath = join(process.cwd(), 'node_modules', 'ptbk', 'package.json');
+    const global = args.includes('--global');
+    const root = global ? join(args[args.indexOf('--prefix') + 1], 'lib', 'node_modules', 'ptbk') : join(process.cwd(), 'node_modules', 'ptbk');
+    const manifestPath = join(root, 'package.json');
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     writeFileSync(manifestPath, JSON.stringify({ ...manifest, version }, null, 4));
-    const worker = join(process.cwd(), 'node_modules', 'ptbk', 'dist', 'service', 'worker.js');
+    const worker = join(root, 'dist', 'service', 'worker.js');
     const original = `${worker}.fake-npm-original`;
     if ((config.brokenVersions ?? []).includes(version)) {
         if (!existsSync(original)) copyFileSync(worker, original);
         writeFileSync(worker, "process.stderr.write('fake broken release: the worker cannot start\\n');\nprocess.exit(1);\n");
     } else if (existsSync(original)) copyFileSync(original, worker);
+    if (global) process.exit(0);
     const packagePath = join(process.cwd(), 'package.json');
     const project = JSON.parse(readFileSync(packagePath, 'utf8'));
     const field = args.includes('--save-dev') ? 'devDependencies' : 'dependencies';

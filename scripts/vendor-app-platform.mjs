@@ -59,6 +59,13 @@ const focused = {
             'export const PROJECT_BRIEF_ROUTES = Object.values(routes);',
         ],
     },
+    '--security-overview-only': {
+        name: 'security-overview',
+        source: [
+            "import { SECURITY_ROUTES } from '../../../packages/engine-api/src/security';",
+            'export const SECURITY_OVERVIEW_ROUTE = SECURITY_ROUTES.getSecurityOverview;',
+        ],
+    },
 }[process.argv[3]];
 if (focused) {
     const file = `${focused.name}.js`;

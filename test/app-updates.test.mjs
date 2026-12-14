@@ -148,7 +148,12 @@ test('the browser sees the running engine update, including the npm target while
     await stream.return();
     assert.deepEqual((await read('/security')).update, { status: 'pending', policy: 'auto', pinnedVersion: null, availableVersion: '0.119.0-166', eligibleAt: null, checkedAt: at, command: 'npx --no-install ptbk update' });
 
-    update = { ...update, phase: 'idle', target: undefined, policy: { isAutoUpdateEnabled: false, source: 'ptbk.json' } };
+    update = { ...update, phase: 'draining', reason: 'another project in /private/path is working', progress: { reason: 'draining', since: at, activeWork: 1 } };
+    const draining = await read('/security');
+    assert.deepEqual(draining.update.progress, { reason: 'draining', since: at, activeWork: 1 });
+    assert.doesNotMatch(JSON.stringify(draining.update), /private\/path/);
+
+    update = { ...update, phase: 'idle', progress: undefined, target: undefined, policy: { isAutoUpdateEnabled: false, source: 'ptbk.json' } };
     assert.equal((await read('/security')).update.status, 'available');
     assert.equal((await read('/security')).update.policy, 'manual');
     assert.equal((await read('/settings')).updatePolicy.policy, 'manual');

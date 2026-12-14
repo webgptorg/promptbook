@@ -12,6 +12,10 @@
 
 # Unreleased
 
+- Update a busy engine without waiting for its queue to empty. After six hours of a pending automatic update, let work already in progress settle, hold new starts, and resume the queue after the verified restart. Show why the update is still waiting.
+- Give older ready work a regular turn even while new high-priority tasks keep arriving. Configured priorities and agent/file ownership stay in effect.
+- Date the built-in update task from an actual discovery or run, rather than from January 1970.
+
 - Use `main` for engine development, CI workflows, and server deployment links now that the Reborn development branch is retired.
 
 - Trust a second, independent staging release key for the signed App UI. Releases signed with the original key keep installing.
