@@ -3411,11 +3411,15 @@ export class Agenda {
             return;
         }
         this.loopWaits.delete('setup');
-        // Shared harness executables are only updated while nothing runs them.
-        if (!this.units.size) await this.maintainHarnesses();
         this.maintainPriceLists();
         if (await this.handleRecordedRuns()) return;
-        if (await this.resumeParked()) return;
+        if (await this.resumeParked()) {
+            // Claim any restored run now, with the usual guards and without another full context refresh.
+            if (this.claimable) await this.handleRecordedRuns();
+            return;
+        }
+        // Check for continuations before doing idle maintenance on shared harness executables.
+        if (!this.units.size) await this.maintainHarnesses();
         this.blockers = this.blockers.filter((blocker) => blocker.kind !== 'recovery' && (blocker.kind !== 'persistence' || this.resumeAfter.size > 0));
         if (!(await this.checkBeforeWork())) return;
         // Opt-in synchronization before new work: an attempt, never a prerequisite of local progress.
@@ -4772,13 +4776,18 @@ export class Agenda {
         }
         // After a takeover, Fixer continues the task within the task's own MODEL constraints.
         const agent = record.handover ? record.handover.agent : (task.routing.agent ?? record.routing.agent);
-        const route = await this.resumeRoute(task, agent, record);
+        let route = await this.resumeRoute(task, agent, record);
         if (route.kind !== 'routable') {
-            const reason = `"${record.taskTitle}" cannot resume: ${route.reason}`;
-            this.setBlocker({ kind: 'harness', title: 'Interrupted work cannot resume', reason, action: route.kind === 'blocked' ? route.next : undefined, recheckAt: new Date(Date.now() + BLOCKER_RECHECK_MS).toISOString() });
-            this.logOnce(reason, 'warning');
+            // A forced inspection can make a tool usable now. Back off only if the refreshed route is still blocked.
             await this.pool.refresh(undefined, true);
-            this.resumeAfter.set(record.runId, Date.now() + BLOCKER_RECHECK_MS);
+            route = await this.resumeRoute(task, agent, record);
+        }
+        if (route.kind !== 'routable') {
+            const retryAt = Date.now() + BLOCKER_RECHECK_MS;
+            const reason = `"${record.taskTitle}" cannot resume: ${route.reason}`;
+            this.setBlocker({ kind: 'harness', title: 'Interrupted work cannot resume', reason, action: route.kind === 'blocked' ? route.next : undefined, recheckAt: new Date(retryAt).toISOString() });
+            this.logOnce(reason, 'warning');
+            this.resumeAfter.set(record.runId, retryAt);
             return;
         }
         this.clearBlocker('harness');
@@ -5888,7 +5897,7 @@ export class Agenda {
 
     /**
      * Restores a checkpointed task whose request was resolved, or whose automatic recheck is due, so it resumes at the
-     * correct phase without another Start/Run action. Returns whether one was restored.
+     * correct phase without another Start/Run action. Returns whether the recorded runs need reevaluation.
      */
     private async resumeParked(): Promise<boolean> {
         if (!this.repositoryRoot) return false;

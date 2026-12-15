@@ -14,6 +14,8 @@
 
 # Unreleased
 
+- Check for task continuations before idle harness maintenance when a Wallet request, chat reply, browser handoff or prerequisite task clears the wait. Retry routing immediately when refreshing the tools restores a usable route.
+
 - Show what Chatter's brief means for the project: results, material delays, next steps and concrete requests for the owner. Routine Promptbook repairs and diagnostics stay in the detailed views.
 
 - Keep the Windows title-bar icon in sync with theme changes in dedicated live-browser windows.
