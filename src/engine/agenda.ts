@@ -1531,21 +1531,36 @@ export class Agenda {
         return this.serviceState === 'running' && !this.maintenance;
     }
 
+    /** The next maintenance slot is reserved only while the prioritized release and engine are ready. */
+    private get readyPrioritizedUpdate(): string | undefined {
+        const version = this.updater.prioritizedTarget;
+        if (!version || this.serviceState !== 'running' || !this.updater.isDue) return undefined;
+        if (this.settings?.migration.kind !== 'older-engine' && this.blockers.some((blocker) => blocker.kind === 'workspace' || blocker.kind === 'configuration')) return undefined;
+        return version;
+    }
+
     /**
      * Runs the claimed self-update inside its maintenance boundary: no task, brief or chat turn starts until it ends
      * (chat input stays accepted and is answered afterwards, or by the replacement). Its restart keeps the latest
      * manual pause; a stop accepted meanwhile wins over the update's restart.
      */
-    private async runEngineUpdate(): Promise<void> {
+    private async runEngineUpdate(prioritizedVersion?: string): Promise<void> {
         let end!: () => void;
         const done = new Promise<void>((resolvePromise) => (end = resolvePromise));
         this.maintenance = { done, end };
         this.phase = 'waiting';
-        this.waitView = { kind: 'idle', reason: 'System task: updating the Promptbook engine (nothing new starts until it ends).', skippable: false };
-        this.touch();
+        const canProceed = () => this.serviceState === 'running' && (!prioritizedVersion || this.updater.prioritizedTarget === prioritizedVersion);
         try {
+            // A prioritized update holds this boundary before the last active unit finishes. Existing work settles normally.
+            while (this.units.size && canProceed()) {
+                void this.updater.lookupIfDue()?.then(() => this.wake());
+                await this.wait(Infinity, { kind: 'settling', reason: 'Prioritized engine update: waiting for active work to finish.', skippable: false });
+            }
+            if (!canProceed() || !this.updater.isDue) return;
+            this.waitView = { kind: 'idle', reason: 'System task: updating the Promptbook engine (nothing new starts until it ends).', skippable: false };
+            this.touch();
             await this.updater.run({
-                stillFree: () => this.serviceState === 'running' && !this.units.size,
+                stillFree: () => canProceed() && !this.units.size,
                 handoff: this.options.keepAwakeHandoff,
                 restart: () => void this.requestStop({ restart: true, update: true }),
             });
@@ -1557,9 +1572,13 @@ export class Agenda {
         }
     }
 
-    /** Waits until a running self-update leaves its maintenance boundary. */
+    /** Lets queued chat replies proceed when an update no longer owns or is ready to claim the maintenance slot. */
     private async untilMaintenanceEnds(): Promise<void> {
-        while (this.maintenance) await this.maintenance.done;
+        while (!this.stopRequested) {
+            if (this.maintenance) await this.maintenance.done;
+            else if (this.readyPrioritizedUpdate) await this.waitForChange(this.revision, 1_000);
+            else return;
+        }
     }
 
     /**
@@ -1588,6 +1607,12 @@ export class Agenda {
     public async requestEngineUpdate(): Promise<EngineUpdateRequest> {
         if (this.stopRequested) throw new PtbkError('The engine is stopping or restarting. No update was queued.', { kind: 'conflict' });
         return await this.updater.requestInstall();
+    }
+
+    /** Schedules the selected pending update at the next safe opportunity. */
+    public async prioritizeEngineUpdate(version: string): Promise<boolean> {
+        if (this.stopRequested) return false;
+        return await this.updater.prioritize(version);
     }
 
     /** Turns automatic engine updates on or off: the shared policy operation of every client, committed on its own. */
@@ -2185,8 +2210,10 @@ export class Agenda {
                 if (this.stopRequested) return;
                 this.touch();
                 // A running self-update replaces the loaded code: the reply starts after it (or in the replacement).
-                await this.untilMaintenanceEnds();
-                if (this.stopRequested) return;
+                do {
+                    await this.untilMaintenanceEnds();
+                    if (this.stopRequested) return;
+                } while (this.maintenance || this.readyPrioritizedUpdate);
                 const unit = this.registerUnit({ id: `chat:${key}:${shortId(6)}`, kind: 'chat', label: name });
                 let turn: Awaited<ReturnType<typeof replyInChat>> | undefined;
                 let failure: string | undefined;
@@ -2597,6 +2624,7 @@ export class Agenda {
      * Runs background work as one unit, without waiting for it.
      */
     private launch(input: { readonly label: string; readonly key?: string }, work: (unit: WorkUnit) => Promise<void>): boolean {
+        if (this.maintenance || this.readyPrioritizedUpdate) return false;
         const unit = this.registerUnit({ id: shortId(10), kind: 'task', label: input.label, key: input.key });
         void (async () => {
             try {
@@ -3009,10 +3037,12 @@ export class Agenda {
         return { ...snapshot, attention: domainAttention(snapshot) };
     }
 
-    /** The queue summary with pending engine-defined system tasks after ordinary work (they share one queue). */
+    /** The queue summary with the engine update in its operator-selected or ordinary position. */
     private queueWithSystemTasks(): Pick<ServiceSnapshot, 'queue' | 'queueTotal'> {
         const system = this.updater.queueItem();
-        return system ? { queue: [...this.queueView, system], queueTotal: this.queueTotal + 1 } : { queue: this.queueView, queueTotal: this.queueTotal };
+        if (!system) return { queue: this.queueView, queueTotal: this.queueTotal };
+        const queue = this.updater.prioritizedTarget ? [system, ...this.queueView] : [...this.queueView, system];
+        return { queue, queueTotal: this.queueTotal + 1 };
     }
 
     /** The cached usage overview and when its refresh started (raw records are only read, never written, by views). */
@@ -3399,10 +3429,11 @@ export class Agenda {
         // otherwise the project is kept as it is and the real constraint is reported.
         const required = this.settings.migration.kind === 'older-engine' ? this.settings.migration.saved : undefined;
         this.updater.requireAtLeast(required);
+        const prioritizedUpdate = this.readyPrioritizedUpdate;
         if (this.blockers.some((blocker) => blocker.kind === 'workspace' || blocker.kind === 'configuration')) {
             const blocker = this.blockers.find((item) => item.kind === 'workspace' || item.kind === 'configuration')!;
-            if (required && this.claimable && !this.units.size && this.updater.isDue) {
-                await this.runEngineUpdate();
+            if (required && this.claimable && this.updater.isDue && (prioritizedUpdate || !this.units.size)) {
+                await this.runEngineUpdate(prioritizedUpdate);
                 return;
             }
             const constraint = required && !this.updater.isDue ? ` Engine update: ${this.updater.view().reason}` : '';
@@ -3411,6 +3442,10 @@ export class Agenda {
             return;
         }
         this.loopWaits.delete('setup');
+        if (prioritizedUpdate && this.claimable) {
+            await this.runEngineUpdate(prioritizedUpdate);
+            return;
+        }
         this.maintainPriceLists();
         if (await this.handleRecordedRuns()) return;
         if (await this.resumeParked()) {

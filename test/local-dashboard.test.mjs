@@ -178,8 +178,19 @@ test('loopback HTTP boundary: local bootstrap and controls, rebinding/proxy reje
 test('embedded dashboard requires a private application credential before minting browser sessions', async (t) => {
     const { startHttpServer } = await import('../dist/service/http.js');
     const snapshot = { project: { name: 'mobile fixture' } };
+    let update = { target: '0.120.0-9', canPrioritize: true };
+    const updateRequests = [];
     const options = {
-        agenda: { snapshot: () => snapshot },
+        agenda: {
+            snapshot: () => snapshot,
+            get engineUpdate() { return update; },
+            async prioritizeEngineUpdate(version) {
+                updateRequests.push(version);
+                if (version !== update.target || !update.canPrioritize) return false;
+                update = { ...update, canPrioritize: false, prioritized: true };
+                return true;
+            },
+        },
         control: async () => ({ applied: true }),
         token: 'owner-token',
         dashboardAccessKey: 'private-app-key',
@@ -203,6 +214,16 @@ test('embedded dashboard requires a private application credential before mintin
     assert.equal((await fetch(`${server.url}assets/app.js`, { headers })).status, 200);
     const { csrf } = await (await session(headers)).json();
     assert.deepEqual(await (await fetch(`${server.url}api/state`, { headers: { 'X-PTBK-CSRF': csrf } })).json(), snapshot);
+    const prioritize = (body, csrfToken = csrf) => fetch(`${server.url}api/update`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PTBK-CSRF': csrfToken }, body: JSON.stringify(body),
+    });
+    assert.equal((await prioritize({ action: 'prioritize', version: update.target }, 'invalid')).status, 401);
+    assert.equal((await prioritize({ action: 'prioritize' })).status, 400);
+    assert.deepEqual(updateRequests, []);
+    assert.equal((await prioritize({ action: 'prioritize', version: '0.120.0-8' })).status, 409);
+    const prioritized = await prioritize({ action: 'prioritize', version: update.target });
+    assert.equal(prioritized.status, 200);
+    assert.equal((await prioritized.json()).prioritized, true);
     const replacement = await startHttpServer({ ...options, dashboardAccessKey: 'new-app-key' });
     t.after(() => replacement.close());
     assert.equal((await fetch(`${replacement.url}api/session`, { headers: { ...client, ...headers } })).status, 401);

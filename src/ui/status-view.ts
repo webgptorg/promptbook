@@ -97,7 +97,10 @@ export function renderStatusRaw(snapshot: ServiceSnapshot, options: StatusViewOp
     lines.push(`Brief: ${briefLine(snapshot)}`);
     lines.push(`Engine: ptbk ${snapshot.engine.version} (${snapshot.engine.scope} installation)`);
     const update = snapshot.update;
-    if (update?.available) lines.push(`Engine update: ptbk ${update.current} → ${update.available}${update.isSupported ? ' (ptbk update for a one-time install)' : ` — ${update.reason}`}`);
+    if (update?.available) {
+        const action = update.canPrioritize && update.target ? ' (ptbk update --now to prioritize)' : update.isSupported && !update.prioritized ? ' (ptbk update for a one-time install)' : ` — ${update.reason}`;
+        lines.push(`Engine update: ptbk ${update.current} → ${update.target ?? update.available}${action}`);
+    }
     else if (update?.lookupProblem) lines.push('Engine update: could not check npm.');
     if (snapshot.engine.uiTrust) lines.push(snapshot.engine.uiTrust);
     lines.push(

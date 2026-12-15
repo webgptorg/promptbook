@@ -202,6 +202,15 @@ test('pages replace the home grid, keep context and legend fixed and scroll thei
     const systemPage = pageBody(pageForTile('system'), withUpdate);
     assert.match(systemPage.body.map(stripAnsi).join('\n'), /Engine updates[\s\S]*Automatic +on · updates\.isAutoUpdateEnabled \(default\)/);
     assert.match(systemPage.legend, /A turn automatic updates off · C check for a release now/);
+    assert.doesNotMatch(systemPage.legend, /install now/);
+    const pendingUpdate = { ...update, available: '0.119.0-34', target: '0.119.0-34', phase: 'waiting' };
+    const pending = { ...context, snapshot: snapshot({ update: { ...pendingUpdate, canPrioritize: true } }) };
+    assert.match(pageBody(pageForTile('system'), pending).legend, /^N install now/);
+    assert.match(renderStatusRaw(pending.snapshot), /ptbk update --now to prioritize/);
+    const prioritized = { ...context, snapshot: snapshot({ update: { ...pendingUpdate, prioritized: true } }) };
+    const prioritizedPage = pageBody(pageForTile('system'), prioritized);
+    assert.doesNotMatch(prioritizedPage.legend, /install now/);
+    assert.doesNotMatch(prioritizedPage.body.map(stripAnsi).join('\n'), /ordinary work goes first/);
     const appPage = pageBody({ kind: 'app', scroll: 0 }, withUpdate);
     const appText = appPage.body.map(stripAnsi).join('\n');
     assert.doesNotMatch(`${appText}\n${appPage.legend}`, /Engine updates|automatic updates/);
