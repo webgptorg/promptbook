@@ -12,6 +12,8 @@
 
 # Unreleased
 
+- Show what Chatter's brief means for the project: results, material delays, next steps and concrete requests for the owner. Routine Promptbook repairs and diagnostics stay in the detailed views.
+
 - Do not close a website sign-in opened from the App's Wallet after two minutes without input. Reading a code from a mailbox or approving on a phone no longer throws the started sign-in away; it stays open for up to ten minutes. When the engine does end it, the log says why instead of claiming that you ended it.
 
 - Accept a sign-in through Google, Apple, Microsoft, GitHub or Facebook on services that do not show your email address. The account you enter or choose at the provider now confirms the requested account. A different account, or another address shown by the service, is still refused, and the Console says how to show the right account.

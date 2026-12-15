@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { appendBrief, latestBriefOf, newReportBook, readLatestBrief } from '../dist/engine/report.js';
+import { appendBrief, latestBriefOf, newReportBook, projectBriefDigest, readLatestBrief } from '../dist/engine/report.js';
 import { appendChatMessage } from '../dist/chats/chat-book.js';
 import { Agenda } from '../dist/engine/agenda.js';
 import { projectAt } from '../dist/project/workspace.js';
@@ -20,6 +20,51 @@ const CHECK = 'process.exit(0);\n';
 async function status(project, env) {
     return JSON.parse((await ptbk(['status', '--json'], { cwd: project, env })).stdout);
 }
+
+test('brief evidence preserves deliverables during automatic repair and keeps diagnostics out', () => {
+    const repair = { ref: '{Repair Router}', source: 'tasks/repair.book', title: 'Repair Router', purpose: 'system', readiness: 'ready' };
+    const research = { ref: '{Weekly prospect research}', title: 'Weekly prospect research', readiness: 'needs-assignment', reason: 'Router cannot pick a MODEL.' };
+    const snapshot = {
+        project: { name: 'Sales prospecting' },
+        service: { state: 'running' },
+        active: [
+            { taskRef: repair.ref, taskTitle: repair.title, kind: 'task', phase: 'executing' },
+            { taskRef: '{Review leads}', taskTitle: 'Review leads', kind: 'task', phase: 'waiting', wait: { reason: 'CODEX quota backoff' } },
+        ],
+        queue: [repair, research],
+        results: {
+            recent: [
+                { ref: repair.ref, source: repair.source, title: repair.title, kind: 'task', outcome: 'completed', summary: 'Patched the MODEL.', endedAt: '2026-12-15T08:00:00Z' },
+                { ref: '{Publish lead-import API}', title: 'Publish lead-import API', kind: 'task', outcome: 'completed', summary: 'The integration can import leads.', endedAt: '2026-12-15T07:00:00Z' },
+            ],
+        },
+        blockers: [{ kind: 'setup', title: 'Router cannot route', reason: 'MODEL is missing.', action: 'Edit router.book.', automatic: true }],
+    };
+
+    const digest = projectBriefDigest(snapshot, [repair], { delayed: new Set([research.ref]), requests: [] });
+    assert.match(digest, /Weekly prospect research.*start delayed/);
+    assert.match(digest, /Review leads.*temporarily waiting/);
+    assert.match(digest, /Publish lead-import API.*integration can import leads/);
+    assert.match(digest, /handles automatically/);
+    assert.doesNotMatch(digest, /Router|MODEL|router\.book|quota|Current requests/);
+});
+
+test('brief evidence keeps confirmed owner requests even for supporting work', () => {
+    const repair = { ref: '{Restore access}', title: 'Restore access', purpose: 'system', readiness: 'awaiting-user', waitingChat: 'Approve access' };
+    const digest = projectBriefDigest({
+        project: { name: 'Sales prospecting' },
+        service: { state: 'running' },
+        queue: [repair],
+        results: { recent: [] },
+        blockers: [{ kind: 'workspace', title: 'Unrelated uncommitted changes', reason: 'Detailed list of changed files.', action: 'Confirm how to handle your local changes.' }],
+        wallet: { pending: [{ origin: 'https://crm.example.com', tasks: ['Review leads'] }] },
+    }, [repair], { delayed: new Set(), requests: [{ chat: 'Approve access', text: 'Which account may we use to look up existing leads?' }] });
+
+    assert.match(digest, /\{Approve access\}: Which account may we use to look up existing leads\?/);
+    assert.match(digest, /complete sign-in.*Review leads/);
+    assert.match(digest, /Confirm how to handle your local changes/);
+    assert.doesNotMatch(digest, /Restore access|Detailed list of changed files/);
+});
 
 test('report feed: briefs are appended in order; only the last complete Chatter message is current, also in a very long feed', async (t) => {
     const directory = await temporaryDirectory(t, 'ptbk report');

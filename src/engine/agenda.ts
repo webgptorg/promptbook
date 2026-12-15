@@ -25,7 +25,7 @@ import type { TaskInventoryItem } from '../tasks/views.js';
 import { agentSubject, anyPathChanged, commitPaths, git, inspectGit, prefixedSubject, stageableFiles } from '../project/git.js';
 import { ActionLog } from './action-log.js';
 import type { MethodologyEvidence } from './knowledge.js';
-import { appendBrief, findBrief, readLatestBrief, REPORT_AUTHOR, REPORT_FILE, REPORT_NAME, REPORT_REFERENCE, type ReportView } from './report.js';
+import { appendBrief, findBrief, projectBriefDigest, readLatestBrief, REPORT_AUTHOR, REPORT_FILE, REPORT_NAME, REPORT_REFERENCE, type ReportView } from './report.js';
 import { DesktopFiles, type DesktopFilesView, type FileOperationResult, type FileOperationReview, type TextSaveOutcome, type TextSource } from './desktop-files.js';
 import { classifySubject, readCommit, readCurrentChanges, readHistory, type CurrentChangesView, type HistoryDetail, type HistoryOptions, type HistoryView } from '../project/history.js';
 import { listFolder, readProjectFile, type FileView, type FolderView } from '../project/files.js';
@@ -854,7 +854,7 @@ export class Agenda {
         }
         return await assessAttentionRelevance(
             { project: this.options.project, settings: this.settings, catalog: this.catalog, pool: this.pool, env: this.options.env, signal: this.ownedWork.signal, onActivity: (text) => this.log(text), sessions: this.sessions, onHarnessUse: (use) => this.recordHelperUse(`relevance check of ${owner}`, use) },
-            { agent: owner, requests: input, digest: this.reportDigest() },
+            { agent: owner, requests: input, digest: this.attentionDigest() },
         );
     }
 
@@ -3416,12 +3416,11 @@ export class Agenda {
         const evaluated = await this.evaluate();
         if (await this.scheduleHealthCheck(evaluated)) return;
         if (await this.scheduleRoutingRepairs(evaluated)) return;
-        // Chatter's brief is ordinary background work: it never runs while paused.
-        await this.refreshReportView();
-        await this.refreshLastCommit();
-        if (this.claimable && (await this.reportDue())) this.launch({ label: 'Project brief' }, async (unit) => await this.runReport(unit));
         // While Router cannot run, routing waits (bounded) and its repair or other ready work proceeds.
         const routerProblem = evaluated.some((item) => item.readiness.kind === 'needs-assignment') ? await this.routerProblem() : undefined;
+        const delayed = new Set(evaluated
+            .filter(({ task, readiness }) => routerProblem && task.purpose !== 'system' && readiness.kind === 'needs-assignment' && !readiness.ahead)
+            .map(({ task }) => task.ref));
         const now = Date.now();
         for (const [key, until] of this.claimDeferred) if (until <= now) this.claimDeferred.delete(key);
         const candidates = selectCandidates(evaluated, now, { assignable: !routerProblem }).filter((candidate) => !this.claimedKeys.has(candidate.task.key) && !this.claimDeferred.has(candidate.task.key));
@@ -3432,6 +3431,7 @@ export class Agenda {
             // Deterministic readiness rechecks back off (never paid); tool changes and commands wake the loop sooner.
             const toolsWait = this.loopWait('tools', WAITING_POLICIES.tools, { cause: waitingForTools.reason, conditions: this.toolConditions() });
             this.setBlocker({ kind: 'tools', title: 'Waiting for tools', reason: waitingForTools.reason, action: waitingForTools.action, recheckAt: toolsWait.nextAt, ...(waitingForTools.automatic ? { automatic: true } : {}) });
+            await this.maybeStartReport(delayed);
             await this.wait(toolsWait.waitMs, { kind: 'tools', reason: `Waiting for tools: ${waitingForTools.reason}`, action: waitingForTools.action, skippable: false });
             return;
         }
@@ -3444,10 +3444,17 @@ export class Agenda {
                 const action = 'Commit or discard them, or restart with `--git-changes ignore` to leave them aside.';
                 this.logOnce(`${reason} ${action}`, 'warning');
                 this.setBlocker({ kind: 'workspace', title: 'Unrelated uncommitted changes', reason, action, recheckAt: new Date(Date.now() + 60_000).toISOString() });
+                for (const { task, readiness } of candidates) {
+                    if (task.purpose !== 'system' && !(readiness.kind === 'needs-assignment' && readiness.ahead)) delayed.add(task.ref);
+                }
+                await this.maybeStartReport(delayed);
                 await this.wait(60_000, { kind: 'workspace', reason, action, skippable: false });
                 return;
             }
             this.clearBlocker('workspace');
+        }
+        await this.maybeStartReport(delayed);
+        if (candidates.length) {
             // Lifecycle decisions are serialized with claims: after pause/stop is accepted, no next task starts.
             if (!this.claimable) return;
             if (this.pacingUntil > Date.now()) {
@@ -4964,13 +4971,15 @@ export class Agenda {
     }
 
     /** What a brief covers: significant conditions and recent results (an unchanged project needs no new brief). */
-    private reportFingerprints(): { readonly significant: string; readonly results: string } {
+    private reportFingerprints(delayed: ReadonlySet<string>): { readonly significant: string; readonly results: string } {
         const hash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
         return {
             significant: hash({
                 blockers: this.blockers.map((blocker) => `${blocker.kind}:${blocker.title}`).sort(),
-                waiting: this.waitingChats().map((chat) => chat.name).sort(),
-                wallet: this.wallet.view().pending.map((action) => action.id).sort(),
+                delayed: [...delayed].sort(),
+                waiting: this.waitingChats().map((chat) => `${chat.name}:${chat.messages}`).sort(),
+                pings: this.chatPings().map((ping) => ping.id).sort(),
+                wallet: this.wallet.view().pending.map((action) => `${action.id}:${action.problem}:${action.step ?? 0}`).sort(),
                 pause: this.pauseReasons.map((reason) => reason.id).sort(),
                 failed: this.recentResults.filter((result) => result.outcome === 'failed').map((result) => `${result.title}:${result.endedAt}`).slice(0, 5),
             }),
@@ -4984,7 +4993,7 @@ export class Agenda {
      * generation (no paid idle work). A failed generation waits for its cause-aware recheck, which changed tools or a
      * newer explicit Refresh bring forward; a recheck whose brief is no longer owed is retired.
      */
-    private async reportDue(): Promise<boolean> {
+    private async reportDue(delayed: ReadonlySet<string>): Promise<boolean> {
         if (this.reportGenerating || this.options.mode === 'maintenance' || !this.pool.usable().length) return false;
         if ((await this.catalog.resolve(REPORT_AUTHOR)).kind !== 'agent') return false;
         const state = await this.state.readReport();
@@ -4997,7 +5006,7 @@ export class Agenda {
             if (!requested && !changed) return false;
         }
         if (this.reportRequest) return true;
-        const current = this.reportFingerprints();
+        const current = this.reportFingerprints(delayed);
         const last = this.reportView.brief ? Date.parse(this.reportView.brief.at) : undefined;
         const interval = Number(this.options.env.PTBK_REPORT_INTERVAL_MS);
         const due =
@@ -5006,6 +5015,13 @@ export class Agenda {
                 : (current.significant !== state.significant && now - last >= (interval || REPORT_EVENT_SPACING_MS)) || (current.results !== state.results && now - last >= (interval || REPORT_INTERVAL_MS));
         if (!due && recheck) await this.writeReportRecheck(undefined);
         return due;
+    }
+
+    /** Starts ordinary background brief work once the current iteration has identified holds affecting the queue. */
+    private async maybeStartReport(delayed: ReadonlySet<string>): Promise<void> {
+        await this.refreshReportView();
+        await this.refreshLastCommit();
+        if (this.claimable && (await this.reportDue(delayed))) this.launch({ label: 'Project brief' }, async (unit) => await this.runReport(unit, delayed));
     }
 
     /** First delay of a failed brief's recheck (`PTBK_REPORT_RECHECK_MS` overrides it, e.g. for fixtures). */
@@ -5038,8 +5054,8 @@ export class Agenda {
         );
     }
 
-    /** The engine's facts Chatter turns into a brief (the shared status, never a secret). */
-    private reportDigest(): string {
+    /** Internal diagnostics used to assess whether outstanding owner requests are still relevant. */
+    private attentionDigest(): string {
         const snapshot = this.snapshot();
         const lines: string[] = [`Project: ${snapshot.project.name}`, `Service: ${snapshot.service.state}${snapshot.service.pauseReasons?.length ? ` (${snapshot.service.pauseReasons.map((reason) => reason.summary).join('; ')})` : ''}`];
         const active = snapshot.active ?? (snapshot.current ? [snapshot.current] : []);
@@ -5062,18 +5078,21 @@ export class Agenda {
      * Chatter's Markdown becomes a new timestamped message of root `report.book` with its own scoped commit. Requests
      * made before or during it are covered by this one generation; the previous brief stays readable meanwhile.
      */
-    private async runReport(unit: WorkUnit): Promise<void> {
+    private async runReport(unit: WorkUnit, delayed: ReadonlySet<string>): Promise<void> {
         this.reportGenerating = true;
         const requested = this.reportRequest;
         this.reportRequest = undefined;
         this.touch();
-        const covered = this.reportFingerprints();
+        const covered = this.reportFingerprints(delayed);
         try {
+            const snapshot = this.snapshot();
+            const inventory = this.inventory;
             const author = await this.catalog.resolve(REPORT_AUTHOR);
             const agent = author.kind === 'agent' ? formatAgentReference(author.definition.name) : REPORT_AUTHOR;
+            const requests = await this.chats.outstandingRequests();
             const composed = await composeProjectBrief(
                 { project: this.options.project, settings: this.settings, catalog: this.catalog, pool: this.pool, env: this.options.env, signal: AbortSignal.any([this.ownedWork.signal, unit.interrupt.signal]), onActivity: (text) => this.log(text), onHarnessUse: (use) => this.recordUse(unit, use) },
-                { agent, digest: this.reportDigest(), previous: this.reportView.brief, reportPath: join(this.options.project.root, REPORT_FILE) },
+                { agent, digest: projectBriefDigest(snapshot, inventory, { delayed, requests }), previous: this.reportView.brief, reportPath: join(this.options.project.root, REPORT_FILE) },
             );
             if (!composed.text) {
                 await this.reportFailed(composed.error ?? 'Chatter wrote no text', requested);
