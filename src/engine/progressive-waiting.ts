@@ -49,6 +49,12 @@ export const WAITING_POLICIES = {
     attention: { initialMs: MINUTE_MS, maxMs: 7 * DAY_MS, multiplier: 2 },
     /** Cause-aware rechecks of a failed task after its immediate budgets. */
     taskRecovery: { initialMs: 15 * MINUTE_MS, maxMs: DAY_MS, multiplier: 4, equivalentCapAfter: 2 },
+    /**
+     * Rechecks of a task whose harness broke technically (a provider outage, a dropped stream, a crashed process). The
+     * outage usually ends without any change the engine could observe, so an unattended project tries again within the
+     * hour instead of staying silent for a day.
+     */
+    taskTechnicalRecovery: { initialMs: 15 * MINUTE_MS, maxMs: HOUR_MS, multiplier: 2 },
     /** A failed chat reply someone waits for: sooner than a task, capped at an hour. */
     chatReply: { initialMs: MINUTE_MS, maxMs: HOUR_MS, multiplier: 4, equivalentCapAfter: 2 },
     /** Failed generation/persistence of Chatter's brief (its regular cadence is separate). */

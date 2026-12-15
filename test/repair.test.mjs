@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { traceDirectoryOf } from '../dist/tasks/identity.js';
-import { generated, git, initializedProject, messages, ptbk, subjects, waitFor } from './helpers.mjs';
+import { committed, drive, generated, git, initializedProject, messages, ptbk, subjects, waitFor } from './helpers.mjs';
 
 /**
  * Fixture check: fails when any output file contains BROKEN.
@@ -76,4 +76,33 @@ test('automatic repair: when Fixer cannot resolve a failure either, nobody is as
     assert.equal((await ptbk(['stop', '--raw'], { cwd: project, env })).code, 0);
     assert.deepEqual((await turnsOf(log, 'Impossible BLOCKED work')).map((turn) => turn.agent), ['Developer', 'Fixer', 'Developer', 'Fixer'], 'one bounded burst per round, no tight loop');
     assert.equal((await waitingChats(project, env)).length, 0);
+});
+
+test('automatic repair: a task that failed only because other work kept its file continues soon after the file is released', async (t) => {
+    const { project, directory, env } = await initializedProject(t);
+    const barrier = join(directory, 'shared file barrier');
+    await writeFile(barrier, 'hold the owner until the other task gave up\n');
+    await addTask(project, env, 'Shared one CLAIM_SHARED');
+    assert.equal((await ptbk(['add', 'Shared two CLAIM_SHARED', '--agent', 'Planner', '--priority', '9', '--raw'], { cwd: project, env })).code, 0);
+    const run = await drive(project, { ...env, FAKE_CODEX_SLOW_MS: '500', FAKE_CODEX_SHARED_BARRIER: barrier, FAKE_CODEX_SHARED_BARRIER_MS: '600000', PTBK_CLAIM_WAIT_MS: '1000' }, async ({ output }) => {
+        if (/automatic recheck 1 is due .* or output\/shared\.txt is released/.test(output)) await rm(barrier, { force: true });
+        return Boolean((await committed(project, 'Shared one CLAIM_SHARED')) && (await committed(project, 'Shared two CLAIM_SHARED')));
+    }, { message: 'both results without waiting for the scheduled recheck', timeoutMs: 420_000 });
+    assert.equal(run.code, 0, run.output);
+    assert.match(run.output, /output\/shared\.txt was released/, run.output);
+});
+
+test('automatic repair: the chat a task was requested in learns once that it failed for now and is tried again', async (t) => {
+    const { project, env: baseEnv } = await initializedProject(t);
+    const env = { ...baseEnv, PTBK_RECOVERY_RECHECK_MS: '3000' };
+    const asked = await ptbk(['chat', '--agent', 'Developer', 'Please do it. CREATE_TASK BLOCKED', '--raw'], { cwd: project, env });
+    assert.equal(asked.code, 0, asked.output);
+    assert.equal((await ptbk(['start', '--no-persist', '--raw'], { cwd: project, env })).code, 0);
+    await waitFor(async () => /Automatic recovery: recheck 2 due/.test((await ptbk(['recover', '--raw'], { cwd: project, env })).stdout), { message: 'the second automatic recheck', timeoutMs: 90_000 });
+    assert.equal((await ptbk(['stop', '--raw'], { cwd: project, env })).code, 0);
+    const folder = join(project, 'chats');
+    const books = await Promise.all((await readdir(folder)).filter((file) => file.endsWith('.book')).map((file) => readFile(join(folder, file), 'utf8')));
+    const reports = books.join('\n').match(/is not finished yet: .*fixture blocker/g) ?? [];
+    assert.equal(reports.length, 1, books.join('\n'));
+    assert.equal((await waitingChats(project, env)).length, 0, 'the report asks for nothing');
 });

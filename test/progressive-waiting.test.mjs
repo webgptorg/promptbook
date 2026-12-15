@@ -30,6 +30,8 @@ test('progressive waiting: attention starts around a minute and grows to a week;
         assert.ok(progressiveDelay(attention, 1, { random }) >= MINUTE, 'never below the first delay');
     }
     assert.equal(progressiveDelay(WAITING_POLICIES.taskRecovery, 1, { equivalent: 2, random: middle }), DAY, 'repeated equivalent failures wait longest');
+    const technical = [1, 2, 3, 12].map((round) => progressiveDelay(WAITING_POLICIES.taskTechnicalRecovery, round, { equivalent: round - 1, random: middle }));
+    assert.deepEqual(technical, [15 * MINUTE, 30 * MINUTE, HOUR, HOUR], 'a task stopped by an outage is tried again within the hour, however often it repeats');
     assert.equal(withInitialDelay(WAITING_POLICIES.chatReply, 500).initialMs, 500, 'fixture overrides keep growth and cap');
     assert.equal(withInitialDelay(WAITING_POLICIES.chatReply, undefined), WAITING_POLICIES.chatReply);
 });
