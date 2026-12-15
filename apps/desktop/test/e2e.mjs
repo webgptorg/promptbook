@@ -121,6 +121,27 @@ test('the bundled App opens real local projects, writes through the same API and
     const viewerUrls = [projectOrigin + reservedPath, projectOrigin + `/browser/${reservedId}?window=%221%22`];
     await waitFor(() => application.evaluate(({ BrowserWindow }, urls) => BrowserWindow.getAllWindows().some((window) => urls.includes(window.webContents.getURL())), viewerUrls),
         { timeoutMs: 10000, message: 'the browser opens in a native window using the virtual project origin' });
+    if (process.platform === 'win32') {
+        const icon = await application.evaluate(({ BrowserWindow, nativeTheme }, urls) => {
+            const popup = BrowserWindow.getAllWindows().find((window) => urls.includes(window.webContents.getURL()));
+            const originalTheme = nativeTheme.themeSource;
+            const setIcon = popup.setIcon;
+            let selectedIcon;
+            try {
+                nativeTheme.themeSource = 'light';
+                nativeTheme.emit('updated');
+                popup.setIcon = (file) => { selectedIcon = file; setIcon.call(popup, file); };
+                nativeTheme.themeSource = 'dark';
+                nativeTheme.emit('updated');
+            } finally {
+                popup.setIcon = setIcon;
+                nativeTheme.themeSource = originalTheme;
+                nativeTheme.emit('updated');
+            }
+            return selectedIcon ?? '';
+        }, viewerUrls);
+        assert.match(icon, /[\\/]promptbook(?:-white)?\.ico$/, 'the open browser window receives dark-theme artwork');
+    }
     const inspectPopup = (close) => application.evaluate(async ({ BrowserWindow }, { urls, close }) => {
         const popup = BrowserWindow.getAllWindows().find((window) => urls.includes(window.webContents.getURL()));
         const result = await popup.webContents.executeJavaScript('[typeof window.desktop, typeof window.ptbkDesktopLiveBrowser.open, typeof require]');

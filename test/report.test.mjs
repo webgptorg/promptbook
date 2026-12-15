@@ -117,7 +117,8 @@ test('project brief: Chatter appends briefs independently of viewers; status rea
     assert.equal(started.code, 0, started.output);
     await waitFor(async () => findGenerated(await subjects(project), 'Review the initialized project', 'ptbk: '), { message: 'the Expert bootstrap result' });
     const first = await waitFor(async () => (await status(project, env)).report?.brief, { message: 'the first brief', timeoutMs: 90_000 });
-    assert.match(first.text, /^Fixture brief number 1: [1-9]\d* recent result\(s\) are done/, 'Chatter wrote it from the engine digest');
+    // Chatter can write this while Expert is still working. The routing result is supporting work.
+    assert.match(first.text, /^Fixture brief number 1: \d+ recent result\(s\) are done/);
     const report = await readFile(join(project, 'report.book'), 'utf8');
     assert.match(report, /^CHAT Report\nCHAT MEMBER @Chatter\n/);
     assert.ok((await rawSubjects(project)).some((subject) => /^`ptbk` `report\.update` - `[^`]+` Chat - Report$/.test(subject)), 'Chatter’s scoped report commit');
@@ -147,7 +148,7 @@ test('project brief: Chatter appends briefs independently of viewers; status rea
         const brief = (await status(project, env)).report?.brief;
         return brief && brief.at !== first.at ? brief : undefined;
     }, { message: 'the requested brief after resume', timeoutMs: 60_000 });
-    assert.match(second.text, /^Fixture brief number 2: /, 'the previous brief is part of its context');
+    assert.match(second.text, /^Fixture brief number 2: [1-9]\d* recent result\(s\) are done/, 'the refresh uses the previous brief and includes the now-completed project work');
     const feed = await readFile(join(project, 'report.book'), 'utf8');
     assert.ok(feed.startsWith(report.trimEnd()), 'earlier briefs are preserved in order (append only)');
     assert.ok((await rawSubjects(project)).length > commits);

@@ -544,8 +544,8 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
             runId: record.runId,
         });
     };
-    const fail = async (reason: string): Promise<ExecutionOutcome> => {
-        await save({ phase: 'failed', failure: reason });
+    const fail = async (reason: string, isTechnical = false): Promise<ExecutionOutcome> => {
+        await save({ phase: 'failed', failure: reason, isFailureTechnical: isTechnical || undefined });
         await finishResult('failed', reason);
         await trace.event('failed', { runId: record.runId, reason });
         await recordDiagnostic(project, { phase: 'task execution', message: reason, details: { task: task.ref, trace: trace.reference } });
@@ -896,7 +896,8 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
             }
             if (lastResult.outcome !== 'completed') {
                 const technical = record.technicalRetries + 1;
-                if (technical > technicalBudget) return await fail(`${lastResult.diagnostic} (technical retries exhausted)`);
+                // A turn that ran into its hours-long time limit is real (paid) work, not an outage to retry hourly.
+                if (technical > technicalBudget) return await fail(`${lastResult.diagnostic} (technical retries exhausted)`, lastResult.outcome !== 'timed-out');
                 // A ready, compatible same-variant instance serves the continuation before this route is repeated; the
                 // switch consumes the same technical budget and the failure is recorded against the acquired connection.
                 const fallback = selection.tool && !environment.signal.aborted ? environment.pool.fallbackFor(selection) : undefined;

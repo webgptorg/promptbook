@@ -420,7 +420,8 @@ async function quitAll() {
 /** Shell-only theme changes can arrive between Electron theme notifications. */
 function refreshWindowsIcons() {
     if (process.platform === 'win32' && tray && !quitting && !tray.isDestroyed()) {
-        windowsIcons.refresh({ setImage: refreshTrayImage }, windows.values());
+        // Electron owns the dedicated live-browser windows outside the project window registry.
+        windowsIcons.refresh({ setImage: refreshTrayImage }, BrowserWindow.getAllWindows());
     }
 }
 

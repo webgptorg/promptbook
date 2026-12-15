@@ -9,6 +9,7 @@ import { watch, type FSWatcher } from 'node:fs';
 import { readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { PtbkError, errorMessage } from '../common/errors.js';
+import { redact } from '../common/redact.js';
 import { formatDuration } from '../common/duration.js';
 import { confinePath, ensureDirectory, pathExists, toProjectRelative, writeFileAtomic } from '../common/fs.js';
 import { Mutex } from '../common/mutex.js';
@@ -380,7 +381,7 @@ export function nextRecheck(previous: RecheckSchedule | undefined, failure: { re
 /**
  * Longest wait of the `claim_files` tool for a file another run holds (the agent then works on other files).
  */
-const CLAIM_WAIT_MS = 10 * 60_000;
+const CLAIM_WAIT_MS = 10 * 60_000; // `PTBK_CLAIM_WAIT_MS` overrides it for fixtures.
 
 /**
  * Longest wait of a failing check for other runs' uncommitted files to settle before it counts as this run's failure.
@@ -484,6 +485,8 @@ type WorkUnit = {
     readonly uses: Map<string, HarnessUse>;
     /** A pacing/backoff wait inside the run (skippable) or its wait for files. */
     wait?: WaitView;
+    /** Files this run asked for and did not get, because other work kept them. */
+    readonly blockedFiles: Set<string>;
     /** Since when its failing check waits for other runs' uncommitted files to settle (orders mutual waits). */
     checkWaitingSince?: number;
     waiter?: { readonly skippable: boolean; readonly resolve: (reason: 'elapsed' | 'skipped' | 'cancelled' | 'woken') => void };
@@ -2562,7 +2565,7 @@ export class Agenda {
 
     /** Registers an active unit. */
     private registerUnit(input: { readonly id: string; readonly kind: WorkUnit['kind']; readonly label: string; readonly key?: string }): WorkUnit {
-        const unit: WorkUnit = { ...input, startedAt: Date.now(), owner: input.id, interrupt: new AbortController(), uses: new Map() };
+        const unit: WorkUnit = { ...input, startedAt: Date.now(), owner: input.id, interrupt: new AbortController(), uses: new Map(), blockedFiles: new Set() };
         this.units.set(unit.id, unit);
         if (unit.key) this.claimedKeys.add(unit.key);
         this.touch();
@@ -2670,14 +2673,18 @@ export class Agenda {
         const before = unit.current;
         const outcome = await this.ownership.acquire(unit.owner, label, relative, {
             signal: AbortSignal.any([this.ownedWork.signal, unit.interrupt.signal]),
-            timeoutMs: CLAIM_WAIT_MS,
+            timeoutMs: Number(this.options.env.PTBK_CLAIM_WAIT_MS) || CLAIM_WAIT_MS,
             onWait: (conflicts) => {
                 this.updateUnit(unit, { detail: `waits for ${describeConflicts(conflicts)}` });
                 this.log(`"${label}" waits for ${describeConflicts(conflicts)}.`);
             },
         });
         if (before) this.updateUnit(unit, { detail: before.detail });
-        if (!outcome.ok) return { ok: false, message: `Not claimed: ${describeConflicts(outcome.conflicts)}. Work on other files, or call claim_files again later.` };
+        if (!outcome.ok) {
+            for (const conflict of outcome.conflicts) unit.blockedFiles.add(conflict.path);
+            return { ok: false, message: `Not claimed: ${describeConflicts(outcome.conflicts)}. Work on other files, or call claim_files again later.` };
+        }
+        for (const path of relative) unit.blockedFiles.delete(path);
         const record = await this.state.readActive(unit.owner);
         if (record) await this.state.writeActive({ ...record, ownedFiles: this.ownership.owned(unit.owner) });
         return { ok: true, message: `Claimed ${relative.join(', ')}; you own ${relative.length === 1 ? 'it' : 'them'} until this task's result is committed.` };
@@ -4586,9 +4593,16 @@ export class Agenda {
                 if (record) await this.checkpoint(record);
                 break;
             }
-            case 'failed':
+            case 'failed': {
                 // The record stays active as failed: the supervisor hands it to Fixer or asks how to continue.
                 this.failed++;
+                const record = await this.state.readActive(item.runId);
+                if (record) {
+                    // Fixer may give up without claiming them again: the files its predecessor missed still count while held.
+                    const earlier = this.ownership.conflicts(record.runId, record.blockedFiles ?? []).map((conflict) => conflict.path);
+                    const blockedFiles = [...new Set([...earlier, ...unit.blockedFiles])];
+                    await this.state.writeActive({ ...record, blockedFiles: blockedFiles.length ? blockedFiles : undefined });
+                }
                 this.recentResults = (await this.state.recentResults(20)).map(resultView);
                 this.addError({
                     at: new Date().toISOString(),
@@ -4599,6 +4613,7 @@ export class Agenda {
                     next: this.options.mode !== 'maintenance' && !item.resume?.handover && HANDOVER_KINDS.has(item.kind) ? 'Fixer takes over automatically; if it cannot finish either, an automatic recheck is scheduled (no reply is needed).' : `An automatic recheck is scheduled (no reply is needed); \`ptbk recover "${item.task.title}"\` can retry or acknowledge it now.`,
                 });
                 break;
+            }
             case 'setup': {
                 const fallback = this.sameVariantFallback(item, outcome.tool);
                 if (fallback) {
@@ -5227,7 +5242,7 @@ export class Agenda {
      */
     private async scheduleRecovery(record: ActiveRecord, assessment: Awaited<ReturnType<Agenda['assessFailure']>>): Promise<void> {
         const previous = record.recovery;
-        const schedule = nextRecheck(previous, assessment, withInitialDelay(WAITING_POLICIES.taskRecovery, Number(this.options.env.PTBK_RECOVERY_RECHECK_MS) || undefined));
+        const schedule = nextRecheck(previous, assessment, withInitialDelay(record.isFailureTechnical ? WAITING_POLICIES.taskTechnicalRecovery : WAITING_POLICIES.taskRecovery, Number(this.options.env.PTBK_RECOVERY_RECHECK_MS) || undefined));
         const { rounds, equivalent, nextAt } = schedule;
         const agent = referenceName(record.routing.agent ?? setting<string>(this.settings, 'routing.defaultAgent'));
         const tried = `${record.handover ? `${referenceName(record.handover.from)}, then ${record.handover.agent},` : agent} used ${record.attempt} attempt(s) and ${record.technicalRetries} technical retr${record.technicalRetries === 1 ? 'y' : 'ies'}: ${assessment.cause}`;
@@ -5237,9 +5252,29 @@ export class Agenda {
         this.recoveryDue.set(record.runId, Date.parse(nextAt));
         await (await TaskTrace.open(this.options.project, { name: record.taskTitle, source: record.sourcePath })).event('recovery-scheduled', { runId: record.runId, round: rounds, nextAt, cause: assessment.cause, equivalent }).catch(() => undefined);
         this.log(
-            `"${record.taskTitle}" could not be completed (${assessment.cause}). Nobody needs to retry it: automatic recheck ${rounds} is due ${formatShortTime(Date.parse(nextAt), Date.now(), this.timeZone)}${equivalent ? ' (the same failure repeated, so it waits longer)' : ''}, sooner when its source, tools or check change; independent work continues.`,
+            `"${record.taskTitle}" could not be completed (${assessment.cause}). Nobody needs to retry it: automatic recheck ${rounds} is due ${formatShortTime(Date.parse(nextAt), Date.now(), this.timeZone)}${equivalent ? ' (the same failure repeated, so it waits longer)' : ''}, sooner when its source, tools or check change${record.blockedFiles?.length ? ` or ${record.blockedFiles.join(', ')} is released` : ''}; independent work continues.`,
             'warning',
         );
+        // Once per wait (never per recheck): whoever requested the task in a chat learns there that it is delayed.
+        if (!previous) await this.reportDelayInChat(record, assessment.cause, nextAt).catch((error: unknown) => this.log(`The delay of "${record.taskTitle}" could not be reported in its chat: ${errorMessage(error)}`, 'warning'));
+    }
+
+    /**
+     * Tells the chat a task was requested in that the task failed for now and when the engine tries again. It is an
+     * ordinary attributed message: it asks for nothing, pings nobody and never announces a result.
+     */
+    private async reportDelayInChat(record: ActiveRecord, cause: string, nextAt: string): Promise<void> {
+        if (!record.originChat || this.options.mode === 'maintenance') return;
+        const stored = await this.chats.find(record.originChat);
+        if (!stored || !isHumanFacing(stored.chat)) return;
+        const agent = formatAgentReference(referenceName(record.handover?.agent ?? record.routing.agent ?? setting<string>(this.settings, 'routing.defaultAgent')));
+        const text = [
+            `{${record.taskTitle}} is not finished yet: ${redact(cause)}`,
+            `I will try again automatically at ${formatShortTime(Date.parse(nextAt), Date.now(), this.timeZone)}, or sooner when the cause changes. You do not need to reply.`,
+        ].join('\n');
+        await this.chats.annotate(stored.chat.name, { members: [agent] }, { trailers: { 'Task-Name': record.taskTitle } });
+        await this.chats.append(stored.chat.name, { sender: agent, text }, { trailers: { 'Task-Name': record.taskTitle } });
+        await this.refreshChats();
     }
 
     /**
@@ -5263,6 +5298,8 @@ export class Agenda {
             technicalRetries: 0,
             completionApplied: false,
             failure: undefined,
+            isFailureTechnical: undefined,
+            blockedFiles: undefined,
             handover: undefined,
             recoveryChat: undefined,
             awaitedMessages: undefined,
@@ -5306,7 +5343,7 @@ export class Agenda {
         this.resumeAfter.delete(record.runId);
         // A deliberate retry starts a fresh chain with the task's own agent (Fixer may take over again if it fails).
         this.recoveryDue.delete(record.runId);
-        await this.state.writeActive({ ...record, phase: 'executing', attempt: 0, technicalRetries: 0, completionApplied: false, failure: undefined, recoveryChat: undefined, awaitedMessages: undefined, handover: undefined, recovery: undefined, feedback: `A previous run failed: ${record.failure ?? 'unknown'}. Inspect the current state and complete the task.` });
+        await this.state.writeActive({ ...record, phase: 'executing', attempt: 0, technicalRetries: 0, completionApplied: false, failure: undefined, isFailureTechnical: undefined, blockedFiles: undefined, recoveryChat: undefined, awaitedMessages: undefined, handover: undefined, recovery: undefined, feedback: `A previous run failed: ${record.failure ?? 'unknown'}. Inspect the current state and complete the task.` });
         this.log(`Retrying "${record.taskTitle}".`);
         this.wake();
     }
@@ -5888,13 +5925,16 @@ export class Agenda {
                         continue;
                     }
                     const spacing = Math.min(RECOVERY_MIN_SPACING_MS, Number(this.options.env.PTBK_RECOVERY_RECHECK_MS) || RECOVERY_RECHECK_MS);
-                    const changed = Date.now() - Date.parse(recovery.scheduledAt ?? recovery.since) >= spacing && (await this.recoveryConditions(record)) !== recovery.conditions;
+                    const spacedAt = Date.parse(recovery.scheduledAt ?? recovery.since) + spacing;
+                    // The files it failed on are free again: exactly the change it waits for.
+                    const released = Boolean(record.blockedFiles?.length) && !this.ownership.conflicts(record.runId, record.blockedFiles!).length;
+                    const changed = Date.now() >= spacedAt && (released || (await this.recoveryConditions(record)) !== recovery.conditions);
                     const due = Date.parse(recovery.nextAt) <= Date.now();
                     if (!due && !changed) {
-                        this.recoveryDue.set(record.runId, Date.parse(recovery.nextAt));
+                        this.recoveryDue.set(record.runId, released ? Math.min(spacedAt, Date.parse(recovery.nextAt)) : Date.parse(recovery.nextAt));
                         continue;
                     }
-                    await this.startRecheck(record, recovery, changed ? 'its source, tools or check changed' : `scheduled after ${recovery.rounds === 1 ? 'the failure' : `${recovery.rounds} failed rounds`}`);
+                    await this.startRecheck(record, recovery, changed ? (released ? `${record.blockedFiles!.join(', ')} was released` : 'its source, tools or check changed') : `scheduled after ${recovery.rounds === 1 ? 'the failure' : `${recovery.rounds} failed rounds`}`);
                     return true;
                 }
             }
