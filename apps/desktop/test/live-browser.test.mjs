@@ -57,6 +57,40 @@ test('desktop IPC ignores unregistered, mismatched and subframe callers', () => 
     contents.emit('destroyed');
 });
 
+test('focused canvas clipboard bridge works without changing local address accelerators and stops on close', () => {
+    const ipc = new EventEmitter();
+    const handlers = new Map();
+    ipc.handle = (name, handler) => handlers.set(name, handler);
+    const contents = new EventEmitter();
+    const frame = { url: viewer, send() {} };
+    contents.mainFrame = frame;
+    contents.isFocused = () => true;
+    const event = { sender: contents, senderFrame: frame };
+    const shortcuts = [];
+    contents.setIgnoreMenuShortcuts = (ignore) => shortcuts.push(ignore);
+    let local = 'Příliš žluťoučký\n😀';
+    const bind = installLiveBrowserIPC(ipc, { readText: () => local, writeText: text => { local = text; } },
+        () => ({ send() {}, close() {} }));
+    bind(contents, { socketPath: '', token: '' });
+    ipc.emit('project-live-browser:open', event, 1, id);
+    ipc.emit('project-live-browser:clipboard-focus', event, true);
+    assert.equal(handlers.get('project-live-browser:read-clipboard')(event), local);
+    handlers.get('project-live-browser:write-clipboard')(event, 'Druhý řádek');
+    assert.equal(local, 'Druhý řádek');
+    contents.emit('before-input-event', {}, { key: 'c', control: false, meta: true, shift: false, alt: false });
+    assert.equal(shortcuts.at(-1), true);
+    // Focusing the address bar must restore normal local editing.
+    ipc.emit('project-live-browser:clipboard-focus', event, false);
+    contents.emit('before-input-event', {}, { key: 'v', control: true, meta: false, shift: false, alt: false });
+    assert.equal(shortcuts.at(-1), false);
+    assert.throws(() => handlers.get('project-live-browser:read-clipboard')(event));
+    ipc.emit('project-live-browser:clipboard-focus', event, true);
+    ipc.emit('project-live-browser:close', event, 1);
+    assert.throws(() => handlers.get('project-live-browser:write-clipboard')(event, 'denied'));
+    assert.equal(local, 'Druhý řádek');
+    contents.emit('destroyed');
+});
+
 test('text, pixels and session cancellation go through the selected pipe, with credentials kept out of events', { timeout: 5000 }, async (t) => {
     const socketPath = process.platform === 'win32' ? `\\\\.\\pipe\\ptbk-test-${randomUUID()}` : join(tmpdir(), `ptbk-${randomUUID()}.sock`);
     const endpoint = { socketPath, token: 'test-secret' };

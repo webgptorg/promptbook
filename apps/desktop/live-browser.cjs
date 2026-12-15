@@ -66,7 +66,7 @@ function endPipeViewer(endpoint, id) {
 }
 
 /** Attaches bounded IPC only to registered project views and their dedicated native windows. */
-function installLiveBrowserIPC(ipcMain, clipboard) {
+function installLiveBrowserIPC(ipcMain, clipboard, openChannel = openPipeChannel) {
     const views = new Map();
     const disconnect = (view) => {
         const channel = view.channel;
@@ -90,7 +90,7 @@ function installLiveBrowserIPC(ipcMain, clipboard) {
             try { frame.send('project-live-browser:event', serial, message); } catch { disconnect(view); }
         };
         try {
-            view.channel = { serial, frame, id, transport: openPipeChannel(view.endpoint, id, deliver) };
+            view.channel = { serial, frame, id, transport: openChannel(view.endpoint, id, deliver) };
         } catch { try { frame.send('project-live-browser:event', serial, { type: 'close' }); } catch {} }
     });
     ipcMain.on('project-live-browser:send', (event, serial, text) => {
