@@ -23,19 +23,19 @@ test('theme changes update the tray and all surviving windows without reloading 
     const trayUpdates = [];
     const tray = { setImage: (file) => trayUpdates.push(basename(file)) };
     const windowUpdates = [[], []];
-    const entries = windowUpdates.map((updates) => ({
-        window: { isDestroyed: () => false, setIcon: (file) => updates.push(basename(file)) },
+    const windows = windowUpdates.map((updates) => ({
+        isDestroyed: () => false, setIcon: (file) => updates.push(basename(file)),
     }));
-    entries.push({ window: { isDestroyed: () => true, setIcon: () => assert.fail('closed window') } });
+    windows.push({ isDestroyed: () => true, setIcon: () => assert.fail('closed window') });
 
     icons.refresh(tray, []); // The controller may start with only the tray.
     theme.shouldUseDarkColorsForSystemIntegratedUI = true;
-    icons.refresh(tray, entries);
+    icons.refresh(tray, windows);
     theme.shouldUseDarkColors = true;
-    icons.refresh(tray, entries);
-    icons.refresh(tray, entries);
+    icons.refresh(tray, windows);
+    icons.refresh(tray, windows);
     theme.shouldUseDarkColors = theme.shouldUseDarkColorsForSystemIntegratedUI = false;
-    icons.refresh(tray, entries);
+    icons.refresh(tray, windows);
 
     assert.deepEqual(trayUpdates, ['promptbook-blue.ico', 'promptbook-white.ico', 'promptbook-blue.ico']);
     for (const updates of windowUpdates) {
