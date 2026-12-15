@@ -4,6 +4,16 @@ const { contextBridge, ipcRenderer } = require('electron');
 let nextSerial = 0;
 /** Project renderers can carry live frames for the viewer route. Generic IPC and pipe credentials stay in main. */
 contextBridge.exposeInMainWorld('ptbkDesktopLiveBrowser', {
+    setClipboardFocus(focused) {
+        ipcRenderer.send('project-live-browser:clipboard-focus', focused === true);
+    },
+    readClipboard() {
+        return ipcRenderer.invoke('project-live-browser:read-clipboard');
+    },
+    writeClipboard(text) {
+        if (typeof text !== 'string' || text.length > 4096) return Promise.reject(new Error('Invalid clipboard text.'));
+        return ipcRenderer.invoke('project-live-browser:write-clipboard', text);
+    },
     open(id, onEvent) {
         const serial = ++nextSerial;
         let closed = false;

@@ -6,7 +6,7 @@ import { PtbkError } from '../../common/errors.js';
 import { acceptWebSocket, refuseUpgrade, type ServerWebSocket } from '../../common/websocket.js';
 import { api, type ContractResponse } from '../../vendor/app-platform.js';
 import type { Actor } from './access.js';
-import { parseWalletLiveBrowserMessage, remoteInput, WALLET_LIVE_BROWSER_VERSION } from './wallet-live-browser.js';
+import { agreeBrowserChannelVersion, clipboardReply, parseWalletLiveBrowserMessage, remoteInput, WALLET_LIVE_BROWSER_VERSION, type BrowserChannelVersion } from './wallet-live-browser.js';
 
 /** A live view of a task-owned tab, independent of any viewer session. @private App live browser */
 export type LiveAgentTab = {
@@ -312,7 +312,7 @@ export class BrowserLive {
         }
         if (Date.now() >= entry.attachBy || request.headers['sec-websocket-protocol'] !== api.LIVE_CHANNEL_SUBPROTOCOL || (entry.lease && !canControl(actor, entry.tab))) return refuseUpgrade(socket, 403, 'Forbidden');
         let channel: ServerWebSocket | undefined;
-        let version: 1 | 2 | undefined;
+        let version: BrowserChannelVersion | undefined;
         let visible = false, capturing = false, seq = 0, queued = 0, inputCount = 0, budgetAt = Date.now(), captureAt = 0, frameRevision = 0;
         let width = 1280, height = 800, wantedWidth = 1280, wantedHeight = 800;
         let lastOrigin: string | null | undefined, lastState = '', lastNavigation = '';
@@ -346,7 +346,7 @@ export class BrowserLive {
         };
         const publishNavigation = (navigation = { canGoBack: false, canGoForward: false }) => {
             const digest = JSON.stringify(navigation);
-            if (version !== 2 || lastNavigation === digest) return;
+            if ((version ?? 0) < WALLET_LIVE_BROWSER_VERSION || lastNavigation === digest) return;
             lastNavigation = digest;
             send({ type: 'navigation', ...navigation });
         };
@@ -361,9 +361,9 @@ export class BrowserLive {
             capturing = true;
             captureAt = Date.now();
             try {
-                if (lease && version === 2) await lease.session.remoteResize(lease.grant, wantedWidth, wantedHeight);
+                if (lease && version !== undefined && version >= WALLET_LIVE_BROWSER_VERSION) await lease.session.remoteResize(lease.grant, wantedWidth, wantedHeight);
                 if (!current()) return;
-                const frame = lease ? await lease.session.remoteFrame(lease.grant, allowed, true, version === 2) : await this.source.snapshot(entry.tab.id, allowed);
+                const frame = lease ? await lease.session.remoteFrame(lease.grant, allowed, true, version !== undefined && version >= WALLET_LIVE_BROWSER_VERSION) : await this.source.snapshot(entry.tab.id, allowed);
                 if (!current()) return;
                 entry.origin = frame.origin ?? null;
                 if (lastOrigin !== entry.origin) {
@@ -391,7 +391,7 @@ export class BrowserLive {
             if (!message) { await this.end(entry, 'protocol-error'); return; }
             if (!version) {
                 if (message.type !== 'hello') { await this.end(entry, 'protocol-error'); return; }
-                version = message.versions.includes(WALLET_LIVE_BROWSER_VERSION) ? 2 : message.versions.includes(1) ? 1 : undefined;
+                version = agreeBrowserChannelVersion(message.versions);
                 if (!version) { await this.end(entry, 'protocol-error'); return; }
                 send({ type: 'hello', version }); publishState(); return;
             }
@@ -422,6 +422,22 @@ export class BrowserLive {
                     () => active() && visible && !entry.busy && entry.epoch === epoch && frameRevision === navigationRevision && authorized());
                 if (result === 'ok') entry.inputAt = Date.now();
                 else send({ type: 'navigation-refused', reason: result });
+                return;
+            }
+            if (message.type === 'clipboard') {
+                const shown = drawn.get(message.frame);
+                if (!lease || !shown || !current()) { send(clipboardReply(message.id, { status: 'blocked' })); return; }
+                const pending = lease.session.remoteClipboard(lease.grant, shown, message.action,
+                    message.action === 'paste' ? message.text : undefined, current);
+                // The handoff waits for clipboard operations just like pointer/keyboard input.
+                const drained = pending.then(result => result.status === 'ok');
+                entry.input = drained;
+                try {
+                    const result = await pending;
+                    if (!current()) return;
+                    if (result.status === 'ok') entry.inputAt = Date.now();
+                    send(clipboardReply(message.id, result));
+                } finally { if (entry.input === drained) entry.input = undefined; }
                 return;
             }
             if (!lease) { send({ type: 'input-refused', reason: 'not-controlling' }); return; }

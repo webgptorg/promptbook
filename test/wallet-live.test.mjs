@@ -132,9 +132,15 @@ test('Wallet popup wire preserves strict legacy input and accepts only bounded n
     assert.equal(parse({ ...go, url: 'a'.repeat(2049) }, 2), undefined);
     assert.equal(parse({ ...go, url: '🧪'.repeat(1024) }, 2), undefined, 'the existing UTF-8 message limit still applies');
     assert.equal(parse({ type: 'clipboard', action: 'copy' }, 2), undefined);
+    const paste = { type: 'clipboard', action: 'paste', id: 1, frame: 2, text: 'Příliš žluťoučký\n😀' };
+    assert.deepEqual(parse(paste, 3), paste);
+    assert.equal(parse(paste, 2), undefined);
+    assert.equal(parse({ ...paste, action: 'copy' }, 3), undefined);
+    assert.equal(parse({ ...paste, frame: 0 }, 3), undefined);
+    assert.equal(parse({ ...paste, text: '😀'.repeat(4096) }, 3), undefined);
 });
 
-test('Wallet popup v2 maps displayed input and browser history without widening the sign-in scope', { skip: !available, timeout: 60_000 }, async (t) => {
+for (const channelVersion of [2, 3]) test(`Wallet popup v${channelVersion} maps displayed input and browser history without widening the sign-in scope`, { skip: !available, timeout: 60_000 }, async (t) => {
     const clean = [],
         root = await temporaryDirectory(t, 'wallet-popup-v2', clean);
     const base = join(root, 'project');
@@ -153,7 +159,7 @@ test('Wallet popup v2 maps displayed input and browser history without widening 
         requests.push(request.url);
         response.setHeader('content-type', 'text/html');
         response.end(`<!doctype html><title>Wallet popup fixture</title><style>body{margin:0}input{width:320px;height:110px}</style>
-            <input id="field"><script>
+            <input id="field"><textarea id="multiline"></textarea><script>
             window.events = [];
             for (const type of ['mousemove', 'contextmenu', 'dblclick']) {
                 document.querySelector('input').addEventListener(type, event => {
@@ -214,10 +220,10 @@ test('Wallet popup v2 maps displayed input and browser history without widening 
     const key = (action, value) => ({ kind: 'key', action, key: value, shift: false });
     const navigate = (action, url) => send({ type: 'navigate', action, ...(url ? { url } : {}) });
     const waited = (condition, message) => waitFor(condition, { timeoutMs: 8_000, message });
-    send({ type: 'hello', versions: [2, 1] });
+    send({ type: 'hello', versions: [channelVersion, 1] });
     view(691, 443);
     await waited(() => frame?.viewport.width === 691 && frame?.viewport.height === 443, 'first v2 frame');
-    assert.deepEqual(controlsSeen[0], { type: 'hello', version: 2 });
+    assert.deepEqual(controlsSeen[0], { type: 'hello', version: channelVersion });
     const original = frame.seq;
     view(403, 317);
     input(mouse('down', 'left', 1, 1), original);
@@ -234,6 +240,21 @@ test('Wallet popup v2 maps displayed input and browser history without widening 
     const inspector = (await link.send('Target.attachToTarget', { targetId: tab.targetId, flatten: true })).sessionId;
     const inspect = async (expression) => (await link.send('Runtime.evaluate', { expression, returnByValue: true }, inspector)).result.value;
     await waited(async () => await inspect('document.querySelector("input").value') === 'č', 'typing reaches focused remote field');
+    if (channelVersion === 3) {
+        const text = 'Příliš žluťoučký\nDruhý řádek 😀';
+        await inspect('document.querySelector("textarea").focus()');
+        send({ type: 'clipboard', action: 'paste', id: 1, frame: frame.seq, text });
+        await waited(() => controlsSeen.some(m => m.type === 'clipboard-result' && m.id === 1 && m.status === 'ok'), 'paste acknowledged');
+        assert.equal(await inspect('document.querySelector("textarea").value'), text);
+        await inspect('document.querySelector("textarea").select()');
+        send({ type: 'clipboard', action: 'copy', id: 2, frame: frame.seq });
+        await waited(() => controlsSeen.some(m => m.type === 'clipboard-result' && m.id === 2 && m.text === text), 'selected Unicode and multiline copy');
+        send({ type: 'clipboard', action: 'copy', id: 3, frame: original });
+        await waited(() => controlsSeen.some(m => m.type === 'clipboard-result' && m.id === 3 && m.status === 'blocked'), 'stale frame refused');
+        await inspect('document.querySelector("textarea").value = "x".repeat(5000); document.querySelector("textarea").select()');
+        send({ type: 'clipboard', action: 'copy', id: 4, frame: frame.seq });
+        await waited(() => controlsSeen.some(m => m.type === 'clipboard-result' && m.id === 4 && m.status === 'too-large'), 'oversized selection refused without closing');
+    }
     const events = await inspect('window.events');
     assert.ok(events.some(([type, x, y]) => type === 'mousemove' && x === 70 && y === 52), JSON.stringify(events));
     assert.ok(events.some(([type]) => type === 'contextmenu'), JSON.stringify(events));
