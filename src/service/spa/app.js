@@ -1524,12 +1524,12 @@
         return card;
     }
 
-    /** Calls the engine's shared update operation (`policy` commits its own ptbk.json change; `check` only looks up). */
+    /** Calls the engine's shared update operation. */
     async function updateAction(body, pending) {
         toast(pending);
         try {
             const view = await api('/api/update', { method: 'POST', body });
-            toast(body.action === 'policy' ? `Automatic engine updates are ${view.policy.isAutoUpdateEnabled ? 'on' : 'off'} (saved in ptbk.json and committed).` : view.target ? `ptbk ${view.target} is available; it installs when the engine has free hands.` : view.reason);
+            toast(body.action === 'policy' ? `Automatic engine updates are ${view.policy.isAutoUpdateEnabled ? 'on' : 'off'} (saved in ptbk.json and committed).` : view.reason);
         } catch (error) {
             toast(`Failed: ${error.message}`);
         }
@@ -1551,9 +1551,14 @@
         return h('section', { className: 'card', 'aria-label': 'Engine updates' },
             h('h2', {}, h('span', {}, 'Engine updates'), h('span', { className: 'row' },
                 h('button', { className: update.policy.isAutoUpdateEnabled ? '' : 'primary', onclick: () => updateAction({ action: 'policy', isAutoUpdateEnabled: !update.policy.isAutoUpdateEnabled }, `Turning automatic engine updates ${update.policy.isAutoUpdateEnabled ? 'off' : 'on'}…`) }, `Turn automatic updates ${update.policy.isAutoUpdateEnabled ? 'off' : 'on'}`),
-                h('button', { onclick: () => updateAction({ action: 'check' }, 'Looking up engine releases…') }, 'Check now'))),
+                h('button', { onclick: () => updateAction({ action: 'check' }, 'Looking up engine releases…') }, 'Check now'),
+                update.canPrioritize && update.target ? h('button', { className: 'primary', onclick: (event) => {
+                    const button = event.currentTarget;
+                    button.disabled = true;
+                    void updateAction({ action: 'prioritize', version: update.target }, `Prioritizing the update to ptbk ${update.target}…`).finally(() => { button.disabled = false; });
+                } }, 'Install now') : null)),
             h('dl', { className: 'kv' }, rows.flatMap(([label, value]) => [h('dt', {}, label), h('dd', {}, value)])),
-            update.target ? h('p', { className: 'muted' }, 'A pending update is a low-priority engine-owned task in Tasks; ordinary work goes first and a manual pause or stop holds it.') : null);
+            update.target && !update.prioritized ? h('p', { className: 'muted' }, 'A pending update is a low-priority engine-owned task in Tasks; ordinary work goes first and a manual pause or stop holds it.') : null);
     }
 
     /** The saved keep-awake choice in words. */

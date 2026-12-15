@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
  *
  * Usage: `node scripts/vendor-app-platform.mjs <path to a webgptorg/app checkout with bun install done>`
  *
- * Add `--member-profile-only`, `--browser-handoff-only` or `--project-brief-only` to refresh focused routes without
+ * Add `--member-profile-only`, `--browser-handoff-only`, `--project-brief-only` or `--engine-update-priority-only` to refresh focused routes without
  * replacing the engine-pinned base snapshot.
  *
  * The checkout's own code runs only as Bun's bundler input; nothing is executed from it.
@@ -57,6 +57,17 @@ const focused = {
         source: [
             "import { PROJECT_BRIEF_ROUTES as routes } from '../../../packages/engine-api/src/capabilities/project-brief';",
             'export const PROJECT_BRIEF_ROUTES = Object.values(routes);',
+        ],
+    },
+    '--engine-update-priority-only': {
+        name: 'engine-update-priority',
+        source: [
+            "import { UPDATES_ROUTES } from '../../../packages/engine-api/src/capabilities/updates';",
+            "import { SECURITY_ROUTES } from '../../../packages/engine-api/src/security';",
+            "import { createProblem } from '../../../packages/engine-api/src/problem';",
+            'export const ENGINE_UPDATE_PRIORITY_CAPABILITY = UPDATES_ROUTES.prioritizeEngineUpdate.capability;',
+            'export const ENGINE_UPDATE_PRIORITY_ROUTES = [UPDATES_ROUTES.prioritizeEngineUpdate, SECURITY_ROUTES.getSecurityOverview];',
+            "export const engineUpdateNotPending = () => createProblem('engine-update-not-pending');",
         ],
     },
 }[process.argv[3]];
@@ -126,7 +137,7 @@ for (const name of ['engine-api', 'protocol', 'release-tools', 'gateway-pages'])
 // The declarations are written by hand for the surface the engine uses, so they survive regeneration.
 const declarations = await readFile(join(vendor, 'app-platform.d.ts'), 'utf8');
 // Separately negotiated routes can outlive a re-pin of the base snapshot.
-const focusedFiles = await Promise.all(['member-profile', 'browser-handoff', 'project-brief'].flatMap(name => [`${name}.d.ts`, `${name}.js`]).map(async name => {
+const focusedFiles = await Promise.all(['member-profile', 'browser-handoff', 'project-brief', 'engine-update-priority'].flatMap(name => [`${name}.d.ts`, `${name}.js`]).map(async name => {
     const content = await readFile(join(vendor, name)).catch(error => {
         if (error?.code === 'ENOENT') return undefined;
         throw error;

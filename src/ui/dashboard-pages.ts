@@ -582,10 +582,11 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
                 ...(snapshot.errors.length ? ['', style.bold('Recent errors'), ...snapshot.errors.slice(-5).flatMap((error) => [`${style.muted(time(error.at))} ${style.error(error.summary)}`, ...(error.next ? [style.muted(`      next: ${error.next}`)] : [])])] : []),
             ];
             const update = snapshot.update;
+            const prioritizeKey = update?.canPrioritize && update.target ? 'N install now · ' : '';
             const updateKeys = update ? `A turn automatic updates ${update.policy.isAutoUpdateEnabled ? 'off' : 'on'} · C check for a release now · ${update.isSupported && update.available ? 'I install once · ' : ''}` : '';
             const awake = snapshot.keepAwake;
             const powerKeys = awake ? `K keep awake: ${awake.mode === 'off' ? 'two hours' : awake.mode === 'limited' ? 'always' : 'off'}${awake.lid.capability !== 'unavailable' ? ` · L closed lid ${awake.closedLid ? 'off' : 'on'}` : ''} · ` : '';
-            return { title: 'System', context: 'Engine identity, lifecycle, every active pause reason, manual controls, automatic updates and keep awake', body, legend: `${actions.map((action) => `${action.key} ${action.label}`).join(' · ')}${actions.length ? ' · ' : ''}${updateKeys}${powerKeys}↑↓ scroll · ${back}` };
+            return { title: 'System', context: 'Engine identity, lifecycle, every active pause reason, manual controls, automatic updates and keep awake', body, legend: `${prioritizeKey}${actions.map((action) => `${action.key} ${action.label}`).join(' · ')}${actions.length ? ' · ' : ''}${updateKeys}${powerKeys}↑↓ scroll · ${back}` };
         }
         case 'health': {
             const health = snapshot.health;
@@ -1083,7 +1084,8 @@ export function engineUpdateLines(update: NonNullable<ServiceSnapshot['update']>
     if (update.target) lines.push(style.accent(`Update target: ptbk ${update.current} → ${update.target}.`));
     else if (update.available) lines.push(style.accent(`Available: ptbk ${update.current} → ${update.available}${!update.isSupported ? '; see the installation instructions above' : '; I installs once without turning automatic updates on'}.`));
     if (update.lastOutcome) lines.push(`${style.muted('Last      ')} ${update.lastOutcome.outcome === 'verified' ? style.success('verified') : style.warning('failed')} ${update.lastOutcome.from} → ${update.lastOutcome.to}${style.muted(` · ${time(update.lastOutcome.at)} · ${update.lastOutcome.detail}`)}`);
-    if (update.target) lines.push(style.muted('  A pending update is a low-priority system task in Tasks; ordinary work goes first and a manual pause or stop holds it.'));
+    if (update.canPrioritize && update.target) lines.push(style.muted('  Install now (N) moves the update ahead of queued work and waits for active work to settle.'));
+    if (update.target && !update.prioritized) lines.push(style.muted('  A pending update is a low-priority system task in Tasks; ordinary work goes first and a manual pause or stop holds it.'));
     return lines;
 }
 

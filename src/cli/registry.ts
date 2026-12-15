@@ -326,9 +326,12 @@ With \`--paused\` an absent service starts with a manual pause active before any
         name: 'update',
         category: 'Run the agenda',
         summary: 'Queue an engine update from npm without turning on automatic updates.',
-        description: 'Checks npm for a newer compatible release in the running engine’s channel and queues that version once. The engine installs when it is safe to do so and restarts. A pause holds the update and the automatic update policy is not changed. The command reports whether an update was queued, not whether it has installed.',
-        optionGroups: [{ title: 'Result', options: [JSON_OPTION] }, PROJECT_OPTIONS, PRESENTATION_OPTIONS],
-        examples: [{ command: 'ptbk update', description: 'Request a one-time update of the current running project.' }],
+        description: 'Checks npm for a newer compatible release in the running engine’s channel and queues that version once. Use --now to prioritize the pending update ahead of queued work. The engine waits for active work to settle and respects pauses and installation checks. The command reports whether the request was accepted. The automatic update policy stays unchanged.',
+        optionGroups: [{ title: 'Update', options: [{ name: 'now', type: 'boolean', description: 'Prioritize the pending engine update so it runs at the next safe opportunity.' }, JSON_OPTION] }, PROJECT_OPTIONS, PRESENTATION_OPTIONS],
+        examples: [
+            { command: 'ptbk update', description: 'Request a one-time update of the current running project.' },
+            { command: 'ptbk update --now', description: 'Prioritize the current pending engine update.' },
+        ],
         run: lazy(() => import('./commands/update.js')),
     },
     {
