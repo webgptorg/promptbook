@@ -67,6 +67,46 @@ test('Wallet live sessions bind the gateway owner, request and lifetime of the t
     assert.equal(released, 1);
 });
 
+test('A sign-in stays open while its owner is away in another app, until its ten-minute limit, and says why it ended', async (t) => {
+    const endings = [];
+    const tab = {
+        id: 'tab-private',
+        grant: 'private',
+        over: false,
+        view: () => ({ browser: 'project' }),
+        authorized: (grant) => grant === 'private',
+        remoteAttached: () => {},
+        viewerDetached: () => {},
+        endUse: async (reason) => { endings.push(reason); },
+    };
+    const origin = 'https://service.test';
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const live = new WalletLive(async () => ({ kind: 'open', binding: { origin, tab, target } }), () => false);
+    t.after(() => live.close());
+    const id = (await live.route('openBrowserSignIn', actor, {}, { origin, browser: null, wallet: target })).data.id;
+    const transport = createServer();
+    transport.on('upgrade', (request, socket) => live.upgrade(id, request, socket, () => actor));
+    transport.listen(0, '127.0.0.1');
+    await once(transport, 'listening');
+    t.after(() => { transport.closeAllConnections(); transport.close(); });
+    const ws = new WebSocket('ws://127.0.0.1:' + transport.address().port, 'ptbk-live');
+    t.after(() => ws.close());
+    await once(ws, 'open');
+    ws.send(JSON.stringify({ type: 'hello', versions: [2, 1] }));
+    await once(ws, 'message');
+    const session = async () => (await live.route('getBrowserSession', actor, { sessionId: id })).data;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 1_200));
+    t.mock.timers.tick(9 * 60_000);
+    await settle();
+    assert.equal((await session()).endReason, null, 'nine minutes without any input do not close the sign-in');
+    assert.deepEqual(endings, []);
+    t.mock.timers.tick(61_000);
+    await settle();
+    assert.equal((await session()).endReason, 'expired');
+    assert.equal(endings.length, 1);
+    assert.match(endings[0], /10-minute limit.*still waits/, 'the engine does not claim that the owner ended it');
+});
+
 const available =
     process.env.PTBK_TEST_BROWSER !== '0' &&
     (!process.env.CI || process.env.PTBK_TEST_BROWSER === '1') &&
@@ -221,9 +261,18 @@ test('Wallet popup v2 maps displayed input and browser history without widening 
     assert.equal(settled, 0, 'ending the session never satisfies the Wallet request');
 });
 
-test(
-    'A remote Wallet viewer completes an independent provider popup on the original project tab',
-    { skip: !available, timeout: 60_000 },
+/**
+ * The account chosen at the provider and whether the service shows an address afterwards: an address on the page decides,
+ * and on a page without one only the requested account chosen at a known provider completes the request.
+ */
+for (const { name, chosen = 'owner@example.test', page, isProviderKnown = true, isConfirmed } of [
+    { name: 'A remote Wallet viewer completes an independent provider popup on the original project tab', page: 'Contact teamowner@example.test' },
+    { name: 'A provider sign-in is confirmed by the account chosen there when the service shows no address', page: 'Welcome back', isConfirmed: true },
+    { name: 'Another account chosen at the provider never satisfies the Wallet request', chosen: 'other@example.test', page: 'Welcome back', isConfirmed: false },
+    { name: 'An account chosen on an unknown site never satisfies the Wallet request', page: 'Welcome back', isProviderKnown: false, isConfirmed: false },
+]) test(
+    name,
+    { skip: !available, timeout: 90_000 },
     async (t) => {
         const clean = [],
             root = await temporaryDirectory(t, 'wallet-remote-provider', clean);
@@ -267,7 +316,7 @@ test(
                     button +
                         "<button onclick=\"opener.postMessage('account-selected','" +
                         relying +
-                        '\');window.close()">owner@example.test</button>',
+                        '\');window.close()">' + chosen + '</button>',
                 );
             }),
         );
@@ -281,7 +330,7 @@ test(
                 if (req.url === '/account') return res.end('<main>Signed in as owner@example.test</main>');
                 if (req.url === '/signed-in')
                     return res.end(
-                        button + `<button onclick="location.href='/account'">Show account</button><main>Contact teamowner@example.test</main>`,
+                        button + `<button onclick="location.href='/account'">Show account</button><main>${page}</main>`,
                     );
                 res.end(
                     button +
@@ -303,6 +352,7 @@ test(
                 request: target.id,
                 origin: relying,
                 account: 'owner@example.test',
+                ...(isProviderKnown ? { providers: new Set([provider]) } : {}),
                 offer: async () => ({ kind: 'none' }),
                 save: async () => '',
                 satisfy: async (access) => {
@@ -376,9 +426,16 @@ test(
         await waitFor(() => shown === provider, { timeoutMs: 15_000, message: 'provider popup' });
         click();
         await waitFor(() => shown === relying && origins.length >= 3, { timeoutMs: 12_000, message: 'return from popup' });
+        if (isConfirmed) {
+            const confirmed = await live.route('handBackBrowserTab', actor, { sessionId: id });
+            assert.equal(confirmed.data?.status, 'ended', JSON.stringify(confirmed));
+            assert.equal(settled, 1);
+            return;
+        }
         const unrelated = await live.route('handBackBrowserTab', actor, { sessionId: id });
         assert.equal(unrelated.problem?.code, 'wallet-sign-in-incomplete', 'an email ending with the expected account cannot satisfy the request');
         assert.equal(settled, 0);
+        if (isConfirmed === false) return;
         const previousFrame = frame;
         click();
         await waitFor(() => frame > previousFrame + 1, { timeoutMs: 8000, message: 'confirmed account page' });
