@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, WebContentsView, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, session, shell } = require('electron');
+const { app, clipboard, BrowserWindow, WebContentsView, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, session, shell } = require('electron');
 const { fork } = require('node:child_process');
 const { readFile, access, mkdtemp, writeFile, rm, stat } = require('node:fs/promises');
 const { createHash, randomUUID } = require('node:crypto');
@@ -18,7 +18,7 @@ const windows = new Map();
 const pending = new Map();
 const isMac = process.platform === 'darwin';
 const windowsIcons = createWindowsIcons(join(app.isPackaged ? process.resourcesPath : __dirname, 'icons'), nativeTheme);
-const bindLiveBrowser = installLiveBrowserIPC(ipcMain);
+const bindLiveBrowser = installLiveBrowserIPC(ipcMain, clipboard);
 const liveBrowserPreload = join(__dirname, 'live-browser-preload.cjs');
 const shellUrl = pathToFileURL(join(__dirname, 'renderer', 'index.html')).href;
 const desktopUpdates = new DesktopUpdates({ current: app.getVersion(), platform: process.platform, arch: process.arch, packaged: app.isPackaged,

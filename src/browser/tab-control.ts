@@ -251,14 +251,27 @@ function protectInputsScript(): string {
 /**
  * The selected text of the page or of its focused text field (never a password field).
  */
-function selectionScript(): string {
+function selectionScript(maxLength = Infinity): string {
     return `(() => {
-  const active = document.activeElement;
+  const limit = ${maxLength};
+  let doc = document;
+  let active = doc.activeElement;
+  while (active) {
+    if (active.shadowRoot?.activeElement) { active = active.shadowRoot.activeElement; continue; }
+    if (active.tagName === 'IFRAME' || active.tagName === 'FRAME') {
+      if (!active.contentDocument) return '';
+      doc = active.contentDocument;
+      active = doc.activeElement;
+      continue;
+    }
+    break;
+  }
+  if (active?.tagName === 'INPUT' && (active.type === 'password' || /one-time-code|current-password|new-password|cc-number|cc-csc/i.test(active.autocomplete || ''))) return '';
   if (active && (active.tagName === 'TEXTAREA' || (active.tagName === 'INPUT' && /^(text|search|url|tel|email|number|)$/i.test(active.type || '')))) {
     const start = active.selectionStart ?? 0, end = active.selectionEnd ?? 0;
-    return String(active.value || '').slice(start, end);
+    return String(active.value || '').slice(start, Math.min(end, start + limit));
   }
-  return String(getSelection() || '');
+  return String(doc.getSelection() || '').slice(0, limit);
 })()`;
 }
 
@@ -587,6 +600,35 @@ export class TabControlSession {
         if (method === 'Input.dispatchMouseEvent') await this.dispatchMouse(params, this.sessionId);
         else await this.link.send(method, params, this.sessionId);
         return true;
+    }
+
+    /**
+     * Transfer only explicit plain text for the current remote controller and displayed document.
+     * Never touch the engine OS clipboard. Check the grant and document again before returning selection text.
+     */
+    public async remoteClipboard(grant: string, shown: { origin: string; loader: string }, action: 'copy' | 'paste', text: string | undefined, current: () => boolean): Promise<{ status: 'ok' | 'blocked' | 'unavailable'; text?: string }> {
+        const sessionId = this.sessionId;
+        if (!sessionId || !this.authorized(grant) || this.stateValue !== 'controlled' || this.handingBack || !current()) return { status: 'blocked' };
+        const valid = async () => {
+            const doc = await this.remoteDocument();
+            return !this.handingBack && this.stateValue === 'controlled' && this.sessionId === sessionId &&
+                this.authorized(grant) && current() && doc?.origin === shown.origin && doc.loader === shown.loader;
+        };
+        try {
+            if (!(await valid())) return { status: 'blocked' };
+            this.viewerSeenAt = Date.now();
+            if (action === 'paste') {
+                if (text) await this.link.send('Input.insertText', { text }, sessionId);
+                return { status: 'ok' };
+            }
+            const result = await this.link.send('Runtime.evaluate', { expression: selectionScript(4097), returnByValue: true }, sessionId);
+            const selected = (result.result as { value?: unknown } | undefined)?.value;
+            if (!(await valid())) return { status: 'blocked' };
+            return typeof selected === 'string' ? { status: 'ok', text: selected } : { status: 'unavailable' };
+        } catch {
+            // The CDP result and request may contain clipboard data. Never log the exception.
+            return { status: 'unavailable' };
+        }
     }
 
     /** The shared view. */
