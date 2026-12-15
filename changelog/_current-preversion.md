@@ -12,6 +12,8 @@
 
 # Unreleased
 
+- Show what Chatter's brief means for the project: results, material delays, next steps and concrete requests for the owner. Routine Promptbook repairs and diagnostics stay in the detailed views.
+
 - Keep the Windows title-bar icon in sync with theme changes in dedicated live-browser windows.
 
 - Continue unattended work sooner after a failure. A task stopped by a provider outage or a crashed harness is tried again at least every hour instead of waiting up to a day, and a task that failed only because other work kept its files continues about a minute after the files are released.

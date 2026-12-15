@@ -16,14 +16,16 @@ CHAT MEMBER @Chatter
 CHAT MESSAGE @Chatter 2026-10-29T10:00:00+01:00
 This week's posts are scheduled and yesterday's publication is verified. The next post is due tomorrow; nothing needs your attention.
 CHAT MESSAGE @Chatter 2026-10-29T10:15:00+01:00
-Publishing is on schedule. A temporary provider outage is awaiting its announced reset while other work continues. No action is needed from you.
+Editorial review is complete. Tomorrow's post may go out later than planned. No action is needed from you.
 ```
 
 The effective brief is the **last complete Chatter report message**, parsed through the common Book model. Do not show Book commitments or replace a good brief with an incomplete streamed append. Missing/malformed/not-yet-generated reports are honest unavailable states with ordinary diagnostics/repair, not fabricated text or silent overwrite of a different Book. Generation uses ordinary Chatter task context, without manufacturing a first User message. Appending a brief alone creates no waiting-for-user chat/attention.
 
 ## Generation independent of viewers
 
-Write a concise Markdown brief, normally two to four concise sentences: meaningful overall situation, important results/current work, next expected step and whether useful human action is needed. Explain the project meaning of technical waits instead of merely echoing idle/counters/errors. Adapt content to the project, preserve material blockers and never invent progress or routine human requests. Prefer a paragraph, using emphasis, a short list or a small table where clearer. Use exact Book references for known agents, tasks and chats, without inventing targets.
+Write a concise Markdown brief, normally two to four sentences in the project's language. Lead with the outcome that matters to the owner, such as a delivered result, ongoing work or a delay to a specific deliverable. Include the next meaningful step when known. Describe a material delay in terms of its effect on the project. Routine assignment, retries, repairs and diagnostics belong in the engine's detailed views. Technical deliverables remain relevant when they are what the project is about.
+
+Surface a concrete owner action only when current evidence shows it is needed. This applies to approval, clarification or sign-in, even when the underlying work is classified as system work. For a delay handled automatically, say that no action is needed. Use exact Book references when they help the owner locate a deliverable or act on a request. Previous briefs provide continuity. Current evidence determines status, timing and outstanding requests.
 
 Ordinary recurring Chatter work generates at a bounded persisted cadence; important results/direction changes and blocker appearance/resolution can bring it forward. Exact interval/debounce is an implementation choice. Coalesce overlapping timer/event/manual requests into one applicable generation. Failed generation or report persistence uses shared [progressive waiting](../concepts/progressive-waiting.md), including relevant source/tool changes; regular successful report cadence is separate from recovery backoff. A failed commit retries persistence without generating another brief. Use ordinary capacity, tools, ownership, retries, usage and Git; no independent scheduler or paid busy loop. Missing resources remain an honest wait.
 
