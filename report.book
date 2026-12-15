@@ -169,3 +169,6 @@ Promptbook remains running; @Fixer completed the latest health check and found n
 CHAT MESSAGE @Chatter 2026-12-15T20:51:29+01:00
 Promptbook remains running, with no new release-video publication confirmed. @Community and {Release Video} still need verified ElevenLabs access to use “Pavol Hejny 20206” for the practical `ptbk` CLI video. Please complete the pending protected Wallet sign-in; the next step is to verify the exact voice and resume narration.
 
+CHAT MESSAGE @Chatter 2026-12-15T21:27:25+01:00
+The 0.119.0-101 release video remains blocked: {Release Video} retried the updated Wallet login and checked alternative sign-in routes, but ElevenLabs access still failed. @Community confirmed that no usable narration is recorded. Please complete the pending protected Wallet sign-in; the next step is to verify “Pavol Hejny 20206” and resume the practical `ptbk` CLI video.
+
