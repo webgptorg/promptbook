@@ -253,7 +253,9 @@ function protectInputsScript(): string {
  */
 function selectionScript(): string {
     return `(() => {
-  const active = document.activeElement;
+  let active = document.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  if (active?.tagName === 'INPUT' && (active.type === 'password' || /one-time-code|current-password|new-password|cc-number|cc-csc/i.test(active.autocomplete || ''))) return '';
   if (active && (active.tagName === 'TEXTAREA' || (active.tagName === 'INPUT' && /^(text|search|url|tel|email|number|)$/i.test(active.type || '')))) {
     const start = active.selectionStart ?? 0, end = active.selectionEnd ?? 0;
     return String(active.value || '').slice(start, end);
@@ -587,6 +589,35 @@ export class TabControlSession {
         if (method === 'Input.dispatchMouseEvent') await this.dispatchMouse(params, this.sessionId);
         else await this.link.send(method, params, this.sessionId);
         return true;
+    }
+
+    /**
+     * Transfer only explicit plain text for the current remote controller and displayed document.
+     * Never touch the engine OS clipboard. Check the grant and document again before returning selection text.
+     */
+    public async remoteClipboard(grant: string, shown: { origin: string; loader: string }, action: 'copy' | 'paste', text: string | undefined, current: () => boolean): Promise<{ status: 'ok' | 'blocked' | 'unavailable'; text?: string }> {
+        const sessionId = this.sessionId;
+        if (!sessionId || !this.authorized(grant) || this.stateValue !== 'controlled' || this.handingBack || !current()) return { status: 'blocked' };
+        const valid = async () => {
+            const doc = await this.remoteDocument();
+            return !this.handingBack && this.stateValue === 'controlled' && this.sessionId === sessionId &&
+                this.authorized(grant) && current() && doc?.origin === shown.origin && doc.loader === shown.loader;
+        };
+        try {
+            if (!(await valid())) return { status: 'blocked' };
+            this.viewerSeenAt = Date.now();
+            if (action === 'paste') {
+                if (text) await this.link.send('Input.insertText', { text }, sessionId);
+                return { status: 'ok' };
+            }
+            const result = await this.link.send('Runtime.evaluate', { expression: selectionScript(), returnByValue: true }, sessionId);
+            const selected = (result.result as { value?: unknown } | undefined)?.value;
+            if (!(await valid())) return { status: 'blocked' };
+            return typeof selected === 'string' ? { status: 'ok', text: selected } : { status: 'unavailable' };
+        } catch {
+            // The CDP result and request may contain clipboard data. Never log the exception.
+            return { status: 'unavailable' };
+        }
     }
 
     /** The shared view. */

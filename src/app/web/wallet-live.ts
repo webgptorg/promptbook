@@ -7,7 +7,7 @@ import { SIGN_IN_PROVIDERS, type RemoteTabNavigation, type TabControlSession } f
 import type { Actor } from './access.js';
 import { computerCommand } from '../../computer/agent-tools.js';
 import { WalletDesktopFrameStale, type ComputerControl, type WalletDesktopAccess, type WalletDesktopBlocked } from '../../computer/session.js';
-import { parseWalletLiveBrowserMessage, remoteInput, WALLET_LIVE_BROWSER_VERSION } from './wallet-live-browser.js';
+import { agreeBrowserChannelVersion, clipboardReply, parseWalletLiveBrowserMessage, remoteInput, WALLET_LIVE_BROWSER_VERSION, type BrowserChannelVersion } from './wallet-live-browser.js';
 
 /** The wallet item selected by the owner, checked again by the host before reserving the tab. */
 export type WalletTarget = { kind: 'request'; id: string; step: number } | { kind: 'record'; id: string };
@@ -353,7 +353,7 @@ export class WalletLive {
         if (e.socket || e.reason || e.desktop || !e.binding.tab.authorized(e.grant)) return refuseUpgrade(socket, 409, 'Conflict');
         if (Date.now() >= e.attachBy || request.headers['sec-websocket-protocol'] !== api.LIVE_CHANNEL_SUBPROTOCOL)
             return refuseUpgrade(socket, 403, 'Forbidden');
-        let version: 1 | 2 | undefined,
+        let version: BrowserChannelVersion | undefined,
             visible = false,
             seq = 0,
             width = 1280,
@@ -403,7 +403,7 @@ export class WalletLive {
             return ++inputCount <= api.MAX_LIVE_INPUT_PER_S;
         };
         const navigateStatus = (navigation: RemoteTabNavigation = NO_NAVIGATION) => {
-            if (version !== WALLET_LIVE_BROWSER_VERSION || (lastNavigation?.canGoBack === navigation.canGoBack && lastNavigation?.canGoForward === navigation.canGoForward)) return;
+            if ((version ?? 0) < WALLET_LIVE_BROWSER_VERSION || (lastNavigation?.canGoBack === navigation.canGoBack && lastNavigation?.canGoForward === navigation.canGoForward)) return;
             lastNavigation = navigation;
             send({ type: 'navigation', ...navigation });
         };
@@ -440,7 +440,7 @@ export class WalletLive {
                 }
                 const tab = e.popup ?? root;
                 const grant = e.popup ? e.popupGrant! : e.grant;
-                const browserChrome = version === WALLET_LIVE_BROWSER_VERSION;
+                const browserChrome = version !== undefined && version >= WALLET_LIVE_BROWSER_VERSION;
                 if (!active() || e.busy || e.desktop || !authorized() || !visible || generation !== frameGeneration) return;
                 if (browserChrome) await tab.remoteResize(grant, desiredWidth, desiredHeight);
                 if (!active() || e.busy || e.desktop || !authorized() || !visible || generation !== frameGeneration) return;
@@ -492,7 +492,7 @@ export class WalletLive {
             if (!m) return this.finish(e, 'protocol-error');
             if (!version) {
                 if (m.type !== 'hello') return this.finish(e, 'protocol-error');
-                version = m.versions.includes(WALLET_LIVE_BROWSER_VERSION) ? WALLET_LIVE_BROWSER_VERSION : m.versions.includes(1) ? 1 : undefined;
+                version = agreeBrowserChannelVersion(m.versions);
                 if (!version) return this.finish(e, 'protocol-error');
                 e.tabReady = true;
                 send({ type: 'hello', version });
@@ -524,7 +524,7 @@ export class WalletLive {
                         return;
                     }
                     if (e.desktop) return;
-                    if (version === WALLET_LIVE_BROWSER_VERSION) {
+                    if (version !== undefined && version >= WALLET_LIVE_BROWSER_VERSION) {
                         if (m.width !== desiredWidth || m.height !== desiredHeight) invalidateFrames();
                         desiredWidth = m.width;
                         desiredHeight = m.height;
@@ -554,6 +554,23 @@ export class WalletLive {
                         e.busy = false;
                         requestFrame();
                     }
+                    return;
+                }
+                case 'clipboard': {
+                    if (!withinInputBudget()) return this.finish(e, 'protocol-error');
+                    const shown = ackedFrames.get(m.frame);
+                    const generation = frameGeneration;
+                    const current = () => Boolean(active()) && visible && !e.busy && !e.desktop && generation === frameGeneration && authorized();
+                    if (!shown || !current()) { send(clipboardReply(m.id, { status: 'blocked' })); return; }
+                    const tab = e.popup ?? e.binding.tab;
+                    const pending = tab.remoteClipboard(e.popup ? e.popupGrant! : e.grant, shown, m.action,
+                        m.action === 'paste' ? m.text : undefined, current);
+                    const drained = pending.then(result => result.status === 'ok');
+                    e.tabInput = drained;
+                    try {
+                        const result = await pending;
+                        if (current()) send(clipboardReply(m.id, result));
+                    } finally { if (e.tabInput === drained) e.tabInput = undefined; }
                     return;
                 }
                 case 'input': {
@@ -634,7 +651,7 @@ export class WalletLive {
         e.binding.tab.remoteAttached(e.grant);
         pump = setInterval(() => {
             if (!version && Date.now() >= e.attachBy) void this.finish(e, 'not-attached');
-            else if (Date.now() - lastCaptureAt >= (version === WALLET_LIVE_BROWSER_VERSION ? 100 : 210)) requestFrame();
+            else if (Date.now() - lastCaptureAt >= (version !== undefined && version >= WALLET_LIVE_BROWSER_VERSION ? 100 : 210)) requestFrame();
         }, 55);
         pump.unref();
     }

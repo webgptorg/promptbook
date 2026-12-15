@@ -31,14 +31,21 @@ test('only the canonical trusted viewer may use the native popup and pipe', () =
 
 test('desktop IPC ignores unregistered, mismatched and subframe callers', () => {
     const ipc = new EventEmitter();
+    const handlers = new Map();
+    ipc.handle = (name, handler) => handlers.set(name, handler);
     const contents = new EventEmitter();
     const messages = [];
     const frame = { url: viewer, send: (...args) => messages.push(args) };
     contents.mainFrame = frame;
     const event = { sender: contents, senderFrame: frame };
-    const bind = installLiveBrowserIPC(ipc);
+    const bind = installLiveBrowserIPC(ipc, { readText: () => 'fixture', writeText: () => assert.fail('denied') });
     ipc.emit('project-live-browser:open', event, 1, id);
     bind(contents, { socketPath: '', token: '' });
+    contents.isFocused = () => true;
+    assert.throws(() => handlers.get('project-live-browser:read-clipboard')(event), /outside the focused viewer/);
+    ipc.emit('project-live-browser:clipboard-focus', event, true);
+    assert.throws(() => handlers.get('project-live-browser:read-clipboard')(event), /outside the focused viewer/);
+    assert.throws(() => handlers.get('project-live-browser:write-clipboard')(event, 'fixture'), /outside the focused viewer/);
     ipc.emit('project-live-browser:open', { ...event, senderFrame: { ...frame } }, 1, id);
     ipc.emit('project-live-browser:open', event, 1, 'another-id');
     ipc.emit('project-live-browser:open', event, -1, id);

@@ -20,6 +20,10 @@ function fixture(restrictedChat) {
     const session = {
         authorized: (grant) => grant === 'private', remoteAttached: () => {}, over: false, remoteResize: async () => {},
         remoteFrame: async (_, allowed) => allowed(origin) ? snapshot : {},
+        remoteClipboard: async (_, shown, action, text, current) => {
+            if (shown.loader !== snapshot.loader || !current()) return { status: 'blocked' };
+            return action === 'copy' ? { status: 'ok', text: 'žluťoučký\nřádek' } : { status: text === 'řádek' ? 'ok' : 'unavailable' };
+        },
         remoteInput: async (_, shown, _method, _params, current) => {
             if (shown.loader !== snapshot.loader || !current()) return false;
             history.push(['input']);
@@ -140,6 +144,27 @@ test('App WebSocket refuses unacknowledged input and detaches on a dropped conne
     await reloaded.wait((chunk) => chunk.toString().startsWith('HTTP/1.1 101'));
     reloaded.send({ type: 'hello', versions: [2, 1] });
     await reloaded.wait((chunk) => chunk.toString().includes('"mode":"controlling"'));
+});
+
+test('v3 clipboard is available only to the controlling, attached viewer on an acknowledged frame', async (t) => {
+    const { call, live } = fixture();
+    t.after(() => live.close());
+    const controlling = (await call('controlBrowserTab', owner, { tabId: 'tab' }, { expectedRequestId: 'help-1' })).data;
+    const client = viewer(live, controlling.id, () => owner);
+    t.after(() => client.socket.destroy());
+    client.send({ type: 'hello', versions: [3, 2, 1] });
+    client.send({ type: 'view', width: 640, height: 480, visible: true });
+    await client.wait(chunk => chunk[0] === 0x82);
+    client.send({ type: 'clipboard', action: 'copy', frame: 1, id: 1 });
+    await client.wait(chunk => chunk.toString().includes('"id":1,"status":"blocked"'));
+    client.send({ type: 'frame-ack', seq: 1 });
+    client.send({ type: 'clipboard', action: 'paste', frame: 1, id: 2, text: 'řádek' });
+    await client.wait(chunk => chunk.toString().includes('"id":2,"status":"ok"'));
+    client.send({ type: 'clipboard', action: 'copy', frame: 1, id: 3 });
+    await client.wait(chunk => chunk.toString().includes('"id":3,"status":"ok"'));
+    await call('handBackBrowserTab', owner, { sessionId: controlling.id });
+    client.send({ type: 'clipboard', action: 'copy', frame: 1, id: 4 });
+    await client.wait(chunk => chunk.toString().includes('"id":4,"status":"blocked"'));
 });
 
 test('viewer never passing its attach window detaches without a positive handoff, explicit give up is distinct', async (t) => {

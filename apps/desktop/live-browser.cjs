@@ -66,11 +66,12 @@ function endPipeViewer(endpoint, id) {
 }
 
 /** Attaches bounded IPC only to registered project views and their dedicated native windows. */
-function installLiveBrowserIPC(ipcMain) {
+function installLiveBrowserIPC(ipcMain, clipboard) {
     const views = new Map();
     const disconnect = (view) => {
         const channel = view.channel;
         view.channel = undefined;
+        view.clipboardFocus = false;
         channel?.transport.close();
     };
     const currentView = (event) => {
@@ -101,9 +102,38 @@ function installLiveBrowserIPC(ipcMain) {
         const view = currentView(event);
         if (view?.channel && view.channel.serial === serial && view.channel.frame === event.senderFrame) disconnect(view);
     });
+    // Do not widen the project's denied browser permissions. These calls are available only in the registered,
+    // focused main-frame viewer, with an attached live channel and the remote canvas focused.
+    ipcMain.on('project-live-browser:clipboard-focus', (event, focused) => {
+        const view = currentView(event);
+        if (view) view.clipboardFocus = focused === true;
+    });
+    const clipboardView = (event) => {
+        const view = currentView(event);
+        return view?.clipboardFocus && view.channel && event.sender.isFocused() &&
+            view.channel.frame === event.senderFrame && viewerSession(event.senderFrame.url) === view.channel.id;
+    };
+    ipcMain.handle('project-live-browser:read-clipboard', (event) => {
+        if (!clipboardView(event)) throw new Error('Clipboard access outside the focused viewer.');
+        const text = clipboard.readText();
+        if (Buffer.byteLength(text) > MAX_INPUT) throw new Error('clipboard-too-large');
+        return text;
+    });
+    ipcMain.handle('project-live-browser:write-clipboard', (event, text) => {
+        if (!clipboardView(event) || typeof text !== 'string' || Buffer.byteLength(text) > MAX_INPUT)
+            throw new Error('Clipboard access outside the focused viewer or invalid text.');
+        clipboard.writeText(text);
+    });
     return (contents, endpoint, popup = false) => {
-        const view = { endpoint, popup, channel: undefined };
+        const view = { endpoint, popup, channel: undefined, clipboardFocus: false };
         views.set(contents, view);
+        // The macOS Edit menu otherwise consumes Cmd+C/V before the canvas receives keydown. Keep normal
+        // native edit accelerators when the virtual address field (or another local control) has focus.
+        contents.on('before-input-event', (_event, input) => {
+            const shortcut = (input.control !== input.meta) && !input.shift && !input.alt &&
+                ['c', 'v'].includes(input.key.toLowerCase());
+            contents.setIgnoreMenuShortcuts(Boolean(view.clipboardFocus && view.channel && shortcut));
+        });
         // A reload closes the transport only. The previous window and engine session can both stay open.
         contents.on('did-start-navigation', (event) => { if (event.isMainFrame && !event.isSameDocument) disconnect(view); });
         contents.on('did-navigate-in-page', (_event, target, isMainFrame) => {
