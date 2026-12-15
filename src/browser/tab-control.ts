@@ -251,16 +251,27 @@ function protectInputsScript(): string {
 /**
  * The selected text of the page or of its focused text field (never a password field).
  */
-function selectionScript(): string {
+function selectionScript(maxLength = Infinity): string {
     return `(() => {
-  let active = document.activeElement;
-  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  const limit = ${maxLength};
+  let doc = document;
+  let active = doc.activeElement;
+  while (active) {
+    if (active.shadowRoot?.activeElement) { active = active.shadowRoot.activeElement; continue; }
+    if (active.tagName === 'IFRAME' || active.tagName === 'FRAME') {
+      if (!active.contentDocument) return '';
+      doc = active.contentDocument;
+      active = doc.activeElement;
+      continue;
+    }
+    break;
+  }
   if (active?.tagName === 'INPUT' && (active.type === 'password' || /one-time-code|current-password|new-password|cc-number|cc-csc/i.test(active.autocomplete || ''))) return '';
   if (active && (active.tagName === 'TEXTAREA' || (active.tagName === 'INPUT' && /^(text|search|url|tel|email|number|)$/i.test(active.type || '')))) {
     const start = active.selectionStart ?? 0, end = active.selectionEnd ?? 0;
-    return String(active.value || '').slice(start, end);
+    return String(active.value || '').slice(start, Math.min(end, start + limit));
   }
-  return String(getSelection() || '');
+  return String(doc.getSelection() || '').slice(0, limit);
 })()`;
 }
 
@@ -610,7 +621,7 @@ export class TabControlSession {
                 if (text) await this.link.send('Input.insertText', { text }, sessionId);
                 return { status: 'ok' };
             }
-            const result = await this.link.send('Runtime.evaluate', { expression: selectionScript(), returnByValue: true }, sessionId);
+            const result = await this.link.send('Runtime.evaluate', { expression: selectionScript(4097), returnByValue: true }, sessionId);
             const selected = (result.result as { value?: unknown } | undefined)?.value;
             if (!(await valid())) return { status: 'blocked' };
             return typeof selected === 'string' ? { status: 'ok', text: selected } : { status: 'unavailable' };
