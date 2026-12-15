@@ -12,6 +12,8 @@
 
 # Unreleased
 
+- Record the 0.119.0-101 release-video access recovery: the saved ElevenLabs owner login and provider alternatives did not restore access to the required narration voice; publication remains blocked.
+
 - Show what Chatter's brief means for the project: results, material delays, next steps and concrete requests for the owner. Routine Promptbook repairs and diagnostics stay in the detailed views.
 
 - Keep the Windows title-bar icon in sync with theme changes in dedicated live-browser windows.

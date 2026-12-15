@@ -1,6 +1,15 @@
 # 0.119.0-101 discovery status
 
-State: queued for production. No upload or publication performed by discovery.
+State: production blocked on authenticated access to the authorized ElevenLabs voice. No video upload or publication is recorded for this version.
+
+## Recovery check - 2026-12-15
+
+- Reopened https://elevenlabs.io/app/sign-in following the owner's feedback that a login was added to Wallet. Wallet found two saved site logins. Selected the previously verified owner account `me@pavolhejny.com`; Wallet reported that ElevenLabs rejected it.
+- Checked provider alternatives without creating an account or granting permissions. Google returned `Unable to sign in`. Apple reached `appleid.apple.com`; Wallet had no applicable login there and credentials from its related Apple Store entry were not transferred. ElevenLabs SSO returned `SSO is not configured for this account`.
+- Community consultation confirmed no recorded access resolution or usable narration; the authorized voice remains exactly `Pavol Hejny 20206`, with stable voice ID and availability still unverified. Preserve its existing protected access request `bd226af120`; do not substitute a voice.
+- Updated the existing logical login action `act-nukmn4sxw6` with the observed failed recovery. See `actions/2026-11-23-release-video-0-119-0-101/2026-11-23-1651-sign-in-with-saved-wallet-login-elevenlabs.md`.
+- Inspected the immutable diff `v0.119.0-98..v0.119.0-101`: implementation adds local license-usage diagnostics in `src/app/license-usage.ts`, exposed through the App connection view. This is source inspection only; no released CLI demonstration or footage was produced in this recovery attempt.
+- Studio content and watch-page verification have not been performed in this attempt. Before any future upload, repeat the complete duplicate audit and verify the personal channel ID. No publication, processing, playback-quality or copyright-check claim is made.
 
 - Owning task: {Publish the Promptbook 0.119.0-101 release video — 2026-11-23 14:23:52}, tasks/2026-11-23-release-video-0-119-0-101.book. Reuse this task in pending, failed or waiting states.
 - Registry check: 2026-11-23T13:18:13.064Z, https://registry.npmjs.org/ptbk; all 927 published versions retained for semantic ordering and predecessor selection.
