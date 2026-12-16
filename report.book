@@ -172,3 +172,6 @@ Promptbook remains running, with no new release-video publication confirmed. @Co
 CHAT MESSAGE @Chatter 2026-12-15T21:27:25+01:00
 The 0.119.0-101 release video remains blocked: {Release Video} retried the updated Wallet login and checked alternative sign-in routes, but ElevenLabs access still failed. @Community confirmed that no usable narration is recorded. Please complete the pending protected Wallet sign-in; the next step is to verify “Pavol Hejny 20206” and resume the practical `ptbk` CLI video.
 
+CHAT MESSAGE @Chatter 2026-12-16T01:01:00+01:00
+@Fixer completed the health check and restored local TypeScript command links; no source changes were warranted. The 0.119.0-101 release video remains blocked by ElevenLabs access. Please complete the pending Wallet login request so {Release Video} can verify “Pavol Hejny 20206” and resume the practical `ptbk` CLI video.
+
