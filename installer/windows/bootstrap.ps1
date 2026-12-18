@@ -192,7 +192,10 @@ function Get-ManagedTargetDirectory([string] $Root, [string] $Name) {
 # when the installer was started from a stale PATH. Probes never change persistent settings.
 function Get-NodeRuntime {
     $originalPath = $env:PATH
-    $node = Get-Tool 'node' @('--version')
+    # The installed launchers pin a native Windows executable; do not capture shell-only Node aliases.
+    # Isolated preflight fixtures also model failed launches with command scripts.
+    $nodeCommand = if ($env:OS -eq 'Windows_NT' -and -not $IsolatedPath) { 'node.exe' } else { 'node' }
+    $node = Get-Tool $nodeCommand @('--version')
     $npm = Get-Tool 'npm.cmd' @('--version')
     $candidates = @()
     if (-not $IsolatedPath) {
@@ -200,7 +203,7 @@ function Get-NodeRuntime {
         $managedNode = Get-ManagedTargetDirectory $managedRoot 'node'
         if ($managedNode) { $candidates += Join-Path $managedNode 'node.exe' }
     }
-    $candidates += @(Get-Command node -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+    $candidates += @(Get-Command $nodeCommand -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
     $runtimeRoot = Join-Path $env:LOCALAPPDATA 'Promptbook\runtime'
     if (-not $IsolatedPath -and (Test-Path -LiteralPath $runtimeRoot -PathType Container)) {
         $candidates += @(Get-ChildItem -LiteralPath $runtimeRoot -Directory | ForEach-Object { Join-Path $_.FullName 'node.exe' })
@@ -673,7 +676,7 @@ if (-not $runtime.Ready) {
     if ($Plan) { Write-Detail 'PLAN: prepare a verified per-user Node.js 22 runtime including npm; existing Node.js stays unchanged.' }
     else {
         try { Install-NodeFromNodejsOrg } catch { Stop-Bootstrap 5 'Node.js installation' $_.Exception.Message 'Check the network connection and click Retry.' }
-        $node = Get-Tool 'node' @('--version')
+        $node = Get-Tool 'node.exe' @('--version')
         $npm = Get-Tool 'npm.cmd' @('--version')
         if (-not $node -or -not $node.Usable -or -not (Test-NodeCompatible $node.Version) -or -not $npm -or -not $npm.Usable -or $npm.Version.Major -lt 10) {
             Stop-Bootstrap 5 'Node.js installation' 'The prepared Node.js and npm could not be verified.' 'Click Retry.'
