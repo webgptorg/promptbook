@@ -18,11 +18,11 @@ function createWindowsIcons(directory, theme) {
     }
 
     /** Updates just the native surfaces whose selected image changed. */
-    function refresh(tray, entries) {
+    function refresh(tray, windows) {
         const next = current();
         if (previous?.tray !== next.tray) tray.setImage(next.tray);
         if (previous?.window !== next.window) {
-            for (const { window } of entries) {
+            for (const window of windows) {
                 if (!window.isDestroyed()) window.setIcon(next.window);
             }
         }

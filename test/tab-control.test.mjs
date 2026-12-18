@@ -133,7 +133,7 @@ test('live tab control: one tab is reserved for the user across engines of the p
     assert.match(taskTabs, new RegExp(`^u ${target}  \\(controlled by the user\\)$`, 'm'), 'the tab is listed without its address or title');
     await waitFor(async () => (await other.tabs()).includes(`u ${target}`), { timeoutMs: 5_000, message: 'the other engine to see the reservation' });
     await assert.rejects(other.tab('select', target), /controlled by the user/, 'another engine cannot take the tab');
-    await assert.rejects(other.protocol('Target.attachToTarget', { targetId: target, flatten: true }, 'browser'), /a tab the user controls/, 'nor attach to it over DevTools');
+    await assert.rejects(other.protocol('Target.attachToTarget', { targetId: target, flatten: true }, 'browser'), /can reach a protected browser session/, 'nor attach to it over DevTools');
     await assert.rejects(new TabControls({ onChange: () => undefined, log: () => undefined }).open({ browser: b.instance('shared'), target, purpose: 'browse' }), /already controlled/, 'one controlling surface only');
     assert.match(await other.open(url('/beta2')), /Page \/beta2/, 'independent tabs keep working');
 

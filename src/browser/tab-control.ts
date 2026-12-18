@@ -121,6 +121,8 @@ export type SignInCandidate = { readonly origin: string; readonly username: stri
  * @private browser tab control
  */
 export type TabControlWallet = {
+    /** Further identity providers whose submitted or chosen account identifies the user (beside `SIGN_IN_PROVIDERS`). */
+    readonly providers?: ReadonlySet<string>;
     readonly request: string;
     readonly step?: number;
     readonly record?: string;
@@ -136,6 +138,22 @@ export type TabControlWallet = {
     /** Whether the request was settled meanwhile by another route, in the user's words (nothing while it is pending). */
     readonly settled?: () => string | undefined;
 };
+
+/**
+ * Identity providers a website sign-in may continue at. Only these may show up in a private sign-in besides the
+ * requested service, and only an account submitted or chosen at one of them can stand for the requested account.
+ *
+ * @private Wallet
+ */
+export const SIGN_IN_PROVIDERS: ReadonlySet<string> = new Set([
+    'https://accounts.google.com',
+    'https://appleid.apple.com',
+    'https://account.apple.com',
+    'https://login.microsoftonline.com',
+    'https://login.live.com',
+    'https://github.com',
+    'https://www.facebook.com',
+]);
 
 /**
  * Name of the isolated world holding Wallet's login-form evidence capture (invisible to page scripts).
@@ -182,6 +200,14 @@ function evidenceScript(): string {
   if (window.top !== window || window.__ptbkEvidence) return;
   window.__ptbkEvidence = true;
   const report = (value) => { try { ${EVIDENCE_BINDING}(JSON.stringify(value)); } catch {} };
+  // An account chosen from a provider's list instead of being typed: the one email address of the clicked item.
+  const choose = (target) => {
+    const item = target && target.closest && target.closest('[data-identifier], [data-email], [role=link], [role=button], li, button, a');
+    if (!item) return;
+    const text = item.getAttribute('data-identifier') || item.getAttribute('data-email') || (item.innerText || '').slice(0, 2000);
+    const emails = [...new Set((text.match(/[^\\s<>()"',;:]+@[^\\s<>()"',;:]+\\.[^\\s<>()"',;:]+/g) || []).map((email) => email.toLowerCase()))];
+    if (emails.length === 1) report({ origin: location.origin, chosen: emails[0] });
+  };
   const textual = (input) => ['text', 'email', 'tel', ''].includes((input.getAttribute('type') || '').toLowerCase());
   const capture = (scope) => {
     const root = scope && scope.querySelectorAll ? scope : document;
@@ -199,7 +225,7 @@ function evidenceScript(): string {
   };
   document.addEventListener('submit', (event) => capture(event.target), true);
   document.addEventListener('keydown', (event) => { if (event.key === 'Enter' && event.target && event.target.tagName === 'INPUT') capture(event.target.form || document); }, true);
-  document.addEventListener('click', (event) => { const button = event.target && event.target.closest && event.target.closest('button, input[type=submit], [role=button]'); if (button) capture(button.form || button.closest('form') || document); }, true);
+  document.addEventListener('click', (event) => { const button = event.target && event.target.closest && event.target.closest('button, input[type=submit], [role=button]'); if (button) capture(button.form || button.closest('form') || document); choose(event.target); }, true);
 })()`;
 }
 
@@ -225,14 +251,27 @@ function protectInputsScript(): string {
 /**
  * The selected text of the page or of its focused text field (never a password field).
  */
-function selectionScript(): string {
+function selectionScript(maxLength = Infinity): string {
     return `(() => {
-  const active = document.activeElement;
+  const limit = ${maxLength};
+  let doc = document;
+  let active = doc.activeElement;
+  while (active) {
+    if (active.shadowRoot?.activeElement) { active = active.shadowRoot.activeElement; continue; }
+    if (active.tagName === 'IFRAME' || active.tagName === 'FRAME') {
+      if (!active.contentDocument) return '';
+      doc = active.contentDocument;
+      active = doc.activeElement;
+      continue;
+    }
+    break;
+  }
+  if (active?.tagName === 'INPUT' && (active.type === 'password' || /one-time-code|current-password|new-password|cc-number|cc-csc/i.test(active.autocomplete || ''))) return '';
   if (active && (active.tagName === 'TEXTAREA' || (active.tagName === 'INPUT' && /^(text|search|url|tel|email|number|)$/i.test(active.type || '')))) {
     const start = active.selectionStart ?? 0, end = active.selectionEnd ?? 0;
-    return String(active.value || '').slice(start, end);
+    return String(active.value || '').slice(start, Math.min(end, start + limit));
   }
-  return String(getSelection() || '');
+  return String(doc.getSelection() || '').slice(0, limit);
 })()`;
 }
 
@@ -297,6 +336,10 @@ export class TabControlSession {
     private candidate?: SignInCandidate;
     private candidateAt = 0;
     private signedInAs?: string;
+    /** The account last submitted or chosen at an identity provider during this sign-in (nonsecret, in memory only). */
+    private providerAccount?: string;
+    /** A provider popup reports its account to the sign-in tab that opened it and keeps nothing itself. */
+    private reportAccount?: (origin: string, account: string) => void;
     private pendingUsername?: { readonly origin: string; readonly username: string };
     private sawLoginForm = false;
     private signIn?: { detected: boolean; origin?: string };
@@ -417,7 +460,12 @@ export class TabControlSession {
     /** Reserve one direct child using the same profile-wide exclusion as the original sign-in tab. */
     public async openSignInPopup(target: string): Promise<TabControlSession> {
         if (!(await this.signInPopups()).some(popup => popup.targetId === target)) throw new PtbkError('The sign-in popup closed.', {kind: 'not-found'});
-        return TabControlSession.open({browser:this.browser, target, purpose:'browse', host:this.host});
+        const popup = await TabControlSession.open({browser:this.browser, target, purpose:'browse', host:this.host});
+        if (this.wallet && popup.sessionId) {
+            popup.reportAccount = (origin, account) => this.noteProviderAccount(origin, account);
+            await popup.installEvidence(popup.sessionId);
+        }
+        return popup;
     }
 
     /** Return the current main document identity directly from Chrome, including across cross-origin redirects. */
@@ -552,6 +600,35 @@ export class TabControlSession {
         if (method === 'Input.dispatchMouseEvent') await this.dispatchMouse(params, this.sessionId);
         else await this.link.send(method, params, this.sessionId);
         return true;
+    }
+
+    /**
+     * Transfer only explicit plain text for the current remote controller and displayed document.
+     * Never touch the engine OS clipboard. Check the grant and document again before returning selection text.
+     */
+    public async remoteClipboard(grant: string, shown: { origin: string; loader: string }, action: 'copy' | 'paste', text: string | undefined, current: () => boolean): Promise<{ status: 'ok' | 'blocked' | 'unavailable'; text?: string }> {
+        const sessionId = this.sessionId;
+        if (!sessionId || !this.authorized(grant) || this.stateValue !== 'controlled' || this.handingBack || !current()) return { status: 'blocked' };
+        const valid = async () => {
+            const doc = await this.remoteDocument();
+            return !this.handingBack && this.stateValue === 'controlled' && this.sessionId === sessionId &&
+                this.authorized(grant) && current() && doc?.origin === shown.origin && doc.loader === shown.loader;
+        };
+        try {
+            if (!(await valid())) return { status: 'blocked' };
+            this.viewerSeenAt = Date.now();
+            if (action === 'paste') {
+                if (text) await this.link.send('Input.insertText', { text }, sessionId);
+                return { status: 'ok' };
+            }
+            const result = await this.link.send('Runtime.evaluate', { expression: selectionScript(4097), returnByValue: true }, sessionId);
+            const selected = (result.result as { value?: unknown } | undefined)?.value;
+            if (!(await valid())) return { status: 'blocked' };
+            return typeof selected === 'string' ? { status: 'ok', text: selected } : { status: 'unavailable' };
+        } catch {
+            // The CDP result and request may contain clipboard data. Never log the exception.
+            return { status: 'unavailable' };
+        }
     }
 
     /** The shared view. */
@@ -716,13 +793,17 @@ export class TabControlSession {
 
     /** A credential submitted on the website (kept only while it can become an offer). */
     private evidence(payload: string): void {
-        let value: { origin?: string; username?: string; password?: string };
+        let value: { origin?: string; username?: string; password?: string; chosen?: string };
         try {
             value = JSON.parse(payload) as typeof value;
         } catch {
             return;
         }
         if (typeof value.origin !== 'string' || !/^https?:/.test(value.origin)) return;
+        const account = value.chosen || value.username;
+        if (typeof account === 'string' && account) (this.reportAccount ?? ((origin, name) => this.noteProviderAccount(origin, name)))(value.origin, account);
+        // A popup is only followed for its account: whatever password was entered there is dropped here.
+        if (this.reportAccount || value.chosen) return;
         if (typeof value.password !== 'string' || !value.password) {
             if (typeof value.username === 'string' && value.username) this.pendingUsername = { origin: value.origin, username: value.username.slice(0, 320) };
             return;
@@ -735,6 +816,12 @@ export class TabControlSession {
             this.offer = undefined;
             this.changed();
         }
+    }
+
+    /** Remembers who the user signs in as at a known identity provider; the latest submission or choice counts. */
+    private noteProviderAccount(origin: string, account: string): void {
+        if (this.over || !this.wallet || !(SIGN_IN_PROVIDERS.has(origin) || this.wallet.providers?.has(origin))) return;
+        this.providerAccount = account.trim().slice(0, 320).toLowerCase();
     }
 
     /** Periodic duties: the viewer lease and Wallet's sign-in detection. */
@@ -1224,21 +1311,24 @@ export class TabControlSession {
         const submitted = this.candidate ?? this.pendingUsername;
         const account = this.signedInAs || (submitted && serviceMatches(submitted.origin, origin) ? submitted.username : undefined);
         if (wallet.account && !(account && account.toLowerCase() === wallet.account.toLowerCase())) {
-            // The request names an account: the signed-in page must show it when no submitted username proves it.
+            // The request names an account: the signed-in page must show it when no submitted username proves it. After
+            // a sign-in through an identity provider many services show no address at all; then the account used at the
+            // provider proves it, unless the page shows some other address.
+            const viaProvider = this.sawLoginForm && this.providerAccount === wallet.account.toLowerCase();
             const expected = JSON.stringify(wallet.account.toLowerCase());
             const expression = `(() => {
                 const expected = ${expected};
                 const text = (document.body?.innerText || '').slice(0, 200000).toLowerCase();
                 const part = char => !!char && /[\\p{L}\\p{N}\\p{M}_.@+%-]/u.test(char);
                 for (let at = text.indexOf(expected); at >= 0; at = text.indexOf(expected, at + expected.length)) {
-                    if (!part(text[at - 1]) && !part(text[at + expected.length])) return true;
+                    if (!part(text[at - 1]) && !part(text[at + expected.length])) return 'expected';
                 }
-                return false;
+                return /[^\\s@]+@[^\\s@]+\\.[^\\s@]+/.test(text) ? 'other' : 'none';
             })()`;
             const match = account ? undefined : await this.link.send('Runtime.evaluate', { expression, returnByValue: true }, this.sessionId).catch(() => undefined);
-            const shown = (match?.result as {value?:unknown} | undefined)?.value === true;
-            if (!shown) {
-                this.problem = `Wallet could not confirm that ${origin} is signed in as ${wallet.account}; a different account does not satisfy the request.`;
+            const shown = (match?.result as {value?:unknown} | undefined)?.value;
+            if (shown !== 'expected' && !(shown === 'none' && viaProvider)) {
+                this.problem = `Wallet could not confirm that ${origin} is signed in as ${wallet.account}; a different account does not satisfy the request. Open a page that shows the signed-in account (for example its profile or settings), then return the tab again.`;
                 return undefined;
             }
             return { origin, account: wallet.account };
@@ -1254,14 +1344,14 @@ export class TabControlSession {
      * Ends the user's use of the tab without handing it back: the tab closes (its work is not resumed and no agent
      * takes it), the profile's cookies stay, and a Wallet request keeps waiting.
      */
-    public async endUse(): Promise<TabControlView> {
+    public async endUse(reason = 'You ended your use of the tab; it was closed and not handed back to the agent.'): Promise<TabControlView> {
         if (this.over) return this.view();
         this.viewer = 'detached';
         await this.stopScreencast();
         this.candidate = undefined;
         this.offer = undefined;
         await this.link.send('Target.closeTarget', { targetId: this.targetId }).catch(() => undefined);
-        await this.release('You ended your use of the tab; it was closed and not handed back to the agent.', 'ended');
+        await this.release(reason, 'ended');
         return this.view();
     }
 
@@ -1288,6 +1378,7 @@ export class TabControlSession {
         this.candidate = undefined;
         this.pendingUsername = undefined;
         this.signedInAs = undefined;
+        this.providerAccount = undefined;
         this.offer = undefined;
         for (const unsubscribe of this.unsubscribe.splice(0)) unsubscribe();
         const sessionId = this.sessionId;

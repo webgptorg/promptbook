@@ -952,6 +952,12 @@ export class ServiceHost {
                 return await agenda.checkEngineUpdate();
             case 'update-install':
                 return await agenda.requestEngineUpdate();
+            case 'update-prioritize': {
+                const { version } = params;
+                if (typeof version !== 'string' || !version) throw new PtbkError('update-prioritize needs a pending engine version.', { kind: 'usage' });
+                const applied = await agenda.prioritizeEngineUpdate(version);
+                return { applied, version, outcome: applied ? `Prioritized the update to ptbk ${version}. It will run at the next safe opportunity.` : 'This update can no longer be prioritized.' };
+            }
             case 'update-policy':
                 if (typeof params.isAutoUpdateEnabled !== 'boolean') throw new PtbkError('update-policy needs a boolean isAutoUpdateEnabled.', { kind: 'usage' });
                 await agenda.setAutoUpdate(params.isAutoUpdateEnabled);

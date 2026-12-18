@@ -1602,6 +1602,9 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                         .action('update-install')
                         .then(({ outcome }) => notify(outcome))
                         .catch((error: unknown) => notify(`Failed: ${errorMessage(error)}`));
+                } else if (key === 'n' && update.canPrioritize && update.target) {
+                    notify(`Prioritizing the update to ptbk ${update.target}…`);
+                    void runAction('update-prioritize', { version: update.target });
                 }
                 return;
             }

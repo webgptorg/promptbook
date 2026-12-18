@@ -1,3 +1,7 @@
+- Let an operator prioritize the pending engine update in Settings. It takes the next safe maintenance slot after active work finishes and keeps the configured update policy.
+
+- Add explicit Ctrl/Cmd+C and Ctrl/Cmd+V text transfer for the App remote browser and native desktop viewer. Negotiate live channel v3, preserve v1/v2 navigation/input compatibility, and keep transfer contents out of logs, session state and the agent's tools.
+
 - Complete first-owner setup in the browser tab that paired the project, even when the installer runs over SSH or in PowerShell. The terminal still prints a fallback link and QR code.
 
 - Ask what Promptbook should help with during project setup, show an example and make it clear that a description is optional. The App and Console review show what will happen on confirmation without repeating the project name and folder.
@@ -11,6 +15,21 @@
 - An owner can explicitly switch a private Wallet sign-in to the primary desktop of a supported interactive engine host. Returning from the desktop goes back to the same reserved tab. Only a separate, verified tab hand-back can complete a pending login.
 
 # Unreleased
+
+- Record the 0.119.0-101 release-video access recovery: the saved ElevenLabs owner login and provider alternatives did not restore access to the required narration voice; publication remains blocked.
+- Check for task continuations before idle harness maintenance when a Wallet request, chat reply, browser handoff or prerequisite task clears the wait. Retry routing immediately when refreshing the tools restores a usable route.
+
+- Show what Chatter's brief means for the project: results, material delays, next steps and concrete requests for the owner. Routine Promptbook repairs and diagnostics stay in the detailed views.
+
+- Keep the Windows title-bar icon in sync with theme changes in dedicated live-browser windows.
+
+- Continue unattended work sooner after a failure. A task stopped by a provider outage or a crashed harness is tried again at least every hour instead of waiting up to a day, and a task that failed only because other work kept its files continues about a minute after the files are released.
+
+- Tell the chat a task was requested in when the task fails for now: its agent writes once what went wrong and when it tries again, so the work no longer stops without notice. No reply is needed.
+
+- Do not close a website sign-in opened from the App's Wallet after two minutes without input. Reading a code from a mailbox or approving on a phone no longer throws the started sign-in away; it stays open for up to ten minutes. When the engine does end it, the log says why instead of claiming that you ended it.
+
+- Accept a sign-in through Google, Apple, Microsoft, GitHub or Facebook on services that do not show your email address. The account you enter or choose at the provider now confirms the requested account. A different account, or another address shown by the service, is still refused, and the Console says how to show the right account.
 
 - Update a busy engine without waiting for its queue to empty. After six hours of a pending automatic update, let work already in progress settle, hold new starts, and resume the queue after the verified restart. Show why the update is still waiting.
 - Give older ready work a regular turn even while new high-priority tasks keep arriving. Configured priorities and agent/file ownership stay in effect.

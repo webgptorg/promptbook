@@ -7,6 +7,7 @@ export type MemberContext = { readonly access: AccessStore; readonly actor: Acto
 /** Actions audited on permission and step-up refusals. @private App API */
 export const MEMBER_ACTIONS: Readonly<Record<string, { readonly action: string; readonly kind?: string; readonly param?: string }>> = {
     checkForUiUpdate: { action: 'updates.ui-check' },
+    prioritizeEngineUpdate: { action: 'updates.engine-prioritize' },
     startAiToolSignIn: { action: 'ai-tool.sign-in.start', kind: 'ai-tool', param: 'aiToolId' },
     signOutAiTool: { action: 'ai-tool.sign-out', kind: 'ai-tool', param: 'aiToolId' },
     approveAccessRequest: { action: 'access-request.approve', kind: 'access-request', param: 'accessRequestId' },

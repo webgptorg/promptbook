@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorMessage, PtbkError } from '../common/errors.js';
 import { pathExists, readJsonIfExists, writeJsonAtomic } from '../common/fs.js';
+import { Mutex } from '../common/mutex.js';
 import { compareVersions } from '../common/semver.js';
 import { ENGINE_VERSION, detectInstallation, type InstallationInfo } from '../common/version.js';
 import { interpretConfig, readProjectConfigFile, updatePolicyOf } from '../project/config.js';
@@ -35,6 +36,9 @@ export const ENGINE_UPDATE_DEFINITION = 'Engine self-update';
  * @private engine self-update
  */
 export const ENGINE_UPDATE_PRIORITY = -1_000_000;
+
+/** Priority shown while the operator's selected release has the next maintenance slot. */
+const PRIORITIZED_UPDATE_PRIORITY = Number.MAX_SAFE_INTEGER;
 
 /**
  * First release lookup after the engine starts (startup stays cheap).
@@ -134,6 +138,8 @@ type EngineUpdateRecord = {
     readonly nextLookupAt?: string;
     /** When this target appeared, retained separately from the age of the continuous offer. */
     readonly discoveredAt?: string;
+    /** Exact release given the next safe maintenance slot by an operator. */
+    readonly prioritizedTarget?: string;
     /** One age per uninterrupted automatic offer, even when npm publishes a different target. */
     readonly pending?: { readonly from: string; readonly since: string };
     /**
@@ -183,6 +189,10 @@ export type EngineUpdateView = {
     readonly lastOutcome?: EngineUpdateRecord['lastOutcome'];
     /** Whether this engine can run automatic updates at all (supported installation and placement). */
     readonly isSupported: boolean;
+    /** A supported pending update can be prioritized, subject to the same installation checks. */
+    readonly canPrioritize: boolean;
+    /** The selected release has priority over new background work. */
+    readonly prioritized: boolean;
 };
 
 /** Local operator's receipt for a request, not a claim that the engine already updated. @private engine self-update */
@@ -226,7 +236,8 @@ export type EngineUpdaterOptions = {
  */
 export class EngineUpdater {
     private record: EngineUpdateRecord = { version: 1 };
-    private saving: Promise<void> = Promise.resolve();
+    /** Persist lookups and operator decisions in order even when their writes overlap. */
+    private readonly stateWrites = new Mutex();
     private phase: EngineUpdatePhase = 'idle';
     /** A periodic and an impatient local caller share the same in-flight npm lookup. */
     private lookupInFlight?: Promise<void>;
@@ -256,15 +267,11 @@ export class EngineUpdater {
     /** Saves the record (a failed save is reported, the update then stays in memory only). */
     private async save(changes: Partial<Omit<EngineUpdateRecord, 'version'>>): Promise<void> {
         this.record = { ...this.record, ...changes, version: 1 };
-        const record = this.record;
-        this.saving = this.saving.then(async () => {
-            try {
-                await writeJsonAtomic(this.path, record);
-            } catch (error) {
-                this.options.log(`The engine update state could not be saved: ${errorMessage(error)}`, 'warning');
-            }
-        });
-        await this.saving;
+        try {
+            await this.stateWrites.run(() => writeJsonAtomic(this.path, this.record));
+        } catch (error) {
+            this.options.log(`The engine update state could not be saved: ${errorMessage(error)}`, 'warning');
+        }
         this.options.changed();
     }
 
@@ -369,11 +376,11 @@ export class EngineUpdater {
     }
 
     /** The current selection under the live policy and the last known published versions (compatible with the minimum). */
-    private selection(offer = false): UpdateSelection {
+    private selection(offer = false, versions = this.record.published ?? []): UpdateSelection {
         const policy = this.options.policy();
         // A release this host's Node.js cannot run is never a candidate (an older compatible one still can be).
-        const skipped = new Set(this.skippedReleases().map((entry) => entry.version));
-        const published = (this.record.published ?? []).filter((version) => !skipped.has(version));
+        const skipped = new Set(this.skippedReleases(versions).map((entry) => entry.version));
+        const published = versions.filter((version) => !skipped.has(version));
         if (!offer && this.requestedTarget && published.includes(this.requestedTarget)) {
             const requested = this.selectAdmitted([this.requestedTarget], { ...policy, isAutoUpdateEnabled: true });
             if (requested.target) return requested;
@@ -391,8 +398,8 @@ export class EngineUpdater {
     }
 
     /** Published releases skipped because they declare a Node.js requirement this engine's Node.js does not meet. */
-    private skippedReleases(): readonly { readonly version: string; readonly requirement: string; readonly node: string }[] {
-        return (this.record.incompatible ?? []).filter((entry) => entry.node === process.versions.node && (this.record.published ?? []).includes(entry.version));
+    private skippedReleases(published = this.record.published ?? []): readonly { readonly version: string; readonly requirement: string; readonly node: string }[] {
+        return (this.record.incompatible ?? []).filter((entry) => entry.node === process.versions.node && published.includes(entry.version));
     }
 
     /** One continuous automatic offer survives both newer releases and a restart into the same version. */
@@ -413,9 +420,9 @@ export class EngineUpdater {
         return Number.isFinite(since) ? since + MAINTENANCE_AFTER_MS : undefined;
     }
 
-    /** One-shot requests and continuously pending automatic offers may start a controlled drain. */
+    /** Prioritized requests and continuously pending automatic offers may start a controlled drain. */
     public get wantsWindow(): boolean {
-        return Boolean(this.requestedTarget) || (this.reserveAt ?? Infinity) <= Date.now();
+        return Boolean(this.prioritizedTarget) || (this.reserveAt ?? Infinity) <= Date.now();
     }
 
     /** Each peer observes the admission gate at its own task/chat claim boundary. */
@@ -437,12 +444,26 @@ export class EngineUpdater {
         return { skipped: `${runtime.incompatible}; it is skipped.` };
     }
 
+    /** The pending update is covered by the saved policy or an existing local one-off request. */
+    private get prioritizableTarget(): string | undefined {
+        if (this.limitation || this.record.lookupProblem) return undefined;
+        return this.selection().target;
+    }
+
+    /** The prioritized release only while it is still the pending offer. */
+    public get prioritizedTarget(): string | undefined {
+        const target = this.record.prioritizedTarget;
+        return target && target === this.prioritizableTarget ? target : undefined;
+    }
+
     /** The shared view of every client. */
     public view(): EngineUpdateView {
         const policy = this.options.policy();
         const limitation = this.limitation;
         const selection = this.selection();
         const available = this.selection(true).target;
+        const prioritizableTarget = this.prioritizableTarget;
+        const prioritized = prioritizableTarget !== undefined && prioritizableTarget === this.record.prioritizedTarget;
         const runTarget = this.active || this.phase === 'restarting' ? this.record.run?.target : undefined;
         const target = limitation ? undefined : runTarget === this.current ? undefined : runTarget ?? selection.target;
         const deferral = this.record.deferral && Date.parse(this.record.deferral.until) > Date.now() ? this.record.deferral : undefined;
@@ -472,7 +493,9 @@ export class EngineUpdater {
                     ? `ptbk ${target} waits for its automatic recheck after a failed update (${this.record.failure ?? 'unknown cause'}).`
                     : deferral
                       ? `ptbk ${target} waits: ${deferral.reason}`
-                      : `ptbk ${target} ${this.requestedTarget === target ? 'was requested once and will reserve a maintenance window' : `installs when this engine has free hands${reserveAt === undefined ? '' : `, or starts preparing a maintenance window at ${new Date(reserveAt).toISOString()}`}`}.`;
+                      : prioritized
+                        ? `ptbk ${target} has priority and installs at the next safe maintenance opportunity.`
+                        : `ptbk ${target} ${this.requestedTarget === target ? 'was requested once and installs' : 'installs'} when this engine has free hands${reserveAt === undefined ? '' : `, or starts preparing a maintenance window at ${new Date(reserveAt).toISOString()}`}.`;
         } else {
             phase = this.record.failure && this.record.lastOutcome?.outcome === 'failed' ? 'failed' : 'idle';
             reason = available ? `ptbk ${available} is available. Automatic installation is off. Use Install once in System → Engine updates.` : this.record.checkedAt ? this.selection(true).reason : 'No release lookup yet.';
@@ -487,8 +510,18 @@ export class EngineUpdater {
             installation: { scope: this.installation.scope, root: this.installation.root },
             phase,
             reason,
-            ...(progressReason ? { progress: { reason: progressReason, ...(reserveAt === undefined ? {} : { since: this.record.pending!.since, reserveAt: new Date(reserveAt).toISOString() }), ...(recheckAt ? { recheckAt } : {}), ...(phase === 'draining' && work ? { activeWork: work.active } : {}) } } : {}),
+            ...(progressReason ? {
+                progress: {
+                    reason: progressReason,
+                    ...(reserveAt === undefined ? {} : { since: this.record.pending!.since }),
+                    ...(reserveAt === undefined || prioritized ? {} : { reserveAt: new Date(reserveAt).toISOString() }),
+                    ...(recheckAt ? { recheckAt } : {}),
+                    ...(phase === 'draining' && work ? { activeWork: work.active } : {}),
+                },
+            } : {}),
             isSupported: !limitation,
+            canPrioritize: !this.replacing && !prioritized && prioritizableTarget !== undefined,
+            prioritized,
             ...(this.record.checkedAt && !this.record.lookupProblem ? { latest: available ?? this.current } : {}),
             ...(target ? { target } : {}),
             ...(available ? { available } : {}),
@@ -499,6 +532,17 @@ export class EngineUpdater {
             ...(this.record.nextAttemptAt ? { nextAttemptAt: this.record.nextAttemptAt } : {}),
             ...(this.record.lastOutcome ? { lastOutcome: this.record.lastOutcome } : {}),
         };
+    }
+
+    /** Gives the exact pending release priority over new work without polling npm or overriding the saved policy. */
+    public async prioritize(version: string): Promise<boolean> {
+        const target = this.prioritizableTarget;
+        if (!target || version !== target) return false;
+        if (version === this.record.prioritizedTarget) return true;
+        if (this.replacing) return false;
+        await this.save({ prioritizedTarget: version });
+        this.options.wake?.();
+        return true;
     }
 
     /** Queues a locally approved update on the same maintenance path as automatic updates. */
@@ -514,7 +558,7 @@ export class EngineUpdater {
         this.requestedTarget = target;
         this.options.changed();
         this.options.wake?.();
-        return { applied: true, version: target, outcome: `Queued ptbk ${this.current} → ${target}. A running engine reserves a maintenance window and lets active work settle before installing. The automatic update setting is unchanged.` };
+        return { applied: true, version: target, outcome: `Queued ptbk ${this.current} → ${target}. It installs when the engine is running and idle. The automatic update setting is unchanged.` };
     }
 
     /** A run already owns the maintenance boundary or is waiting for its replacement process. */
@@ -544,8 +588,8 @@ export class EngineUpdater {
             .reverse();
         const common = {
             ref: ENGINE_UPDATE_REF,
-            priority: ENGINE_UPDATE_PRIORITY,
-            priorityText: 'lowest (system)',
+            priority: view.prioritized ? PRIORITIZED_UPDATE_PRIORITY : ENGINE_UPDATE_PRIORITY,
+            priorityText: view.prioritized ? 'prioritized (system)' : 'lowest (system)',
             source: '',
             kind: 'engine' as const,
             // Engine-owned maintenance is supporting work of every project.
@@ -601,7 +645,13 @@ export class EngineUpdater {
     /** The next time the agenda should wake for this task (a lookup or a recheck). */
     public wakeAt(): number | undefined {
         const reserveAt = this.reserveAt;
-        const times = [this.lookupWakeAt(), reserveAt !== undefined && reserveAt > Date.now() ? reserveAt : undefined, this.record.nextAttemptAt ? Date.parse(this.record.nextAttemptAt) : undefined, this.record.deferral ? Date.parse(this.record.deferral.until) : undefined].filter((time): time is number => time !== undefined && Number.isFinite(time));
+        const now = Date.now();
+        const times = [
+            this.lookupWakeAt(),
+            reserveAt,
+            this.record.nextAttemptAt ? Date.parse(this.record.nextAttemptAt) : undefined,
+            this.record.deferral ? Date.parse(this.record.deferral.until) : undefined,
+        ].filter((time): time is number => time !== undefined && Number.isFinite(time) && time > now);
         return times.length ? Math.min(...times) : undefined;
     }
 
@@ -627,7 +677,8 @@ export class EngineUpdater {
         }
         const newer = found.versions.filter((version) => (compareVersions(version, this.current) ?? 0) > 0);
         const latest = selectUpdate(this.current, found.versions, { ...this.options.policy(), isAutoUpdateEnabled: true }).target ?? this.current;
-        await this.save({ checkedAt: new Date(now).toISOString(), published: newer, latest, lookupProblem: undefined, nextLookupAt: new Date(now + LOOKUP_INTERVAL_MS).toISOString() });
+        const prioritizedTarget = this.selection(false, newer).target === this.record.prioritizedTarget ? this.record.prioritizedTarget : undefined;
+        await this.save({ checkedAt: new Date(now).toISOString(), published: newer, latest, lookupProblem: undefined, nextLookupAt: new Date(now + LOOKUP_INTERVAL_MS).toISOString(), prioritizedTarget });
         await this.reconcilePending();
         const target = this.view().available;
         if (target && target !== previous) {
@@ -637,8 +688,7 @@ export class EngineUpdater {
     }
 
     /**
-     * Whether the update may claim its maintenance boundary now (the agenda additionally requires free hands: running,
-     * no active unit and no other eligible work).
+     * Whether maintenance can be scheduled, subject to the agenda's active-work and lifecycle boundaries.
      */
     public get isDue(): boolean {
         if (this.replacing || this.limitation) return false;
@@ -764,6 +814,10 @@ export class EngineUpdater {
                 this.phase = 'idle';
                 return;
             }
+            if (!hooks.stillFree()) {
+                this.phase = 'waiting';
+                return;
+            }
             // The release must be able to run here before anything is replaced.
             const runtime = await this.verifyRuntime(target);
             if (runtime && 'skipped' in runtime) {
@@ -836,7 +890,15 @@ export class EngineUpdater {
                 return;
             }
             this.requestedTarget = undefined;
-            await this.save({ run: { from, target, installation: this.installation.root, scope: this.installation.scope, phase: 'installing', startedAt: new Date().toISOString(), ...(this.installation.scope === 'global' ? { lease } : {}) }, deferral: undefined });
+            await this.save({
+                run: {
+                    from, target, installation: this.installation.root, scope: this.installation.scope,
+                    phase: 'installing', startedAt: new Date().toISOString(),
+                    ...(this.installation.scope === 'global' ? { lease } : {}),
+                },
+                deferral: undefined,
+                prioritizedTarget: undefined,
+            });
             this.phase = 'installing';
             this.runningReason = `Installing ptbk ${target} into the ${this.installation.scope} installation.`;
             this.options.log(`Engine update: installing ptbk ${from} → ${target} into the ${this.installation.scope} installation ${this.installation.root}.`);

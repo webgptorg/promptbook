@@ -19,8 +19,9 @@
  *                     run succeeds
  *   LIST_BROWSERS   → after the work (and any SLOW_WORK wait) lists the browser tools through the bridge into
  *                     output/browsers.txt (a tool added meanwhile must be visible to this same task)
- *   CLAIM_SHARED    → claims output/shared.txt through the `claim_files` tool, appends the task name to it and then
- *                     keeps working for $FAKE_CODEX_SLOW_MS (concurrent same-file work waits for the claim)
+ *   CLAIM_SHARED    → claims output/shared.txt through the `claim_files` tool, appends the task name to it, holds
+ *                     it while $FAKE_CODEX_SHARED_BARRIER exists (at most $FAKE_CODEX_SHARED_BARRIER_MS, default
+ *                     90 s) and then keeps working for $FAKE_CODEX_SLOW_MS (concurrent same-file work waits for the claim)
  *   WALLET_LOGIN    → opens $FAKE_LOGIN_URL in the project browser and calls `wallet_login`: a waiting Wallet request
  *                     ends the turn waiting-for-user, a sign-in writes the page heading to output/wallet.txt
  *   NEEDS_PREREQUISITE (in the task's name) → sends a successful email (external action), writes partial work to
@@ -455,7 +456,7 @@ async function main() {
             appendFileSync(join(process.cwd(), 'output', 'shared.txt'), `${title}\n`);
             // The fixture releases the first owner only after the service has observed the competing claim.
             if (process.env.FAKE_CODEX_SHARED_BARRIER) {
-                const deadline = Date.now() + 90_000;
+                const deadline = Date.now() + (Number(process.env.FAKE_CODEX_SHARED_BARRIER_MS) || 90_000);
                 while (existsSync(process.env.FAKE_CODEX_SHARED_BARRIER)) {
                     if (Date.now() > deadline) throw new Error('The competing file claim did not reach its wait before the fixture barrier expired.');
                     await new Promise((resolve) => setTimeout(resolve, 50));

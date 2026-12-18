@@ -27,8 +27,8 @@ import type { AppSecurityFacts } from '../connection.js';
 import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
 import { MEMBER_PROFILE_ROUTES } from '../../vendor/member-profile.js';
 import { PROJECT_BRIEF_ROUTES } from '../../vendor/project-brief.js';
-import { SECURITY_OVERVIEW_ROUTE } from '../../vendor/security-overview.js';
 import { BROWSER_HANDOFF_ROUTES } from '../../vendor/browser-handoff.js';
+import { ENGINE_UPDATE_PRIORITY_CAPABILITY, ENGINE_UPDATE_PRIORITY_ROUTES, engineUpdateNotPending } from '../../vendor/engine-update-priority.js';
 import type { AccessStore, Actor, MemberProfileChange, Permission, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
 import { EngineApiState, textDigest, type AgentVisibility } from './state.js';
 import { AppBookHistory, type AppBookRevision } from './book-history.js';
@@ -376,6 +376,7 @@ export class EngineApi {
     private get capabilities(): readonly { readonly id: string; readonly version: number }[] {
         const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : [])];
         if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, { id: 'chat-attachments', version: 1 },
+            ...(typeof this.deps.agenda.prioritizeEngineUpdate === 'function' ? [ENGINE_UPDATE_PRIORITY_CAPABILITY] : []),
             ...(this.hasBookEditor ? [{ id: 'book-editor', version: 1 }] : []),
             ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }, ...(this.deps.walletLive.hasDesktop ? [{ id: 'wallet-desktop', version: 1 }] : [])] : []),
             ...(this.deps.browserLive && this.deps.hasBrowser?.() ? [{ id: 'browser-tab', version: 1 }] : [])];
@@ -387,7 +388,7 @@ export class EngineApi {
         const transport: ContractTransport = (route, parsed, signal) => this.dispatch(route, parsed, signal, actor, access);
         const handler = createEngineApiHttpHandler(transport);
         const routePath = new URL(request.url).pathname;
-        const additionalRoute = [...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, SECURITY_OVERVIEW_ROUTE].find(route =>
+        const additionalRoute = [...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES].find(route =>
             route.method === request.method && routePath === api.ENGINE_API_PREFIX + route.path);
         if (additionalRoute) {
             const bounded = additionalRoute.body ? await boundBody(request, 4_096) : request;
@@ -1136,6 +1137,13 @@ export class EngineApi {
             const result = await this.deps.updates!.checkNow();
             await access.recordAudit('updates.ui-check', actor, undefined, undefined, result.kind === 'ok' ? 'success' : 'failed', result.kind === 'problem' ? result.problem.code : undefined);
             return result;
+        },
+        prioritizeEngineUpdate: async ({ body, actor, access }) => {
+            const { version } = body as { version: string };
+            const accepted = await this.agenda.prioritizeEngineUpdate(version);
+            const problem = accepted ? undefined : engineUpdateNotPending();
+            await access.recordAudit('updates.engine-prioritize', actor, undefined, undefined, accepted ? 'success' : 'failed', problem?.code);
+            return problem ? { kind: 'problem', problem } : ok(null);
         },
         getOnboarding: async ({ actor }) => ok(this.deps.onboarding?.state() ?? (!this.deps.aiTools && actor.role === 'owner' ? this.deps.recovery?.state() : undefined) ?? completedOnboarding),
         answerOnboarding: async ({ body, actor }) => {

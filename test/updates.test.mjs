@@ -8,7 +8,7 @@ import { parseVersionRange, policyPermits, rangeAdmits, selectUpdate } from '../
 import { projectAt } from '../dist/project/workspace.js';
 import { ControlClient } from '../dist/service/control.js';
 import { readProcessRecord } from '../dist/service/records.js';
-import { ROOT, fakeHarness, git, initRepository, subjects, temporaryDirectory, waitFor } from './helpers.mjs';
+import { ROOT, committed, fakeHarness, git, initRepository, subjects, temporaryDirectory, waitFor } from './helpers.mjs';
 
 /**
  * The default policy (automatic updates on, no range).
@@ -180,13 +180,18 @@ test('engine update: a paused manual project discovers releases without installi
     }, { timeoutMs: 90_000, intervalMs: 500, message: 'the scheduled npm check to run while paused' });
     assert.equal(discovered.available, TARGET);
     assert.equal(discovered.target, undefined, 'a version offer alone does not queue an update');
+    assert.equal(discovered.canPrioritize, false, 'a manually available offer cannot be promoted as an automatic update');
     const raw = await run(bin, ['status', '--raw'], { cwd: project, env });
     assert.match(raw.stdout, /Engine update: ptbk 0\.500\.0-1 → 0\.500\.0/);
 
     const request = await run(bin, ['update', '--json'], { cwd: project, env });
     assert.equal(request.code, 0, request.output);
     assert.equal(JSON.parse(request.stdout).version, TARGET);
-    assert.equal((await control('update-view')).target, TARGET);
+    const pending = await control('update-view');
+    assert.equal(pending.target, TARGET);
+    assert.equal(pending.canPrioritize, true, 'an explicitly approved one-off has a pending update');
+    assert.equal((await control('update-prioritize', { version: TARGET })).applied, true);
+    assert.equal((await control('update-view')).prioritized, true);
     assert.equal((await status()).service.state, 'pause');
     assert.ok(!(await npmLog()).some((entry) => entry.args[0] === 'install'), 'the one-time request still respects pause');
 
@@ -256,6 +261,50 @@ test('engine self-update: a low-priority system task updates the local installat
     assert.deepEqual(finished.runs.map((item) => [item.title, item.outcome]), [[`${FROM} → ${TARGET}`, 'completed']], 'the verified run is the system task evidence');
     const result = (await status()).results.recent.find((item) => item.ref === 'system:engine-update');
     assert.deepEqual([result?.kind, result?.outcome, result?.title], ['engine', 'completed', `Update Promptbook ${FROM} → ${TARGET}`], 'the run shares the results feed with ordinary task outcomes');
+});
+
+test('a prioritized engine update lets active work finish and installs before newly queued work', { timeout: 180_000 }, async (t) => {
+    if (process.platform === 'win32') return t.skip('the fake npm is a POSIX shell wrapper');
+    const { project, env: baseEnv, bin, npmLog, status, control } = await locallyInstalledProject(t, { versions: [FROM, TARGET] });
+    const barrier = join(dirname(project), 'active work barrier');
+    await writeFile(barrier, 'hold a live turn through prioritization');
+    const env = { ...baseEnv, FAKE_CODEX_SLOW_MS: '0', FAKE_CODEX_WORK_BARRIER: barrier };
+    const activeTask = 'Active work SLOW_WORK';
+    const queuedTask = 'Queued work';
+    const addTask = async (title, agent) => {
+        const result = await run(bin, ['add', title, '--agent', agent, '--raw'], { cwd: project, env });
+        assert.equal(result.code, 0, result.output);
+    };
+    await addTask(activeTask, 'Developer');
+    const started = await run(bin, ['start', '--no-persist', '--raw'], { cwd: project, env });
+    assert.equal(started.code, 0, started.output);
+    await waitFor(async () => (await status()).harnessSessions?.open.some((session) => session.work.kind === 'task' && session.work.task.startsWith(activeTask) && session.state === 'working'), { message: 'the active task to reach its harness' });
+    const offer = await control('update-check');
+    assert.equal(offer.target, TARGET);
+    assert.equal(offer.canPrioritize, true);
+    assert.equal((await control('update-prioritize', { version: FROM })).applied, false, 'a stale release cannot be prioritized');
+    const request = await run(bin, ['update', '--now', '--json'], { cwd: project, env });
+    assert.equal(request.code, 0, request.output);
+    assert.equal(JSON.parse(request.stdout).applied, true);
+    assert.equal((await control('update-prioritize', { version: TARGET })).applied, true, 'the same request may be retried');
+    const prioritized = await control('update-view');
+    assert.equal(prioritized.prioritized, true);
+    assert.equal(prioritized.canPrioritize, false);
+    await addTask(queuedTask, 'Planner');
+    assert.ok(!(await npmLog()).some((entry) => entry.args[0] === 'install'), 'installation waits for the running task');
+    assert.ok(!(await status()).active.some((work) => work.taskTitle.startsWith(queuedTask)), 'the independent task does not start during drain');
+    await unlink(barrier);
+
+    const installed = await waitFor(async () => {
+        const snapshot = await status().catch(() => undefined);
+        return snapshot?.engine?.version === TARGET && snapshot.update?.lastOutcome?.outcome === 'verified' ? snapshot : undefined;
+    }, { message: 'the prioritized version to install and restart' });
+    assert.equal(installed.update.prioritized, false);
+    await waitFor(async () => await committed(project, queuedTask), { message: 'new work to resume after the update' });
+    const history = await subjects(project);
+    const updateIndex = history.indexOf(`ptbk: Update Promptbook engine ${FROM} → ${TARGET}`);
+    assert.ok(updateIndex >= 0 && history.indexOf(await committed(project, activeTask)) > updateIndex);
+    assert.ok(history.indexOf(await committed(project, queuedTask)) < updateIndex);
 });
 
 test('engine self-update: a release this Node.js cannot run is skipped before installation and an older compatible one is installed', { timeout: 240_000 }, async (t) => {

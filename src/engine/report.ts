@@ -5,6 +5,9 @@ import { errorMessage } from '../common/errors.js';
 import { writeFileAtomic } from '../common/fs.js';
 import { appendChatMessage, parseChatBook } from '../chats/chat-book.js';
 import { formatAgentReference } from '../book/references.js';
+import type { TaskInventoryItem } from '../tasks/views.js';
+import type { ServiceSnapshot } from './snapshot.js';
+import { isStandaloneTaskWait } from './task-waits.js';
 
 /**
  * Root Book of Chatter's project briefs: an explicit Chat exception with a stable undated name and root location.
@@ -69,6 +72,60 @@ export type ReportView = {
     /** The latest brief is saved, but its commit failed; only the commit is retried. */
     readonly isCommitPending?: boolean;
 };
+
+/**
+ * Evidence for Chatter's owner brief. Use task purpose to omit known supporting work, while keeping confirmed
+ * requests even when their underlying task is system work.
+ *
+ * @private project report
+ */
+export function projectBriefDigest(
+    snapshot: Pick<ServiceSnapshot, 'project' | 'service' | 'active' | 'current' | 'queue' | 'results' | 'actions' | 'blockers' | 'wallet' | 'browserHandoffs' | 'tools'>,
+    inventory: readonly Pick<TaskInventoryItem, 'ref' | 'source' | 'purpose'>[],
+    evidence: { readonly delayed: ReadonlySet<string>; readonly requests: readonly { readonly chat: string; readonly text: string }[] },
+): string {
+    const tasks = [...inventory, ...snapshot.queue];
+    const purposeByRef = new Map(tasks.map((task) => [task.ref, task.purpose]));
+    const purposeBySource = new Map(tasks.map((task) => [task.source, task.purpose]));
+    const active = (snapshot.active ?? (snapshot.current ? [snapshot.current] : [])).filter((work) => {
+        const purpose = purposeByRef.get(work.taskRef);
+        return (purpose === 'content' || (purpose !== 'system' && work.kind === 'task')) && work.phase !== 'awaiting-user';
+    });
+    const queue = snapshot.queue.filter((task) => task.kind !== 'engine' && task.purpose !== 'system' && task.readiness !== 'active');
+    const results = snapshot.results.recent.filter((result) => {
+        const purpose = result.source ? purposeBySource.get(result.source) : purposeByRef.get(result.ref);
+        const isProjectResult = purpose === 'content' || (purpose !== 'system' && (result.kind === 'task' || !result.kind));
+        return isProjectResult && (result.outcome === 'completed' || result.outcome === 'completed-uncommitted');
+    });
+
+    const lines: string[] = [`Project: ${snapshot.project.name}`];
+    if (snapshot.service.state === 'pause' || snapshot.service.state === 'pausing') lines.push('Background work is paused or pausing.');
+    if (active.length) lines.push('Started project work:', ...active.slice(0, 5).map((work) => `- "${work.taskTitle}" (${work.wait ? 'temporarily waiting' : 'in progress'})`));
+    if (queue.length) {
+        lines.push('Unfinished project work:', ...queue.slice(0, 8).map((task) => {
+            const status = evidence.delayed.has(task.ref) ? 'start delayed by a current hold' : task.readiness;
+            return `- "${task.title}" (${status}${task.until ? `, next eligible at ${task.until}` : ''})`;
+        }));
+    }
+    if (results.length) lines.push('Recent results:', ...results.slice(0, 8).map((result) => `- ${result.endedAt} ${result.outcome}: "${result.title}" — ${result.summary}`));
+    const actions = (snapshot.actions?.recent ?? []).filter((action) => !action.system && !(action.source && purposeBySource.get(action.source) === 'system'));
+    if (actions.length) lines.push('Recent external actions:', ...actions.slice(0, 5).map((action) => `- ${action.at ?? ''} ${action.outcome}: ${action.operation}${action.service ? ` on ${action.service}` : ''}`));
+
+    const toolWait = snapshot.tools?.waiting;
+    if (snapshot.blockers.some((blocker) => blocker.automatic) || toolWait?.automatic) {
+        lines.push('Promptbook has an internal condition it handles automatically. This alone neither requires owner action nor establishes that any specific deliverable is delayed.');
+    }
+    const ownerActions = new Set([
+        ...evidence.requests.filter((request) => request.text.trim()).map((request) => `In chat {${request.chat}}: ${request.text.replace(/\s+/g, ' ').slice(0, 300)}`),
+        ...(snapshot.wallet?.pending ?? []).map((action) => `In Wallet, complete sign-in for ${action.origin}${action.tasks.length ? ` so "${action.tasks.join('", "')}" can continue` : ''}.`),
+        ...(snapshot.browserHandoffs ?? []).filter((handoff) => handoff.requested && handoff.waiting && handoff.state === 'offered').map((handoff) => `Take over the browser for "${handoff.task}"${handoff.chat ? ` in chat {${handoff.chat}}` : ''}.`),
+        ...snapshot.queue.filter(isStandaloneTaskWait).map((task) => `"${task.title}" is waiting for input: ${task.reason}`),
+        ...snapshot.blockers.flatMap((blocker) => !blocker.automatic && blocker.kind !== 'recovery' && blocker.action ? [blocker.action] : []),
+        ...(toolWait && !toolWait.automatic ? [toolWait.action] : []),
+    ]);
+    if (ownerActions.size) lines.push('Current requests or operator actions:', ...[...ownerActions].map((action) => `- ${action}`));
+    return lines.join('\n');
+}
 
 /**
  * Source of a new, empty report Book (`CHAT Report`, Chatter alone).

@@ -9,6 +9,7 @@ import { watch, type FSWatcher } from 'node:fs';
 import { readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { PtbkError, errorMessage } from '../common/errors.js';
+import { redact } from '../common/redact.js';
 import { formatDuration } from '../common/duration.js';
 import { confinePath, ensureDirectory, pathExists, toProjectRelative, writeFileAtomic } from '../common/fs.js';
 import { Mutex } from '../common/mutex.js';
@@ -25,7 +26,7 @@ import type { TaskInventoryItem } from '../tasks/views.js';
 import { agentSubject, anyPathChanged, commitPaths, git, inspectGit, prefixedSubject, stageableFiles } from '../project/git.js';
 import { ActionLog } from './action-log.js';
 import type { MethodologyEvidence } from './knowledge.js';
-import { appendBrief, findBrief, readLatestBrief, REPORT_AUTHOR, REPORT_FILE, REPORT_NAME, REPORT_REFERENCE, type ReportView } from './report.js';
+import { appendBrief, findBrief, projectBriefDigest, readLatestBrief, REPORT_AUTHOR, REPORT_FILE, REPORT_NAME, REPORT_REFERENCE, type ReportView } from './report.js';
 import { DesktopFiles, type DesktopFilesView, type FileOperationResult, type FileOperationReview, type TextSaveOutcome, type TextSource } from './desktop-files.js';
 import { classifySubject, readCommit, readCurrentChanges, readHistory, type CurrentChangesView, type HistoryDetail, type HistoryOptions, type HistoryView } from '../project/history.js';
 import { listFolder, readProjectFile, type FileView, type FolderView } from '../project/files.js';
@@ -381,7 +382,7 @@ export function nextRecheck(previous: RecheckSchedule | undefined, failure: { re
 /**
  * Longest wait of the `claim_files` tool for a file another run holds (the agent then works on other files).
  */
-const CLAIM_WAIT_MS = 10 * 60_000;
+const CLAIM_WAIT_MS = 10 * 60_000; // `PTBK_CLAIM_WAIT_MS` overrides it for fixtures.
 
 /**
  * Longest wait of a failing check for other runs' uncommitted files to settle before it counts as this run's failure.
@@ -485,6 +486,8 @@ type WorkUnit = {
     readonly uses: Map<string, HarnessUse>;
     /** A pacing/backoff wait inside the run (skippable) or its wait for files. */
     wait?: WaitView;
+    /** Files this run asked for and did not get, because other work kept them. */
+    readonly blockedFiles: Set<string>;
     /** Since when its failing check waits for other runs' uncommitted files to settle (orders mutual waits). */
     checkWaitingSince?: number;
     waiter?: { readonly skippable: boolean; readonly resolve: (reason: 'elapsed' | 'skipped' | 'cancelled' | 'woken') => void };
@@ -862,7 +865,7 @@ export class Agenda {
         }
         return await assessAttentionRelevance(
             { project: this.options.project, settings: this.settings, catalog: this.catalog, pool: this.pool, env: this.options.env, signal: this.ownedWork.signal, onActivity: (text) => this.log(text), sessions: this.sessions, onHarnessUse: (use) => this.recordHelperUse(`relevance check of ${owner}`, use) },
-            { agent: owner, requests: input, digest: this.reportDigest() },
+            { agent: owner, requests: input, digest: this.attentionDigest() },
         );
     }
 
@@ -1542,23 +1545,32 @@ export class Agenda {
         return { held: this.options.mode === 'daemon' && this.updater.sharedWindowActive, busy: this.workActive };
     }
 
+    /** A due update may hold new starts once its age or the operator has reserved the next window. */
+    private get readyMaintenanceWindow(): boolean {
+        return this.claimable && this.updater.wantsWindow && this.updater.isDue
+            && (this.settings?.migration.kind === 'older-engine' || !this.blockers.some((blocker) => blocker.kind === 'workspace' || blocker.kind === 'configuration'));
+    }
+
     /**
      * Runs the claimed self-update inside its maintenance boundary: no task, brief or chat turn starts until it ends
      * (chat input stays accepted and is answered afterwards, or by the replacement). Its restart keeps the latest
      * manual pause; a stop accepted meanwhile wins over the update's restart.
      */
     private async runEngineUpdate(reserve = false): Promise<void> {
+        const prioritizedVersion = this.updater.prioritizedTarget;
         let end!: () => void;
         const done = new Promise<void>((resolvePromise) => (end = resolvePromise));
         this.maintenance = { done, end };
         this.phase = 'waiting';
-        this.waitView = { kind: 'idle', reason: 'System task: updating the Promptbook engine (nothing new starts until it ends).', skippable: false };
-        this.touch();
+        const canProceed = () => this.serviceState === 'running' && (!prioritizedVersion || this.updater.prioritizedTarget === prioritizedVersion);
         try {
+            if (!canProceed() || !this.updater.isDue) return;
+            this.waitView = { kind: 'idle', reason: 'System task: updating the Promptbook engine (nothing new starts until it ends).', skippable: false };
+            this.touch();
             await this.updater.run({
                 reserve,
-                canContinue: () => this.serviceState === 'running',
-                stillFree: () => this.serviceState === 'running' && !this.units.size,
+                canContinue: canProceed,
+                stillFree: () => canProceed() && !this.units.size,
                 handoff: this.options.keepAwakeHandoff,
                 restart: () => void this.requestStop({ restart: true, update: true }),
             });
@@ -1570,11 +1582,11 @@ export class Agenda {
         }
     }
 
-    /** Waits until a running self-update leaves its maintenance boundary. */
+    /** Lets queued chat replies proceed when an update no longer owns or is ready to claim the maintenance slot. */
     private async untilMaintenanceEnds(): Promise<void> {
         while (!this.stopRequested) {
             if (this.maintenance) await this.maintenance.done;
-            else if (this.updater.sharedWindowActive) await new Promise<void>((resolve) => setTimeout(resolve, 1_000));
+            else if (this.readyMaintenanceWindow || this.updater.sharedWindowActive) await this.waitForChange(this.revision, 1_000);
             else return;
         }
     }
@@ -1605,6 +1617,12 @@ export class Agenda {
     public async requestEngineUpdate(): Promise<EngineUpdateRequest> {
         if (this.stopRequested) throw new PtbkError('The engine is stopping or restarting. No update was queued.', { kind: 'conflict' });
         return await this.updater.requestInstall();
+    }
+
+    /** Schedules the selected pending update at the next safe opportunity. */
+    public async prioritizeEngineUpdate(version: string): Promise<boolean> {
+        if (this.stopRequested) return false;
+        return await this.updater.prioritize(version);
     }
 
     /** Turns automatic engine updates on or off: the shared policy operation of every client, committed on its own. */
@@ -2205,7 +2223,7 @@ export class Agenda {
                 do {
                     await this.untilMaintenanceEnds();
                     if (this.stopRequested) return;
-                } while (this.maintenance || this.updater.sharedWindowActive);
+                } while (this.maintenance || this.readyMaintenanceWindow || this.updater.sharedWindowActive);
                 const unit = this.registerUnit({ id: `chat:${key}:${shortId(6)}`, kind: 'chat', label: name });
                 let turn: Awaited<ReturnType<typeof replyInChat>> | undefined;
                 let failure: string | undefined;
@@ -2584,7 +2602,7 @@ export class Agenda {
 
     /** Registers an active unit. */
     private registerUnit(input: { readonly id: string; readonly kind: WorkUnit['kind']; readonly label: string; readonly key?: string }): WorkUnit {
-        const unit: WorkUnit = { ...input, startedAt: Date.now(), owner: input.id, interrupt: new AbortController(), uses: new Map() };
+        const unit: WorkUnit = { ...input, startedAt: Date.now(), owner: input.id, interrupt: new AbortController(), uses: new Map(), blockedFiles: new Set() };
         this.units.set(unit.id, unit);
         if (unit.key) this.claimedKeys.add(unit.key);
         this.touch();
@@ -2616,7 +2634,7 @@ export class Agenda {
      * Runs background work as one unit, without waiting for it.
      */
     private launch(input: { readonly label: string; readonly key?: string }, work: (unit: WorkUnit) => Promise<void>): boolean {
-        if (this.maintenance || this.updater.sharedWindowActive) return false;
+        if (this.maintenance || this.readyMaintenanceWindow || this.updater.sharedWindowActive) return false;
         const unit = this.registerUnit({ id: shortId(10), kind: 'task', label: input.label, key: input.key });
         void (async () => {
             try {
@@ -2693,14 +2711,18 @@ export class Agenda {
         const before = unit.current;
         const outcome = await this.ownership.acquire(unit.owner, label, relative, {
             signal: AbortSignal.any([this.ownedWork.signal, unit.interrupt.signal]),
-            timeoutMs: CLAIM_WAIT_MS,
+            timeoutMs: Number(this.options.env.PTBK_CLAIM_WAIT_MS) || CLAIM_WAIT_MS,
             onWait: (conflicts) => {
                 this.updateUnit(unit, { detail: `waits for ${describeConflicts(conflicts)}` });
                 this.log(`"${label}" waits for ${describeConflicts(conflicts)}.`);
             },
         });
         if (before) this.updateUnit(unit, { detail: before.detail });
-        if (!outcome.ok) return { ok: false, message: `Not claimed: ${describeConflicts(outcome.conflicts)}. Work on other files, or call claim_files again later.` };
+        if (!outcome.ok) {
+            for (const conflict of outcome.conflicts) unit.blockedFiles.add(conflict.path);
+            return { ok: false, message: `Not claimed: ${describeConflicts(outcome.conflicts)}. Work on other files, or call claim_files again later.` };
+        }
+        for (const path of relative) unit.blockedFiles.delete(path);
         const record = await this.state.readActive(unit.owner);
         if (record) await this.state.writeActive({ ...record, ownedFiles: this.ownership.owned(unit.owner) });
         return { ok: true, message: `Claimed ${relative.join(', ')}; you own ${relative.length === 1 ? 'it' : 'them'} until this task's result is committed.` };
@@ -3025,10 +3047,12 @@ export class Agenda {
         return { ...snapshot, attention: domainAttention(snapshot) };
     }
 
-    /** The queue summary with pending engine-defined system tasks after ordinary work (they share one queue). */
+    /** The queue summary with the engine update in its operator-selected or ordinary position. */
     private queueWithSystemTasks(): Pick<ServiceSnapshot, 'queue' | 'queueTotal'> {
         const system = this.updater.queueItem();
-        return system ? { queue: [...this.queueView, system], queueTotal: this.queueTotal + 1 } : { queue: this.queueView, queueTotal: this.queueTotal };
+        if (!system) return { queue: this.queueView, queueTotal: this.queueTotal };
+        const queue = this.updater.prioritizedTarget ? [system, ...this.queueView] : [...this.queueView, system];
+        return { queue, queueTotal: this.queueTotal + 1 };
     }
 
     /** The cached usage overview and when its refresh started (raw records are only read, never written, by views). */
@@ -3349,14 +3373,15 @@ export class Agenda {
      */
     private async wait(ms: number, view: Omit<WaitView, 'until'> & { until?: string }): Promise<'elapsed' | 'skipped' | 'cancelled' | 'woken'> {
         if (this.stopRequested) return 'cancelled';
-        if (this.wakePending) {
+        if (this.wakePending || this.readyMaintenanceWindow) {
             this.wakePending = false;
             this.waiterSkipped = false;
             return 'woken';
         }
         const now = Date.now();
-        const lookupDelay = Math.max(1000, (this.updater.lookupWakeAt() ?? Infinity) - now);
-        const timerDelay = Math.min(ms, lookupDelay);
+        const updateWakeAt = this.claimable ? this.updater.wakeAt() : this.updater.lookupWakeAt();
+        const updateDelay = Math.max(1000, (updateWakeAt ?? Infinity) - now);
+        const timerDelay = Math.min(ms, updateDelay);
         const until = view.kind === 'user' || view.kind === 'paused' ? undefined : Number.isFinite(ms) ? new Date(now + ms).toISOString() : view.until;
         this.waitView = { ...view, until };
         if (!this.executing) this.phase = view.kind === 'paused' ? 'paused' : ['setup', 'recovery', 'workspace', 'persistence'].includes(view.kind) ? 'blocked' : view.kind === 'user' ? 'awaiting-user' : view.kind === 'idle' || view.kind === 'schedule' || view.kind === 'discovery' ? 'idle' : 'waiting';
@@ -3369,8 +3394,8 @@ export class Agenda {
                 this.waiter = undefined;
                 resolvePromise(result);
             };
-            // Waking to check npm is not completion of the work wait shown to the operator.
-            if (Number.isFinite(timerDelay)) timer = setTimeout(() => done(lookupDelay < ms ? 'woken' : 'elapsed'), Math.max(0, Math.min(timerDelay, 2_147_000_000)));
+            // An update check or reservation deadline wakes the agenda to reevaluate its work wait.
+            if (Number.isFinite(timerDelay)) timer = setTimeout(() => done(updateDelay < ms ? 'woken' : 'elapsed'), Math.max(0, Math.min(timerDelay, 2_147_000_000)));
             this.waiter = { skippable: view.skippable, resolve: done };
             // Publishing the wait can synchronously notify a listener that wakes the engine before registration.
             if (this.wakePending) done('woken');
@@ -3422,8 +3447,8 @@ export class Agenda {
         await this.updater.reconcilePending();
         if (this.blockers.some((blocker) => blocker.kind === 'workspace' || blocker.kind === 'configuration')) {
             const blocker = this.blockers.find((item) => item.kind === 'workspace' || item.kind === 'configuration')!;
-            if (required && this.claimable && this.updater.isDue && (!this.units.size || this.updater.wantsWindow)) {
-                await this.runEngineUpdate(this.updater.wantsWindow);
+            if (required && this.claimable && this.updater.isDue && (!this.units.size || this.readyMaintenanceWindow)) {
+                await this.runEngineUpdate(this.readyMaintenanceWindow);
                 return;
             }
             const constraint = required && !this.updater.isDue ? ` Engine update: ${this.updater.view().reason}` : '';
@@ -3432,15 +3457,19 @@ export class Agenda {
             return;
         }
         this.loopWaits.delete('setup');
-        if (this.claimable && this.updater.isDue && this.updater.wantsWindow) {
+        if (this.readyMaintenanceWindow) {
             await this.runEngineUpdate(true);
             return;
         }
-        // Shared harness executables are only updated while nothing runs them.
-        if (this.claimable && !this.units.size) await this.maintainHarnesses();
         this.maintainPriceLists();
         if (await this.handleRecordedRuns()) return;
-        if (await this.resumeParked()) return;
+        if (await this.resumeParked()) {
+            // Claim any restored run now, with the usual guards and without another full context refresh.
+            if (this.claimable) await this.handleRecordedRuns();
+            return;
+        }
+        // Check for continuations before doing idle maintenance on shared harness executables.
+        if (this.claimable && !this.readyMaintenanceWindow && !this.units.size) await this.maintainHarnesses();
         this.blockers = this.blockers.filter((blocker) => blocker.kind !== 'recovery' && (blocker.kind !== 'persistence' || this.resumeAfter.size > 0));
         if (!(await this.checkBeforeWork())) return;
         // Opt-in synchronization before new work: an attempt, never a prerequisite of local progress.
@@ -3448,12 +3477,11 @@ export class Agenda {
         const evaluated = await this.evaluate();
         if (await this.scheduleHealthCheck(evaluated)) return;
         if (await this.scheduleRoutingRepairs(evaluated)) return;
-        // Chatter's brief is ordinary background work: it never runs while paused.
-        await this.refreshReportView();
-        await this.refreshLastCommit();
-        if (this.claimable && (await this.reportDue())) this.launch({ label: 'Project brief' }, async (unit) => await this.runReport(unit));
         // While Router cannot run, routing waits (bounded) and its repair or other ready work proceeds.
         const routerProblem = evaluated.some((item) => item.readiness.kind === 'needs-assignment') ? await this.routerProblem() : undefined;
+        const delayed = new Set(evaluated
+            .filter(({ task, readiness }) => routerProblem && task.purpose !== 'system' && readiness.kind === 'needs-assignment' && !readiness.ahead)
+            .map(({ task }) => task.ref));
         const now = Date.now();
         for (const [key, until] of this.claimDeferred) if (until <= now) this.claimDeferred.delete(key);
         const candidates = selectCandidates(evaluated, now, { assignable: !routerProblem }).filter((candidate) => !this.claimedKeys.has(candidate.task.key) && !this.claimDeferred.has(candidate.task.key));
@@ -3465,6 +3493,7 @@ export class Agenda {
             // Deterministic readiness rechecks back off (never paid); tool changes and commands wake the loop sooner.
             const toolsWait = this.loopWait('tools', WAITING_POLICIES.tools, { cause: waitingForTools.reason, conditions: this.toolConditions() });
             this.setBlocker({ kind: 'tools', title: 'Waiting for tools', reason: waitingForTools.reason, action: waitingForTools.action, recheckAt: toolsWait.nextAt, ...(waitingForTools.automatic ? { automatic: true } : {}) });
+            await this.maybeStartReport(delayed);
             await this.wait(toolsWait.waitMs, { kind: 'tools', reason: `Waiting for tools: ${waitingForTools.reason}`, action: waitingForTools.action, skippable: false });
             return;
         }
@@ -3477,10 +3506,17 @@ export class Agenda {
                 const action = 'Commit or discard them, or restart with `--git-changes ignore` to leave them aside.';
                 this.logOnce(`${reason} ${action}`, 'warning');
                 this.setBlocker({ kind: 'workspace', title: 'Unrelated uncommitted changes', reason, action, recheckAt: new Date(Date.now() + 60_000).toISOString() });
+                for (const { task, readiness } of candidates) {
+                    if (task.purpose !== 'system' && !(readiness.kind === 'needs-assignment' && readiness.ahead)) delayed.add(task.ref);
+                }
+                await this.maybeStartReport(delayed);
                 await this.wait(60_000, { kind: 'workspace', reason, action, skippable: false });
                 return;
             }
             this.clearBlocker('workspace');
+        }
+        await this.maybeStartReport(delayed);
+        if (candidates.length) {
             // Lifecycle decisions are serialized with claims: after pause/stop is accepted, no next task starts.
             if (!this.claimable) return;
             if (this.pacingUntil > Date.now()) {
@@ -4625,9 +4661,16 @@ export class Agenda {
                 if (record) await this.checkpoint(record);
                 break;
             }
-            case 'failed':
+            case 'failed': {
                 // The record stays active as failed: the supervisor hands it to Fixer or asks how to continue.
                 this.failed++;
+                const record = await this.state.readActive(item.runId);
+                if (record) {
+                    // Fixer may give up without claiming them again: the files its predecessor missed still count while held.
+                    const earlier = this.ownership.conflicts(record.runId, record.blockedFiles ?? []).map((conflict) => conflict.path);
+                    const blockedFiles = [...new Set([...earlier, ...unit.blockedFiles])];
+                    await this.state.writeActive({ ...record, blockedFiles: blockedFiles.length ? blockedFiles : undefined });
+                }
                 this.recentResults = (await this.state.recentResults(20)).map(resultView);
                 this.addError({
                     at: new Date().toISOString(),
@@ -4638,6 +4681,7 @@ export class Agenda {
                     next: this.options.mode !== 'maintenance' && !item.resume?.handover && HANDOVER_KINDS.has(item.kind) ? 'Fixer takes over automatically; if it cannot finish either, an automatic recheck is scheduled (no reply is needed).' : `An automatic recheck is scheduled (no reply is needed); \`ptbk recover "${item.task.title}"\` can retry or acknowledge it now.`,
                 });
                 break;
+            }
             case 'setup': {
                 const fallback = this.sameVariantFallback(item, outcome.tool);
                 if (fallback) {
@@ -4796,13 +4840,18 @@ export class Agenda {
         }
         // After a takeover, Fixer continues the task within the task's own MODEL constraints.
         const agent = record.handover ? record.handover.agent : (task.routing.agent ?? record.routing.agent);
-        const route = await this.resumeRoute(task, agent, record);
+        let route = await this.resumeRoute(task, agent, record);
         if (route.kind !== 'routable') {
-            const reason = `"${record.taskTitle}" cannot resume: ${route.reason}`;
-            this.setBlocker({ kind: 'harness', title: 'Interrupted work cannot resume', reason, action: route.kind === 'blocked' ? route.next : undefined, recheckAt: new Date(Date.now() + BLOCKER_RECHECK_MS).toISOString() });
-            this.logOnce(reason, 'warning');
+            // A forced inspection can make a tool usable now. Back off only if the refreshed route is still blocked.
             await this.pool.refresh(undefined, true);
-            this.resumeAfter.set(record.runId, Date.now() + BLOCKER_RECHECK_MS);
+            route = await this.resumeRoute(task, agent, record);
+        }
+        if (route.kind !== 'routable') {
+            const retryAt = Date.now() + BLOCKER_RECHECK_MS;
+            const reason = `"${record.taskTitle}" cannot resume: ${route.reason}`;
+            this.setBlocker({ kind: 'harness', title: 'Interrupted work cannot resume', reason, action: route.kind === 'blocked' ? route.next : undefined, recheckAt: new Date(retryAt).toISOString() });
+            this.logOnce(reason, 'warning');
+            this.resumeAfter.set(record.runId, retryAt);
             return;
         }
         this.clearBlocker('harness');
@@ -5010,13 +5059,15 @@ export class Agenda {
     }
 
     /** What a brief covers: significant conditions and recent results (an unchanged project needs no new brief). */
-    private reportFingerprints(): { readonly significant: string; readonly results: string } {
+    private reportFingerprints(delayed: ReadonlySet<string>): { readonly significant: string; readonly results: string } {
         const hash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
         return {
             significant: hash({
                 blockers: this.blockers.map((blocker) => `${blocker.kind}:${blocker.title}`).sort(),
-                waiting: this.waitingChats().map((chat) => chat.name).sort(),
-                wallet: this.wallet.view().pending.map((action) => action.id).sort(),
+                delayed: [...delayed].sort(),
+                waiting: this.waitingChats().map((chat) => `${chat.name}:${chat.messages}`).sort(),
+                pings: this.chatPings().map((ping) => ping.id).sort(),
+                wallet: this.wallet.view().pending.map((action) => `${action.id}:${action.problem}:${action.step ?? 0}`).sort(),
                 pause: this.pauseReasons.map((reason) => reason.id).sort(),
                 failed: this.recentResults.filter((result) => result.outcome === 'failed').map((result) => `${result.title}:${result.endedAt}`).slice(0, 5),
             }),
@@ -5030,7 +5081,7 @@ export class Agenda {
      * generation (no paid idle work). A failed generation waits for its cause-aware recheck, which changed tools or a
      * newer explicit Refresh bring forward; a recheck whose brief is no longer owed is retired.
      */
-    private async reportDue(): Promise<boolean> {
+    private async reportDue(delayed: ReadonlySet<string>): Promise<boolean> {
         if (this.reportGenerating || this.options.mode === 'maintenance' || !this.pool.usable().length) return false;
         if ((await this.catalog.resolve(REPORT_AUTHOR)).kind !== 'agent') return false;
         const state = await this.state.readReport();
@@ -5043,7 +5094,7 @@ export class Agenda {
             if (!requested && !changed) return false;
         }
         if (this.reportRequest) return true;
-        const current = this.reportFingerprints();
+        const current = this.reportFingerprints(delayed);
         const last = this.reportView.brief ? Date.parse(this.reportView.brief.at) : undefined;
         const interval = Number(this.options.env.PTBK_REPORT_INTERVAL_MS);
         const due =
@@ -5052,6 +5103,13 @@ export class Agenda {
                 : (current.significant !== state.significant && now - last >= (interval || REPORT_EVENT_SPACING_MS)) || (current.results !== state.results && now - last >= (interval || REPORT_INTERVAL_MS));
         if (!due && recheck) await this.writeReportRecheck(undefined);
         return due;
+    }
+
+    /** Starts ordinary background brief work once the current iteration has identified holds affecting the queue. */
+    private async maybeStartReport(delayed: ReadonlySet<string>): Promise<void> {
+        await this.refreshReportView();
+        await this.refreshLastCommit();
+        if (this.claimable && (await this.reportDue(delayed))) this.launch({ label: 'Project brief' }, async (unit) => await this.runReport(unit, delayed));
     }
 
     /** First delay of a failed brief's recheck (`PTBK_REPORT_RECHECK_MS` overrides it, e.g. for fixtures). */
@@ -5084,8 +5142,8 @@ export class Agenda {
         );
     }
 
-    /** The engine's facts Chatter turns into a brief (the shared status, never a secret). */
-    private reportDigest(): string {
+    /** Internal diagnostics used to assess whether outstanding owner requests are still relevant. */
+    private attentionDigest(): string {
         const snapshot = this.snapshot();
         const lines: string[] = [`Project: ${snapshot.project.name}`, `Service: ${snapshot.service.state}${snapshot.service.pauseReasons?.length ? ` (${snapshot.service.pauseReasons.map((reason) => reason.summary).join('; ')})` : ''}`];
         const active = snapshot.active ?? (snapshot.current ? [snapshot.current] : []);
@@ -5108,18 +5166,21 @@ export class Agenda {
      * Chatter's Markdown becomes a new timestamped message of root `report.book` with its own scoped commit. Requests
      * made before or during it are covered by this one generation; the previous brief stays readable meanwhile.
      */
-    private async runReport(unit: WorkUnit): Promise<void> {
+    private async runReport(unit: WorkUnit, delayed: ReadonlySet<string>): Promise<void> {
         this.reportGenerating = true;
         const requested = this.reportRequest;
         this.reportRequest = undefined;
         this.touch();
-        const covered = this.reportFingerprints();
+        const covered = this.reportFingerprints(delayed);
         try {
+            const snapshot = this.snapshot();
+            const inventory = this.inventory;
             const author = await this.catalog.resolve(REPORT_AUTHOR);
             const agent = author.kind === 'agent' ? formatAgentReference(author.definition.name) : REPORT_AUTHOR;
+            const requests = await this.chats.outstandingRequests();
             const composed = await composeProjectBrief(
                 { project: this.options.project, settings: this.settings, catalog: this.catalog, pool: this.pool, env: this.options.env, signal: AbortSignal.any([this.ownedWork.signal, unit.interrupt.signal]), onActivity: (text) => this.log(text), onHarnessUse: (use) => this.recordUse(unit, use) },
-                { agent, digest: this.reportDigest(), previous: this.reportView.brief, reportPath: join(this.options.project.root, REPORT_FILE) },
+                { agent, digest: projectBriefDigest(snapshot, inventory, { delayed, requests }), previous: this.reportView.brief, reportPath: join(this.options.project.root, REPORT_FILE) },
             );
             if (!composed.text) {
                 await this.reportFailed(composed.error ?? 'Chatter wrote no text', requested);
@@ -5254,7 +5315,7 @@ export class Agenda {
      */
     private async scheduleRecovery(record: ActiveRecord, assessment: Awaited<ReturnType<Agenda['assessFailure']>>): Promise<void> {
         const previous = record.recovery;
-        const schedule = nextRecheck(previous, assessment, withInitialDelay(WAITING_POLICIES.taskRecovery, Number(this.options.env.PTBK_RECOVERY_RECHECK_MS) || undefined));
+        const schedule = nextRecheck(previous, assessment, withInitialDelay(record.isFailureTechnical ? WAITING_POLICIES.taskTechnicalRecovery : WAITING_POLICIES.taskRecovery, Number(this.options.env.PTBK_RECOVERY_RECHECK_MS) || undefined));
         const { rounds, equivalent, nextAt } = schedule;
         const agent = referenceName(record.routing.agent ?? setting<string>(this.settings, 'routing.defaultAgent'));
         const tried = `${record.handover ? `${referenceName(record.handover.from)}, then ${record.handover.agent},` : agent} used ${record.attempt} attempt(s) and ${record.technicalRetries} technical retr${record.technicalRetries === 1 ? 'y' : 'ies'}: ${assessment.cause}`;
@@ -5264,9 +5325,29 @@ export class Agenda {
         this.recoveryDue.set(record.runId, Date.parse(nextAt));
         await (await TaskTrace.open(this.options.project, { name: record.taskTitle, source: record.sourcePath })).event('recovery-scheduled', { runId: record.runId, round: rounds, nextAt, cause: assessment.cause, equivalent }).catch(() => undefined);
         this.log(
-            `"${record.taskTitle}" could not be completed (${assessment.cause}). Nobody needs to retry it: automatic recheck ${rounds} is due ${formatShortTime(Date.parse(nextAt), Date.now(), this.timeZone)}${equivalent ? ' (the same failure repeated, so it waits longer)' : ''}, sooner when its source, tools or check change; independent work continues.`,
+            `"${record.taskTitle}" could not be completed (${assessment.cause}). Nobody needs to retry it: automatic recheck ${rounds} is due ${formatShortTime(Date.parse(nextAt), Date.now(), this.timeZone)}${equivalent ? ' (the same failure repeated, so it waits longer)' : ''}, sooner when its source, tools or check change${record.blockedFiles?.length ? ` or ${record.blockedFiles.join(', ')} is released` : ''}; independent work continues.`,
             'warning',
         );
+        // Once per wait (never per recheck): whoever requested the task in a chat learns there that it is delayed.
+        if (!previous) await this.reportDelayInChat(record, assessment.cause, nextAt).catch((error: unknown) => this.log(`The delay of "${record.taskTitle}" could not be reported in its chat: ${errorMessage(error)}`, 'warning'));
+    }
+
+    /**
+     * Tells the chat a task was requested in that the task failed for now and when the engine tries again. It is an
+     * ordinary attributed message: it asks for nothing, pings nobody and never announces a result.
+     */
+    private async reportDelayInChat(record: ActiveRecord, cause: string, nextAt: string): Promise<void> {
+        if (!record.originChat || this.options.mode === 'maintenance') return;
+        const stored = await this.chats.find(record.originChat);
+        if (!stored || !isHumanFacing(stored.chat)) return;
+        const agent = formatAgentReference(referenceName(record.handover?.agent ?? record.routing.agent ?? setting<string>(this.settings, 'routing.defaultAgent')));
+        const text = [
+            `{${record.taskTitle}} is not finished yet: ${redact(cause)}`,
+            `I will try again automatically at ${formatShortTime(Date.parse(nextAt), Date.now(), this.timeZone)}, or sooner when the cause changes. You do not need to reply.`,
+        ].join('\n');
+        await this.chats.annotate(stored.chat.name, { members: [agent] }, { trailers: { 'Task-Name': record.taskTitle } });
+        await this.chats.append(stored.chat.name, { sender: agent, text }, { trailers: { 'Task-Name': record.taskTitle } });
+        await this.refreshChats();
     }
 
     /**
@@ -5290,6 +5371,8 @@ export class Agenda {
             technicalRetries: 0,
             completionApplied: false,
             failure: undefined,
+            isFailureTechnical: undefined,
+            blockedFiles: undefined,
             handover: undefined,
             recoveryChat: undefined,
             awaitedMessages: undefined,
@@ -5333,7 +5416,7 @@ export class Agenda {
         this.resumeAfter.delete(record.runId);
         // A deliberate retry starts a fresh chain with the task's own agent (Fixer may take over again if it fails).
         this.recoveryDue.delete(record.runId);
-        await this.state.writeActive({ ...record, phase: 'executing', attempt: 0, technicalRetries: 0, completionApplied: false, failure: undefined, recoveryChat: undefined, awaitedMessages: undefined, handover: undefined, recovery: undefined, feedback: `A previous run failed: ${record.failure ?? 'unknown'}. Inspect the current state and complete the task.` });
+        await this.state.writeActive({ ...record, phase: 'executing', attempt: 0, technicalRetries: 0, completionApplied: false, failure: undefined, isFailureTechnical: undefined, blockedFiles: undefined, recoveryChat: undefined, awaitedMessages: undefined, handover: undefined, recovery: undefined, feedback: `A previous run failed: ${record.failure ?? 'unknown'}. Inspect the current state and complete the task.` });
         this.log(`Retrying "${record.taskTitle}".`);
         this.wake();
     }
@@ -5878,7 +5961,7 @@ export class Agenda {
 
     /**
      * Restores a checkpointed task whose request was resolved, or whose automatic recheck is due, so it resumes at the
-     * correct phase without another Start/Run action. Returns whether one was restored.
+     * correct phase without another Start/Run action. Returns whether the recorded runs need reevaluation.
      */
     private async resumeParked(): Promise<boolean> {
         if (!this.repositoryRoot) return false;
@@ -5915,13 +5998,16 @@ export class Agenda {
                         continue;
                     }
                     const spacing = Math.min(RECOVERY_MIN_SPACING_MS, Number(this.options.env.PTBK_RECOVERY_RECHECK_MS) || RECOVERY_RECHECK_MS);
-                    const changed = Date.now() - Date.parse(recovery.scheduledAt ?? recovery.since) >= spacing && (await this.recoveryConditions(record)) !== recovery.conditions;
+                    const spacedAt = Date.parse(recovery.scheduledAt ?? recovery.since) + spacing;
+                    // The files it failed on are free again: exactly the change it waits for.
+                    const released = Boolean(record.blockedFiles?.length) && !this.ownership.conflicts(record.runId, record.blockedFiles!).length;
+                    const changed = Date.now() >= spacedAt && (released || (await this.recoveryConditions(record)) !== recovery.conditions);
                     const due = Date.parse(recovery.nextAt) <= Date.now();
                     if (!due && !changed) {
-                        this.recoveryDue.set(record.runId, Date.parse(recovery.nextAt));
+                        this.recoveryDue.set(record.runId, released ? Math.min(spacedAt, Date.parse(recovery.nextAt)) : Date.parse(recovery.nextAt));
                         continue;
                     }
-                    await this.startRecheck(record, recovery, changed ? 'its source, tools or check changed' : `scheduled after ${recovery.rounds === 1 ? 'the failure' : `${recovery.rounds} failed rounds`}`);
+                    await this.startRecheck(record, recovery, changed ? (released ? `${record.blockedFiles!.join(', ')} was released` : 'its source, tools or check changed') : `scheduled after ${recovery.rounds === 1 ? 'the failure' : `${recovery.rounds} failed rounds`}`);
                     return true;
                 }
             }

@@ -8,6 +8,32 @@ import { api, type LiveClientMessage, type LiveInput } from '../../vendor/app-pl
  */
 export const WALLET_LIVE_BROWSER_VERSION = 2;
 
+/** Explicit text clipboard transfers extend, but do not change, v2 input and navigation. @private Wallet live browser */
+export const LIVE_CLIPBOARD_VERSION = 3;
+/** A supported channel revision. @private Wallet live browser */
+export type BrowserChannelVersion = 1 | 2 | 3;
+
+/** Select the highest shared version. @private Wallet live browser */
+export function agreeBrowserChannelVersion(versions: readonly number[]): BrowserChannelVersion | undefined {
+    return ([3, 2, 1] as const).find(version => versions.includes(version));
+}
+
+/** The correlated result contains only text explicitly selected by the controller. @private Wallet live browser */
+export type ClipboardResult = { readonly status: 'ok' | 'blocked' | 'unavailable' | 'too-large'; readonly text?: string };
+
+/** Clipboard requests are scoped to a previously displayed frame. @private Wallet live browser */
+export type ClipboardCommand =
+    | { readonly type: 'clipboard'; readonly action: 'copy'; readonly id: number; readonly frame: number }
+    | { readonly type: 'clipboard'; readonly action: 'paste'; readonly id: number; readonly frame: number; readonly text: string };
+
+/** Enforce the wire limit without truncating selected text or ending a valid session. @private Wallet live browser */
+export function clipboardReply(id: number, result: ClipboardResult): object {
+    const message = { type: 'clipboard-result', id, ...result };
+    return Buffer.byteLength(JSON.stringify(message)) > api.MAX_LIVE_CONTROL_MESSAGE_BYTES
+        ? { type: 'clipboard-result', id, status: 'too-large' }
+        : message;
+}
+
 /** Match only the shared live-channel path, with no alternate encodings, query or fragment.
  * @private Wallet live browser
  */
@@ -34,7 +60,8 @@ export type LiveBrowserInput = LiveInput & { readonly buttons?: number };
 export type LiveBrowserMessage =
     | Exclude<LiveClientMessage, { type: 'input' }>
     | { readonly type: 'input'; readonly event: LiveBrowserInput; readonly frame?: number }
-    | LiveNavigation;
+    | LiveNavigation
+    | ClipboardCommand;
 
 /** Check a top-level control message has only, and all, the specified keys. */
 function hasKeys(object: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -48,7 +75,7 @@ function hasKeys(object: Record<string, unknown>, keys: readonly string[]): bool
  *
  * @private Wallet live browser
  */
-export function parseWalletLiveBrowserMessage(text: string, version: 1 | 2): LiveBrowserMessage | undefined {
+export function parseWalletLiveBrowserMessage(text: string, version: BrowserChannelVersion): LiveBrowserMessage | undefined {
     if (version === 1) {
         const parsed = api.parseLiveClientMessage(text, 1);
         return parsed.kind === 'ok' ? parsed.message : undefined;
@@ -63,6 +90,14 @@ export function parseWalletLiveBrowserMessage(text: string, version: 1 | 2): Liv
     }
     if (!json || typeof json !== 'object' || Array.isArray(json)) return undefined;
     const message = json as Record<string, unknown>;
+    if (message.type === 'clipboard') {
+        const { id, frame, action, text } = message;
+        if (version !== LIVE_CLIPBOARD_VERSION || typeof id !== 'number' || !Number.isInteger(id) || id < 1 || id > 0xffff_ffff ||
+            typeof frame !== 'number' || !Number.isInteger(frame) || frame < 1 || frame > 0xffff_ffff) return undefined;
+        if (action === 'copy' && hasKeys(message, ['type', 'action', 'id', 'frame'])) return { type: 'clipboard', action, id, frame };
+        if (action === 'paste' && typeof text === 'string' && hasKeys(message, ['type', 'action', 'id', 'frame', 'text'])) return { type: 'clipboard', action, id, frame, text };
+        return undefined;
+    }
     if (message.type === 'navigate') {
         if (message.action === 'go' && hasKeys(message, ['type', 'action', 'url']) && typeof message.url === 'string' && message.url.length > 0 && message.url.length <= 2048) {
             return { type: 'navigate', action: 'go', url: message.url };

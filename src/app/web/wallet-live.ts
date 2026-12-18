@@ -3,11 +3,11 @@ import type { Duplex } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { acceptWebSocket, refuseUpgrade, type ServerWebSocket } from '../../common/websocket.js';
 import { api, type ContractResponse } from '../../vendor/app-platform.js';
-import type { RemoteTabNavigation, TabControlSession } from '../../browser/tab-control.js';
+import { SIGN_IN_PROVIDERS, type RemoteTabNavigation, type TabControlSession } from '../../browser/tab-control.js';
 import type { Actor } from './access.js';
 import { computerCommand } from '../../computer/agent-tools.js';
 import { WalletDesktopFrameStale, type ComputerControl, type WalletDesktopAccess, type WalletDesktopBlocked } from '../../computer/session.js';
-import { parseWalletLiveBrowserMessage, remoteInput, WALLET_LIVE_BROWSER_VERSION } from './wallet-live-browser.js';
+import { agreeBrowserChannelVersion, clipboardReply, parseWalletLiveBrowserMessage, remoteInput, WALLET_LIVE_BROWSER_VERSION, type BrowserChannelVersion } from './wallet-live-browser.js';
 
 /** The wallet item selected by the owner, checked again by the host before reserving the tab. */
 export type WalletTarget = { kind: 'request'; id: string; step: number } | { kind: 'record'; id: string };
@@ -44,7 +44,6 @@ type Entry = {
     popupGrant?: string;
     opened: number;
     attachBy: number;
-    inputAt: number;
     reason?: EndReason;
     socket?: ServerWebSocket;
     shown?: ShownFrame;
@@ -65,15 +64,14 @@ type Entry = {
 const RECENT_ACKED_FRAMES = 4;
 /** Disabled navigation does not reveal the history of a blocked page. */
 const NO_NAVIGATION: RemoteTabNavigation = { canGoBack: false, canGoForward: false };
-const PROVIDERS = new Set([
-    'https://accounts.google.com',
-    'https://appleid.apple.com',
-    'https://account.apple.com',
-    'https://login.microsoftonline.com',
-    'https://login.live.com',
-    'https://github.com',
-    'https://www.facebook.com',
-]);
+/** Why a sign-in ended, for the log and the Wallet: only an explicit end is described as the user's own. */
+const END_EXPLANATIONS: Partial<Record<EndReason, string>> = {
+    expired: `The sign-in reached its ${api.MAX_BROWSER_TAB_SESSION_MS / 60_000}-minute limit, so its tab was closed. The request still waits; open the sign-in again to continue.`,
+    'not-attached': 'The App lost its connection to the sign-in, so its tab was closed. The request still waits; open the sign-in again to continue.',
+    revoked: 'Your access to the sign-in ended, so its tab was closed. The request still waits.',
+    'protocol-error': 'The App and the engine could not continue the sign-in, so its tab was closed. The request still waits; open the sign-in again to continue.',
+    'engine-stopped': 'The engine stopped, so the sign-in tab was closed. The request still waits.',
+};
 const ok = (data: unknown): ContractResponse => ({ kind: 'ok', data });
 const problem = (code: string): ContractResponse => ({ kind: 'problem', problem: api.createProblem(code) });
 const permitted = (actor: Actor | undefined): actor is Actor =>
@@ -152,11 +150,12 @@ export class WalletLive {
                     grant: result.binding.tab.grant,
                     opened: now,
                     attachBy: now + api.LIVE_SESSION_ATTACH_MS,
-                    inputAt: now,
                     busy: false,
                     origin: input.origin,
                 };
                 this.entry = entry;
+                // No inactivity limit while the App is attached: reading a code from a mailbox or approving on a phone
+                // takes longer than any useful one, and closing the tab would throw the started sign-in away.
                 entry.timer = setInterval(() => {
                     const now = Date.now();
                     if (entry.desktop && !this.desktopCurrent(entry, entry.desktop)) void this.finishDesktop(entry).catch(() => undefined);
@@ -165,11 +164,9 @@ export class WalletLive {
                             ? 'expired'
                             : !entry.socket && now >= entry.attachBy
                               ? 'not-attached'
-                              : now - entry.inputAt >= api.BROWSER_IDLE_MS
-                                ? 'idle'
-                                : entry.binding.tab.over
-                                  ? 'tab-closed'
-                                  : undefined;
+                              : entry.binding.tab.over
+                                ? 'tab-closed'
+                                : undefined;
                     if (end) void this.finish(entry, end);
                     else if (!entry.binding.tab.authorized(entry.grant)) void this.finish(entry, 'revoked');
                 }, 500);
@@ -267,7 +264,7 @@ export class WalletLive {
                 return { accepted: true };
             })();
             if (signal.aborted || !this.desktopCurrent(e, d)) return problem('not-found');
-            d.seenAt = e.inputAt = Date.now();
+            d.seenAt = Date.now();
             return ok(value);
         } catch (error) { return problem(error instanceof WalletDesktopFrameStale ? 'browser-busy' : 'unavailable'); } // Never log native input or frame data.
         finally { d.pending = false; }
@@ -294,7 +291,6 @@ export class WalletLive {
             if (typeof access === 'string') return problem(access === 'busy' ? 'browser-busy' : 'unavailable');
             d.access = access;
             if (signal.aborted || !this.desktopCurrent(e, d)) return problem('browser-session-ended');
-            e.inputAt = Date.now();
             opened = true;
             return ok({ state: 'active', reason: null, leaseId: d.id, endsAt: new Date(d.endsAt).toISOString() } satisfies DesktopStatus);
         } catch { return problem('unavailable'); }
@@ -333,8 +329,8 @@ export class WalletLive {
             // If cleanup is indeterminate, keep the still-protected tab outside agent control.
             if (e.desktop) return;
             await Promise.allSettled([
-                e.popup && e.popup.authorized(e.popupGrant ?? '') ? e.popup.endUse() : undefined,
-                e.binding.tab.over || !e.binding.tab.authorized(e.grant) ? undefined : e.binding.tab.endUse(),
+                e.popup && e.popup.authorized(e.popupGrant ?? '') ? e.popup.endUse(END_EXPLANATIONS[reason]) : undefined,
+                e.binding.tab.over || !e.binding.tab.authorized(e.grant) ? undefined : e.binding.tab.endUse(END_EXPLANATIONS[reason]),
             ]);
         })();
         await e.finishing;
@@ -357,7 +353,7 @@ export class WalletLive {
         if (e.socket || e.reason || e.desktop || !e.binding.tab.authorized(e.grant)) return refuseUpgrade(socket, 409, 'Conflict');
         if (Date.now() >= e.attachBy || request.headers['sec-websocket-protocol'] !== api.LIVE_CHANNEL_SUBPROTOCOL)
             return refuseUpgrade(socket, 403, 'Forbidden');
-        let version: 1 | 2 | undefined,
+        let version: BrowserChannelVersion | undefined,
             visible = false,
             seq = 0,
             width = 1280,
@@ -391,7 +387,7 @@ export class WalletLive {
             if (active()) channel!.sendText(JSON.stringify(message));
         };
         const allowed = (origin: string) =>
-            !this.ownOrigin(origin) && (origin === e.binding.origin || PROVIDERS.has(origin) || this.additionalProviders.has(origin));
+            !this.ownOrigin(origin) && (origin === e.binding.origin || SIGN_IN_PROVIDERS.has(origin) || this.additionalProviders.has(origin));
         const authorized = () => {
             const current = authenticate();
             if (permitted(current) && current.sessionId === e.owner) return true;
@@ -407,7 +403,7 @@ export class WalletLive {
             return ++inputCount <= api.MAX_LIVE_INPUT_PER_S;
         };
         const navigateStatus = (navigation: RemoteTabNavigation = NO_NAVIGATION) => {
-            if (version !== WALLET_LIVE_BROWSER_VERSION || (lastNavigation?.canGoBack === navigation.canGoBack && lastNavigation?.canGoForward === navigation.canGoForward)) return;
+            if ((version ?? 0) < WALLET_LIVE_BROWSER_VERSION || (lastNavigation?.canGoBack === navigation.canGoBack && lastNavigation?.canGoForward === navigation.canGoForward)) return;
             lastNavigation = navigation;
             send({ type: 'navigation', ...navigation });
         };
@@ -444,7 +440,7 @@ export class WalletLive {
                 }
                 const tab = e.popup ?? root;
                 const grant = e.popup ? e.popupGrant! : e.grant;
-                const browserChrome = version === WALLET_LIVE_BROWSER_VERSION;
+                const browserChrome = version !== undefined && version >= WALLET_LIVE_BROWSER_VERSION;
                 if (!active() || e.busy || e.desktop || !authorized() || !visible || generation !== frameGeneration) return;
                 if (browserChrome) await tab.remoteResize(grant, desiredWidth, desiredHeight);
                 if (!active() || e.busy || e.desktop || !authorized() || !visible || generation !== frameGeneration) return;
@@ -496,7 +492,7 @@ export class WalletLive {
             if (!m) return this.finish(e, 'protocol-error');
             if (!version) {
                 if (m.type !== 'hello') return this.finish(e, 'protocol-error');
-                version = m.versions.includes(WALLET_LIVE_BROWSER_VERSION) ? WALLET_LIVE_BROWSER_VERSION : m.versions.includes(1) ? 1 : undefined;
+                version = agreeBrowserChannelVersion(m.versions);
                 if (!version) return this.finish(e, 'protocol-error');
                 e.tabReady = true;
                 send({ type: 'hello', version });
@@ -528,7 +524,7 @@ export class WalletLive {
                         return;
                     }
                     if (e.desktop) return;
-                    if (version === WALLET_LIVE_BROWSER_VERSION) {
+                    if (version !== undefined && version >= WALLET_LIVE_BROWSER_VERSION) {
                         if (m.width !== desiredWidth || m.height !== desiredHeight) invalidateFrames();
                         desiredWidth = m.width;
                         desiredHeight = m.height;
@@ -553,12 +549,28 @@ export class WalletLive {
                             e.popup ? e.popupGrant! : e.grant, m.action, m.action === 'go' ? m.url : undefined,
                             allowed, () => Boolean(active()) && !e.desktop && authorized(),
                         );
-                        if (result === 'ok') e.inputAt = Date.now();
-                        else send({ type: 'navigation-refused', reason: result });
+                        if (result !== 'ok') send({ type: 'navigation-refused', reason: result });
                     } finally {
                         e.busy = false;
                         requestFrame();
                     }
+                    return;
+                }
+                case 'clipboard': {
+                    if (!withinInputBudget()) return this.finish(e, 'protocol-error');
+                    const shown = ackedFrames.get(m.frame);
+                    const generation = frameGeneration;
+                    const current = () => Boolean(active()) && visible && !e.busy && !e.desktop && generation === frameGeneration && authorized();
+                    if (!shown || !current()) { send(clipboardReply(m.id, { status: 'blocked' })); return; }
+                    const tab = e.popup ?? e.binding.tab;
+                    const pending = tab.remoteClipboard(e.popup ? e.popupGrant! : e.grant, shown, m.action,
+                        m.action === 'paste' ? m.text : undefined, current);
+                    const drained = pending.then(result => result.status === 'ok');
+                    e.tabInput = drained;
+                    try {
+                        const result = await pending;
+                        if (current()) send(clipboardReply(m.id, result));
+                    } finally { if (e.tabInput === drained) e.tabInput = undefined; }
                     return;
                 }
                 case 'input': {
@@ -584,8 +596,7 @@ export class WalletLive {
                     );
                     e.tabInput = sending;
                     try {
-                        if (await sending) e.inputAt = Date.now();
-                        else send({ type: 'input-refused', reason: 'blocked' });
+                        if (!(await sending)) send({ type: 'input-refused', reason: 'blocked' });
                     } finally { e.tabInput = undefined; }
                 }
             }
@@ -640,7 +651,7 @@ export class WalletLive {
         e.binding.tab.remoteAttached(e.grant);
         pump = setInterval(() => {
             if (!version && Date.now() >= e.attachBy) void this.finish(e, 'not-attached');
-            else if (Date.now() - lastCaptureAt >= (version === WALLET_LIVE_BROWSER_VERSION ? 100 : 210)) requestFrame();
+            else if (Date.now() - lastCaptureAt >= (version !== undefined && version >= WALLET_LIVE_BROWSER_VERSION ? 100 : 210)) requestFrame();
         }, 55);
         pump.unref();
     }

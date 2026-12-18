@@ -108,17 +108,24 @@ test('UP-09: a disabled loader records the same unavailable check it answers, wi
     assert.deepEqual(loader.status('').lastUpdateCheck,result.data);assert.equal(loader.status('').nextCheckAt,null);assert.equal(loader.revision,1);
 });
 
-test('the browser sees the running engine update, including the npm target while queued, without an install route', { timeout: 5000 }, async (t) => {
+test('the browser sees a queued engine release and can raise its priority independently of the UI loader', { timeout: 5000 }, async (t) => {
     const { directory, loader } = await fixture(t);
     const access = await AccessStore.open(directory);
     const automatic = { isAutoUpdateEnabled: true, source: 'default' };
     const at = new Date(NOW).toISOString();
     let update = { current: '0.119.0-150', installation: { scope: 'local', root: '/host/private' }, phase: 'idle', reason: '', policy: automatic, isSupported: true };
+    const requested = [];
     let wake;
     let ready;
     const waiting = new Promise((resolve) => { ready = resolve; });
     const agenda = {
         get engineUpdate() { return update; },
+        prioritizeEngineUpdate: async (version) => {
+            requested.push(version);
+            if (update.target !== version) return false;
+            update = { ...update, canPrioritize: false, prioritized: true };
+            return true;
+        },
         currentRevision: 0,
         snapshot: () => ({ agents: [], project: { name: 'Test' } }),
         chatList: async () => [],
@@ -126,13 +133,19 @@ test('the browser sees the running engine update, including the npm target while
         waitForChange: () => new Promise((resolve) => { wake = resolve; ready(); }),
     };
     const engine = new EngineApi({ agenda, projectRoot: directory, stateDirectory: directory, engineId: () => undefined, hostname: () => undefined, dashboardUrl: () => undefined, security: () => undefined, ui: () => loader.status('0'.repeat(64)) });
-    const call = (path, method, who = DESKTOP_OWNER) => engine.handle(new Request(`https://engine.example/api/v1${path}`, { method }), who, access);
+    const call = (path, method, who = DESKTOP_OWNER, body) => engine.handle(new Request(`https://engine.example/api/v1${path}`, {
+        method,
+        ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+    }), who, access);
     const read = async (path) => {
         const response = await call(path, 'GET');
         assert.equal(response.status, 200);
         return await response.json();
     };
     assert.equal((await read('/security')).update.checkedAt, null);
+    const capabilities = (await read('/engine')).capabilities;
+    assert.ok(capabilities.some(({ id, version }) => id === 'engine-update-priority' && version === 1));
+    assert.ok(!capabilities.some(({ id }) => id === 'updates'));
     update = { ...update, checkedAt: at, lookupProblem: 'npm is offline' };
     assert.equal((await read('/security')).update.checkedAt, null, 'a failed attempt is not a successful check');
 
@@ -141,12 +154,26 @@ test('the browser sees the running engine update, including the npm target while
     const stream = engine.eventStream(abort.signal, DESKTOP_OWNER, access);
     const next = stream.next();
     await waiting;
-    update = { ...update, lookupProblem: undefined, phase: 'waiting', target: '0.119.0-166', available: '0.119.0-166' };
+    update = { ...update, lookupProblem: undefined, phase: 'waiting', target: '0.119.0-166', available: '0.119.0-166', canPrioritize: true };
     wake();
     assert.deepEqual((await next).value.event, { type: 'updates.changed', uiVersion: null });
     abort.abort();
     await stream.return();
-    assert.deepEqual((await read('/security')).update, { status: 'pending', policy: 'auto', pinnedVersion: null, availableVersion: '0.119.0-166', eligibleAt: null, checkedAt: at, command: 'npx --no-install ptbk update' });
+    assert.deepEqual((await read('/security')).update, { status: 'pending', policy: 'auto', pinnedVersion: null, availableVersion: '0.119.0-166', eligibleAt: null, checkedAt: at, command: 'npx --no-install ptbk update', canPrioritize: true, prioritized: false });
+
+    const prioritize = '/updates/engine/prioritize';
+    const body = { version: '0.119.0-166' };
+    assert.equal((await call(prioritize, 'POST', { ...DESKTOP_OWNER, permissions: [] }, body)).status, 403);
+    assert.equal((await call(prioritize, 'POST', DESKTOP_OWNER, { ...body, force: true })).status, 400);
+    assert.deepEqual(requested, [], 'invalid and unauthorized requests never reach the updater');
+    const stale = await call(prioritize, 'POST', DESKTOP_OWNER, { version: '0.119.0-165' });
+    assert.equal(stale.status, 409);
+    assert.equal((await stale.json()).code, 'engine-update-not-pending');
+    const accepted = await call(prioritize, 'POST', DESKTOP_OWNER, body);
+    assert.equal(accepted.status, 204);
+    assert.equal(await accepted.text(), '');
+    assert.equal((await read('/security')).update.prioritized, true);
+    assert.equal((await read('/security')).update.canPrioritize, false);
 
     update = { ...update, phase: 'draining', reason: 'another project in /private/path is working', progress: { reason: 'draining', since: at, activeWork: 1 } };
     const draining = await read('/security');

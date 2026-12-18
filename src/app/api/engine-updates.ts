@@ -11,6 +11,8 @@ export function engineUpdateStatus(update: EngineUpdateView | undefined) {
         pinnedVersion: null,
         availableVersion,
         eligibleAt: null,
+        canPrioritize: update?.canPrioritize ?? false,
+        prioritized: update?.prioritized ?? false,
         checkedAt: update?.lookupProblem ? null : update?.checkedAt ?? null,
         command: installing || !availableVersion || !update?.isSupported ? null : update.installation.scope === 'local' ? 'npx --no-install ptbk update' : 'ptbk update',
         ...(progress ? { progress: { reason: progress.reason, ...(progress.since ? { since: progress.since } : {}), ...(progress.reserveAt ? { reserveAt: progress.reserveAt } : {}), ...(progress.recheckAt ? { recheckAt: progress.recheckAt } : {}), ...(progress.activeWork !== undefined ? { activeWork: progress.activeWork } : {}) } } : {}),

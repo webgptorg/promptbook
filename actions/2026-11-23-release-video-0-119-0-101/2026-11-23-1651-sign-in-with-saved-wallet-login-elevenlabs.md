@@ -3,8 +3,8 @@
 - **Outcome:** failed
 - **Impact:** 1
 - **Action time:** 2026-11-23T16:51:22+01:00
-- **Recorded:** 2026-12-10T16:24:39+01:00
-- **Attempts:** 4
+- **Recorded:** 2026-12-15T20:54:55+01:00
+- **Attempts:** 5
 - **Agent:** Release Video
 - **Task:** Publish the Promptbook 0.119.0-101 release video — 2026-11-23 14:23:52
 - **Task source:** tasks/2026-11-23-release-video-0-119-0-101.book (revision 6a33238fa15a)
@@ -22,7 +22,7 @@ Authenticate the existing owner account for authorized release narration.
 
 ## Observed outcome
 
-2026-12-10: ElevenLabs home redirected to sign-in. wallet_accounts confirmed owner me@pavolhejny.com; wallet_login reported that the saved owner login was rejected and retained protected correction request bd226af120. No authenticated session, narration generation, upload or publication occurred.
+2026-12-15: Reopened ElevenLabs sign-in per owner feedback. Wallet found two logins; selected previously verified owner me@pavolhejny.com and direct password attempt was rejected. Google route returned Unable to sign in; Apple route reached verified appleid.apple.com, where Wallet had no applicable login (related Apple Store login not transferred). ElevenLabs SSO explicitly reported SSO is not configured for this account. No authenticated session or narration was obtained.
 
 ## Impact
 
@@ -45,3 +45,5 @@ Methodology:
 - 2026-11-24T09:28:21+01:00 — failed: Reopened ElevenLabs sign-in after the owner's Wallet update and called wallet_login for me@pavolhejny.com. Wallet reports the saved login was rejected and opened protected correction request bd226af12 (attempt v6s9vjgj7z-a1)
 - 2026-12-10T16:24:33+01:00 — another attempt of the same action begun (attempt cjs927rcaz-a1)
 - 2026-12-10T16:24:39+01:00 — failed: 2026-12-10: ElevenLabs home redirected to sign-in. wallet_accounts confirmed owner me@pavolhejny.com; wallet_login reported that the saved owner login was rejected and retained protected correction re (attempt cjs927rcaz-a1)
+- 2026-12-15T20:51:22+01:00 — another attempt of the same action begun (attempt cjs927rcaz-a1)
+- 2026-12-15T20:54:55+01:00 — failed: 2026-12-15: Reopened ElevenLabs sign-in per owner feedback. Wallet found two logins; selected previously verified owner me@pavolhejny.com and direct password attempt was rejected. Google route returne (attempt cjs927rcaz-a1)

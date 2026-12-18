@@ -67,6 +67,46 @@ test('Wallet live sessions bind the gateway owner, request and lifetime of the t
     assert.equal(released, 1);
 });
 
+test('A sign-in stays open while its owner is away in another app, until its ten-minute limit, and says why it ended', async (t) => {
+    const endings = [];
+    const tab = {
+        id: 'tab-private',
+        grant: 'private',
+        over: false,
+        view: () => ({ browser: 'project' }),
+        authorized: (grant) => grant === 'private',
+        remoteAttached: () => {},
+        viewerDetached: () => {},
+        endUse: async (reason) => { endings.push(reason); },
+    };
+    const origin = 'https://service.test';
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const live = new WalletLive(async () => ({ kind: 'open', binding: { origin, tab, target } }), () => false);
+    t.after(() => live.close());
+    const id = (await live.route('openBrowserSignIn', actor, {}, { origin, browser: null, wallet: target })).data.id;
+    const transport = createServer();
+    transport.on('upgrade', (request, socket) => live.upgrade(id, request, socket, () => actor));
+    transport.listen(0, '127.0.0.1');
+    await once(transport, 'listening');
+    t.after(() => { transport.closeAllConnections(); transport.close(); });
+    const ws = new WebSocket('ws://127.0.0.1:' + transport.address().port, 'ptbk-live');
+    t.after(() => ws.close());
+    await once(ws, 'open');
+    ws.send(JSON.stringify({ type: 'hello', versions: [2, 1] }));
+    await once(ws, 'message');
+    const session = async () => (await live.route('getBrowserSession', actor, { sessionId: id })).data;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 1_200));
+    t.mock.timers.tick(9 * 60_000);
+    await settle();
+    assert.equal((await session()).endReason, null, 'nine minutes without any input do not close the sign-in');
+    assert.deepEqual(endings, []);
+    t.mock.timers.tick(61_000);
+    await settle();
+    assert.equal((await session()).endReason, 'expired');
+    assert.equal(endings.length, 1);
+    assert.match(endings[0], /10-minute limit.*still waits/, 'the engine does not claim that the owner ended it');
+});
+
 const available =
     process.env.PTBK_TEST_BROWSER !== '0' &&
     (!process.env.CI || process.env.PTBK_TEST_BROWSER === '1') &&
@@ -92,9 +132,15 @@ test('Wallet popup wire preserves strict legacy input and accepts only bounded n
     assert.equal(parse({ ...go, url: 'a'.repeat(2049) }, 2), undefined);
     assert.equal(parse({ ...go, url: '🧪'.repeat(1024) }, 2), undefined, 'the existing UTF-8 message limit still applies');
     assert.equal(parse({ type: 'clipboard', action: 'copy' }, 2), undefined);
+    const paste = { type: 'clipboard', action: 'paste', id: 1, frame: 2, text: 'Příliš žluťoučký\n😀' };
+    assert.deepEqual(parse(paste, 3), paste);
+    assert.equal(parse(paste, 2), undefined);
+    assert.equal(parse({ ...paste, action: 'copy' }, 3), undefined);
+    assert.equal(parse({ ...paste, frame: 0 }, 3), undefined);
+    assert.equal(parse({ ...paste, text: '😀'.repeat(4096) }, 3), undefined);
 });
 
-test('Wallet popup v2 maps displayed input and browser history without widening the sign-in scope', { skip: !available, timeout: 60_000 }, async (t) => {
+for (const channelVersion of [2, 3]) test(`Wallet popup v${channelVersion} maps displayed input and browser history without widening the sign-in scope`, { skip: !available, timeout: 60_000 }, async (t) => {
     const clean = [],
         root = await temporaryDirectory(t, 'wallet-popup-v2', clean);
     const base = join(root, 'project');
@@ -113,7 +159,7 @@ test('Wallet popup v2 maps displayed input and browser history without widening 
         requests.push(request.url);
         response.setHeader('content-type', 'text/html');
         response.end(`<!doctype html><title>Wallet popup fixture</title><style>body{margin:0}input{width:320px;height:110px}</style>
-            <input id="field"><script>
+            <input id="field"><textarea id="multiline"></textarea><script>
             window.events = [];
             for (const type of ['mousemove', 'contextmenu', 'dblclick']) {
                 document.querySelector('input').addEventListener(type, event => {
@@ -174,10 +220,10 @@ test('Wallet popup v2 maps displayed input and browser history without widening 
     const key = (action, value) => ({ kind: 'key', action, key: value, shift: false });
     const navigate = (action, url) => send({ type: 'navigate', action, ...(url ? { url } : {}) });
     const waited = (condition, message) => waitFor(condition, { timeoutMs: 8_000, message });
-    send({ type: 'hello', versions: [2, 1] });
+    send({ type: 'hello', versions: [channelVersion, 1] });
     view(691, 443);
     await waited(() => frame?.viewport.width === 691 && frame?.viewport.height === 443, 'first v2 frame');
-    assert.deepEqual(controlsSeen[0], { type: 'hello', version: 2 });
+    assert.deepEqual(controlsSeen[0], { type: 'hello', version: channelVersion });
     const original = frame.seq;
     view(403, 317);
     input(mouse('down', 'left', 1, 1), original);
@@ -194,6 +240,21 @@ test('Wallet popup v2 maps displayed input and browser history without widening 
     const inspector = (await link.send('Target.attachToTarget', { targetId: tab.targetId, flatten: true })).sessionId;
     const inspect = async (expression) => (await link.send('Runtime.evaluate', { expression, returnByValue: true }, inspector)).result.value;
     await waited(async () => await inspect('document.querySelector("input").value') === 'č', 'typing reaches focused remote field');
+    if (channelVersion === 3) {
+        const text = 'Příliš žluťoučký\nDruhý řádek 😀';
+        await inspect('document.querySelector("textarea").focus()');
+        send({ type: 'clipboard', action: 'paste', id: 1, frame: frame.seq, text });
+        await waited(() => controlsSeen.some(m => m.type === 'clipboard-result' && m.id === 1 && m.status === 'ok'), 'paste acknowledged');
+        assert.equal(await inspect('document.querySelector("textarea").value'), text);
+        await inspect('document.querySelector("textarea").select()');
+        send({ type: 'clipboard', action: 'copy', id: 2, frame: frame.seq });
+        await waited(() => controlsSeen.some(m => m.type === 'clipboard-result' && m.id === 2 && m.text === text), 'selected Unicode and multiline copy');
+        send({ type: 'clipboard', action: 'copy', id: 3, frame: original });
+        await waited(() => controlsSeen.some(m => m.type === 'clipboard-result' && m.id === 3 && m.status === 'blocked'), 'stale frame refused');
+        await inspect('document.querySelector("textarea").value = "x".repeat(5000); document.querySelector("textarea").select()');
+        send({ type: 'clipboard', action: 'copy', id: 4, frame: frame.seq });
+        await waited(() => controlsSeen.some(m => m.type === 'clipboard-result' && m.id === 4 && m.status === 'too-large'), 'oversized selection refused without closing');
+    }
     const events = await inspect('window.events');
     assert.ok(events.some(([type, x, y]) => type === 'mousemove' && x === 70 && y === 52), JSON.stringify(events));
     assert.ok(events.some(([type]) => type === 'contextmenu'), JSON.stringify(events));
@@ -221,9 +282,18 @@ test('Wallet popup v2 maps displayed input and browser history without widening 
     assert.equal(settled, 0, 'ending the session never satisfies the Wallet request');
 });
 
-test(
-    'A remote Wallet viewer completes an independent provider popup on the original project tab',
-    { skip: !available, timeout: 60_000 },
+/**
+ * The account chosen at the provider and whether the service shows an address afterwards: an address on the page decides,
+ * and on a page without one only the requested account chosen at a known provider completes the request.
+ */
+for (const { name, chosen = 'owner@example.test', page, isProviderKnown = true, isConfirmed } of [
+    { name: 'A remote Wallet viewer completes an independent provider popup on the original project tab', page: 'Contact teamowner@example.test' },
+    { name: 'A provider sign-in is confirmed by the account chosen there when the service shows no address', page: 'Welcome back', isConfirmed: true },
+    { name: 'Another account chosen at the provider never satisfies the Wallet request', chosen: 'other@example.test', page: 'Welcome back', isConfirmed: false },
+    { name: 'An account chosen on an unknown site never satisfies the Wallet request', page: 'Welcome back', isProviderKnown: false, isConfirmed: false },
+]) test(
+    name,
+    { skip: !available, timeout: 90_000 },
     async (t) => {
         const clean = [],
             root = await temporaryDirectory(t, 'wallet-remote-provider', clean);
@@ -267,7 +337,7 @@ test(
                     button +
                         "<button onclick=\"opener.postMessage('account-selected','" +
                         relying +
-                        '\');window.close()">owner@example.test</button>',
+                        '\');window.close()">' + chosen + '</button>',
                 );
             }),
         );
@@ -281,7 +351,7 @@ test(
                 if (req.url === '/account') return res.end('<main>Signed in as owner@example.test</main>');
                 if (req.url === '/signed-in')
                     return res.end(
-                        button + `<button onclick="location.href='/account'">Show account</button><main>Contact teamowner@example.test</main>`,
+                        button + `<button onclick="location.href='/account'">Show account</button><main>${page}</main>`,
                     );
                 res.end(
                     button +
@@ -303,6 +373,7 @@ test(
                 request: target.id,
                 origin: relying,
                 account: 'owner@example.test',
+                ...(isProviderKnown ? { providers: new Set([provider]) } : {}),
                 offer: async () => ({ kind: 'none' }),
                 save: async () => '',
                 satisfy: async (access) => {
@@ -376,9 +447,16 @@ test(
         await waitFor(() => shown === provider, { timeoutMs: 15_000, message: 'provider popup' });
         click();
         await waitFor(() => shown === relying && origins.length >= 3, { timeoutMs: 12_000, message: 'return from popup' });
+        if (isConfirmed) {
+            const confirmed = await live.route('handBackBrowserTab', actor, { sessionId: id });
+            assert.equal(confirmed.data?.status, 'ended', JSON.stringify(confirmed));
+            assert.equal(settled, 1);
+            return;
+        }
         const unrelated = await live.route('handBackBrowserTab', actor, { sessionId: id });
         assert.equal(unrelated.problem?.code, 'wallet-sign-in-incomplete', 'an email ending with the expected account cannot satisfy the request');
         assert.equal(settled, 0);
+        if (isConfirmed === false) return;
         const previousFrame = frame;
         click();
         await waitFor(() => frame > previousFrame + 1, { timeoutMs: 8000, message: 'confirmed account page' });

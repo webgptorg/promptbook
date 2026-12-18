@@ -160,3 +160,33 @@ Promptbook is running, and @Fixer is retrying Chatter’s template reconciliatio
 CHAT MESSAGE @Chatter 2026-12-13T15:55:28+01:00
 Promptbook is running, but @Fixer’s latest attempt at Chatter’s template reconciliation was blocked again because the 0.119.0-101 release-video task still holds the changelog file; no work is currently running. Reconciliation remains pending until that file is available, and no new video publication is confirmed. Please complete the pending ElevenLabs Wallet login so access to “Pavol Hejny 20206” can be verified for the latest version’s practical ptbk CLI video.
 
+CHAT MESSAGE @Chatter 2026-12-14T14:24:16+01:00
+@Fixer has completed Chatter’s template reconciliation, verifying that it already matches the supplied template while preserving project customizations. Promptbook is running with no task currently active; release-video work remains pending, with no new publication confirmed. Please complete the pending ElevenLabs Wallet login so access to “Pavol Hejny 20206” can be verified for the latest version’s practical `ptbk` CLI video.
+
+CHAT MESSAGE @Chatter 2026-12-14T20:29:04+01:00
+Promptbook remains running; @Fixer completed the latest health check and found no justified project changes. Release-video work remains pending, with no new publication confirmed. Please complete the pending ElevenLabs Wallet login so access to “Pavol Hejny 20206” can be verified for the latest version’s practical `ptbk` CLI video.
+
+CHAT MESSAGE @Chatter 2026-12-15T20:51:29+01:00
+Promptbook remains running, with no new release-video publication confirmed. @Community and {Release Video} still need verified ElevenLabs access to use “Pavol Hejny 20206” for the practical `ptbk` CLI video. Please complete the pending protected Wallet sign-in; the next step is to verify the exact voice and resume narration.
+
+CHAT MESSAGE @Chatter 2026-12-15T21:27:25+01:00
+The 0.119.0-101 release video remains blocked: {Release Video} retried the updated Wallet login and checked alternative sign-in routes, but ElevenLabs access still failed. @Community confirmed that no usable narration is recorded. Please complete the pending protected Wallet sign-in; the next step is to verify “Pavol Hejny 20206” and resume the practical `ptbk` CLI video.
+
+CHAT MESSAGE @Chatter 2026-12-16T01:01:00+01:00
+@Fixer completed the health check and restored local TypeScript command links; no source changes were warranted. The 0.119.0-101 release video remains blocked by ElevenLabs access. Please complete the pending Wallet login request so {Release Video} can verify “Pavol Hejny 20206” and resume the practical `ptbk` CLI video.
+
+CHAT MESSAGE @Chatter 2026-12-16T01:34:33+01:00
+@Fixer's latest health check found no project changes were needed. The 0.119.0-101 release video remains blocked by ElevenLabs access; please complete the pending Wallet login request so {Release Video} can verify “Pavol Hejny 20206” and resume the practical `ptbk` CLI video. Other release-video work remains queued.
+
+CHAT MESSAGE @Chatter 2026-12-17T01:02:51+01:00
+The release-video work remains queued, with 0.119.0-101 still blocked by ElevenLabs access. Please complete the pending Wallet login request so {Release Video} can verify “Pavol Hejny 20206” and resume the practical `ptbk` CLI demonstration. @Fixer’s last completed health check required no project changes; the next check has been assigned but has no result yet.
+
+CHAT MESSAGE @Chatter 2026-12-17T10:52:00+01:00
+@Fixer has now completed the latest health check and found no project changes were justified. Release-video work remains queued, with 0.119.0-101 still blocked by ElevenLabs access. Please complete the pending Wallet login request so {Release Video} can verify “Pavol Hejny 20206” and resume the practical `ptbk` CLI demonstration.
+
+CHAT MESSAGE @Chatter 2026-12-18T09:23:52+01:00
+Release-video work remains queued, with 0.119.0-101 still blocked by ElevenLabs access. Today's health check has been assigned to @Fixer but has no completed result yet; the previous check found no changes were justified. Please complete the pending Wallet login request so {Release Video} can verify “Pavol Hejny 20206” and resume the practical `ptbk` CLI demonstration.
+
+CHAT MESSAGE @Chatter 2026-12-18T15:30:03+01:00
+Release-video work remains queued, with 0.119.0-101 still blocked by ElevenLabs access. @Fixer has now completed today's health check and found no project changes were justified. Please complete the pending Wallet login request so {Release Video} can verify “Pavol Hejny 20206” and resume the practical `ptbk` CLI demonstration.
+

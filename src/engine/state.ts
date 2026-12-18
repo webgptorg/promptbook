@@ -220,6 +220,10 @@ export type ActiveRecord = {
     readonly chats?: readonly string[];
     /** Failure explanation when the phase is `failed`. */
     readonly failure?: string;
+    /** The failure was technical (the harness broke, not the work): its recheck stays within the hour. */
+    readonly isFailureTechnical?: boolean;
+    /** Files the failed run could not claim because other work owned them: their release brings its recheck forward. */
+    readonly blockedFiles?: readonly string[];
     /** Chat in which an older engine asked how to continue after a failure (retired by the next automatic recheck). */
     readonly recoveryChat?: string;
     /**

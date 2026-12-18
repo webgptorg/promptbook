@@ -353,13 +353,17 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
             return;
         }
         if (url.pathname === '/api/update' && method === 'POST') {
-            // The same policy operation as the terminal dashboard (its own scoped commit); `check` only looks up releases.
-            const body = (await readJsonBody(request)) as { action?: string; isAutoUpdateEnabled?: unknown };
+            // The same update operations as the terminal dashboard. The policy change has its own scoped commit.
+            const body = (await readJsonBody(request)) as { action?: string; isAutoUpdateEnabled?: unknown; version?: unknown };
             if (body.action === 'check') sendJson(response, 200, await agenda.checkEngineUpdate());
-            else if (body.action === 'policy' && typeof body.isAutoUpdateEnabled === 'boolean') {
+            else if (body.action === 'prioritize' && typeof body.version === 'string' && body.version) {
+                const applied = await agenda.prioritizeEngineUpdate(body.version);
+                if (applied) sendJson(response, 200, agenda.engineUpdate);
+                else sendJson(response, 409, { error: 'This update can no longer be prioritized.' });
+            } else if (body.action === 'policy' && typeof body.isAutoUpdateEnabled === 'boolean') {
                 await agenda.setAutoUpdate(body.isAutoUpdateEnabled);
                 sendJson(response, 200, agenda.engineUpdate);
-            } else sendJson(response, 400, { error: 'Use action check, or action policy with a boolean isAutoUpdateEnabled.' });
+            } else sendJson(response, 400, { error: 'Use action check, action prioritize with a version, or action policy with a boolean isAutoUpdateEnabled.' });
             return;
         }
         // Read-only project inspection: Git history (never fetched or changed) and confined nonhidden project files.
