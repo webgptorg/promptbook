@@ -110,7 +110,7 @@ export class ProjectAiTools {
 
     /** Supported browser flows, never a promise to install an absent tool or open an inaccessible host terminal. */
     private methods(target: AiToolTarget): ('account' | 'api-key')[] {
-        return target.inspection.installed ? [...(target.plugin.accountHomeVariable ? ['account' as const] : []), ...(target.plugin.setupApiKey ? ['api-key' as const] : [])] : [];
+        return target.inspection.installed && target.inspection.problem !== 'unstartable' ? [...(target.plugin.accountHomeVariable ? ['account' as const] : []), ...(target.plugin.setupApiKey ? ['api-key' as const] : [])] : [];
     }
 
     /** Projects an observation through the contract; inspection alone never claims a successful model call. */
@@ -119,11 +119,13 @@ export class ProjectAiTools {
         const checked = this.observations.get(id);
         const needs = target.inspection.problem === 'signed-out';
         const missing = !target.inspection.installed;
+        const unstartable = target.inspection.problem === 'unstartable';
         return { id, name: target.plugin.displayName, version: target.inspection.version?.slice(0, AI_VERSION_LENGTH) ?? null,
             auth: !missing && target.configured && target.inspection.authentication !== 'none' ? { method: target.tool.authentication === 'API_KEY' ? 'api-key' : 'account', account: null } : null,
             signInMethods: this.methods(target), checking: this.checks.has(id), checkedAt: checked?.checkedAt ?? null,
-            status: missing ? 'not-installed' : needs || !checked ? 'needs-sign-in' : checked.status,
+            status: missing ? 'not-installed' : unstartable ? 'error' : needs || !checked ? 'needs-sign-in' : checked.status,
             problem: missing ? { code: 'not-installed', message: 'This tool is not installed on the engine host.' }
+                : unstartable ? { code: 'check-failed', message: safeDiagnostic(target.inspection.summary, target.context) }
                 : needs ? { code: /expir|refresh|revok/i.test(target.inspection.summary) ? 'sign-in-expired' : 'not-signed-in', message: safeDiagnostic(target.inspection.summary, target.context) }
                 : checked?.problem ?? (checked ? null : { code: 'not-signed-in', message: 'This project has not verified a response from this tool yet.' }) };
     }
@@ -133,7 +135,7 @@ export class ProjectAiTools {
         const targets = await this.backend.targets();
         if (!this.initialChecksStarted) {
             this.initialChecksStarted = true;
-            for (const target of targets) if (target.configured && target.tool.isEnabled && target.inspection.installed) void this.check(aiToolId(target.plugin.id)).catch(() => undefined);
+            for (const target of targets) if (target.configured && target.tool.isEnabled && target.inspection.installed && target.inspection.problem !== 'unstartable') void this.check(aiToolId(target.plugin.id)).catch(() => undefined);
         }
         return { kind: 'ok', data: { items: targets.map(target => this.view(target)) } };
     }
@@ -146,6 +148,7 @@ export class ProjectAiTools {
         const target = await this.target(id);
         if (!target) return fail('not-found');
         if (!target.inspection.installed) return fail('ai-tool-not-installed');
+        if (target.inspection.problem === 'unstartable') return { kind: 'ok', data: this.view(target) };
         if (!this.checks.has(id)) {
             const client = actor?.sessionId ?? 'engine';
             const limit = this.rate.get(client);

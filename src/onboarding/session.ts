@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { errorMessage, PtbkError } from '../common/errors.js';
 import { hostUnlock } from '../wallet/host-unlock.js';
-import { verifyHarness } from './verify-harness.js';
+import { verifyHarness, windowsHarnessDetail } from './verify-harness.js';
 import { kebabIdentifier } from '../common/naming.js';
 import { instanceEnvironment, nativeSetupTool } from '../engine/harnesses.js';
 import { harnessLoginMethods, installHarness } from '../harness/maintenance.js';
@@ -32,7 +32,7 @@ type Recovery = { readonly plugin: HarnessPlugin; readonly abort: AbortControlle
 /** Automatic checks never open a sign-in or ask the owner for input. */
 type HarnessCheck =
     | { readonly call: PreparatoryCall }
-    | { readonly diagnostic: string; readonly canSignIn: boolean; readonly usedApiKey?: boolean };
+    | { readonly diagnostic: string; readonly canSignIn: boolean; readonly usedApiKey?: boolean; readonly executablePath?: string };
 
 /** The wire action used on device-code and API-key prompts, which have no decline button. */
 const SKIP_HARNESS = 'skip-harness';
@@ -728,8 +728,8 @@ export class OnboardingSession {
                 return { canSignIn: false, diagnostic: label([inspection.summary, inspection.nextAction].filter(Boolean).join(' ')) };
             }
             const checked = await verifyHarness(plugin, context, inspection, 45_000);
-            if (!checked.call) return { canSignIn: true, diagnostic: checked.diagnostic, usedApiKey: Boolean(api) };
-            await this.noteActivity(signal, id + '-check', checking, 'done');
+            if (!checked.call) return { canSignIn: true, diagnostic: checked.diagnostic, usedApiKey: Boolean(api), executablePath: inspection.executablePath };
+            await this.noteActivity(signal, id + '-check', checking, 'done', windowsHarnessDetail(inspection) ?? null);
             return { call: checked.call };
         } catch {
             signal.throwIfAborted();
@@ -741,7 +741,7 @@ export class OnboardingSession {
 
     /** Handles one unresolved sign-in. Its signal can end just this tool, including a running native device flow. */
     private async recoverHarness(plugin: HarnessPlugin, checked: Extract<HarnessCheck, { canSignIn: boolean }>, signal: AbortSignal): Promise<PreparatoryCall | undefined> {
-        const native = harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal);
+        const native = { ...harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal), executablePath: checked.executablePath };
         const methods = await harnessLoginMethods(plugin, native, 'remote');
         signal.throwIfAborted();
         const challenge = methods.find((method) => method.deviceChallenge || method.returnChallenge);
@@ -840,7 +840,7 @@ export class OnboardingSession {
             try {
                 const call = await this.recoverHarness(plugin, result, AbortSignal.any([signal, recovery.abort.signal]));
                 if (call) {
-                    await this.noteActivity(signal, plugin.id + '-check', 'Check ' + plugin.displayName, 'done');
+                    await this.noteActivity(signal, plugin.id + '-check', 'Check ' + plugin.displayName, 'done', windowsHarnessDetail(call.inspection) ?? null);
                     ready.add(plugin.id);
                     calls.set(plugin.id, call);
                     continue;

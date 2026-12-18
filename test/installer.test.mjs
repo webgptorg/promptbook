@@ -118,7 +118,7 @@ test('Windows installer bootstrap reuses the Node.js, npm and Git that are prese
         assert.match(result.output, /Node\.js \d+\.\d+\.\d+ at /, `${shell}: ${result.output}`);
         assert.match(result.output, /npm \d+\.\d+\.\d+/, `${shell}: ${result.output}`);
         assert.match(result.output, /Git \d+\.\d+\.\d+ at /, `${shell}: ${result.output}`);
-        assert.match(result.output, /PLAN: npm install --global ptbk@0\.0\.0-test/, `${shell}: ${result.output}`);
+        assert.match(result.output, /PLAN: install ptbk@0\.0\.0-test in the shared Windows CLI store/, `${shell}: ${result.output}`);
         assert.match(result.output, /Handoff command: ptbk init --path /, `${shell}: ${result.output}`);
     }
     if (!probed) t.skip('no PowerShell is installed');
@@ -441,24 +441,14 @@ test('default selection reserves the future npm launcher when the custom global 
     }
 });
 
-test('npm-generated ptbk launchers preserve literal Windows paths and custom launchers stay untouched', { skip: process.platform !== 'win32' }, async (t) => {
+test('Windows launchers share a version and forward arguments in both shells', { skip: process.platform !== 'win32' }, async (t) => {
     const shells = await availableShells;
     assert.ok(shells.length, 'Windows provides PowerShell');
     for (const shell of shells) {
         const { directory, env } = await isolatedUser(t);
-        const result = await runPowerShell(shell, [join(ROOT, 'test/fixtures/installer-functions.ps1'), '-Bootstrap', join(ROOT, 'installer/windows/bootstrap.ps1'), '-WorkDirectory', directory, '-Mode', 'shim', '-NodePath', process.execPath], env);
+        const result = await runPowerShell(shell, [join(ROOT, 'test/fixtures/installer-functions.ps1'), '-Bootstrap', join(ROOT, 'installer/windows/bootstrap.ps1'), '-WorkDirectory', directory, '-Mode', 'launcher', '-NodePath', process.execPath], env);
         assert.equal(result.code, 0, result.output);
-        assert.match(result.output, /Npm launcher literal paths and custom launcher preservation verified/);
-    }
-});
-
-test('a compatible read-only npm launcher at an ordinary prefix is reused without a write', { skip: process.platform !== 'win32' }, async (t) => {
-    const shells = await availableShells;
-    for (const shell of shells) {
-        const directory = await temporaryDirectory(t, 'ptbk ordinary prefix');
-        if (/[&^!]/.test(directory)) return t.skip('the host temp location itself requires a launcher repair');
-        const result = await runPowerShell(shell, [join(ROOT, 'test/fixtures/installer-functions.ps1'), '-Bootstrap', join(ROOT, 'installer/windows/bootstrap.ps1'), '-WorkDirectory', directory, '-Mode', 'shim', '-NodePath', process.execPath, '-ReadOnlyShim'], process.env);
-        assert.equal(result.code, 0, result.output);
+        assert.match(result.output, /PowerShell and Git Bash use the same verified installer target/);
     }
 });
 

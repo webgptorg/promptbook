@@ -5,6 +5,7 @@ import { ensureDirectory, isPathInside } from '../common/fs.js';
 import { isProcessAlive, runProcess, which, type ProcessResult } from '../common/process.js';
 import { compareVersions } from '../common/semver.js';
 import type { HarnessContext, HarnessInspection, HarnessLoginMethod, HarnessPlugin, LoginLocation } from './types.js';
+import { harnessLoginExecutable, recordInstalledWindowsHarness, resolveHarnessExecutable } from './windows-executables.js';
 
 /**
  * Outcome of a global maintenance operation, based on verification rather than command launch.
@@ -143,6 +144,21 @@ export async function installHarness(plugin: HarnessPlugin, context: HarnessCont
             onStderrLine: onOutput,
         });
         context.signal?.throwIfAborted();
+        if (process.platform === 'win32') {
+            if (result.exitCode !== 0) {
+                const cause = (result.spawnError ?? result.stderr.trim().split('\n').slice(-3).join(' ')) || `exit ${String(result.exitCode)}`;
+                return { id: plugin.id, outcome: 'failed' as const, diagnostic: `npm could not install ${plugin.displayName}: ${cause}.` };
+            }
+            const root = await npmGlobalRoot(context);
+            if (!root) return { id: plugin.id, outcome: 'failed' as const, diagnostic: 'npm did not report the global directory that owns the installed launcher.' };
+            try {
+                const installed = await recordInstalledWindowsHarness(plugin, context, dirname(root));
+                return { id: plugin.id, outcome: 'installed' as const, diagnostic: `Verified ${plugin.displayName}${installed.version ? ` ${installed.version}` : ''} at ${installed.path}.`, version: installed.version };
+            } catch (error) {
+                context.signal?.throwIfAborted();
+                return { id: plugin.id, outcome: 'failed' as const, diagnostic: error instanceof Error ? error.message : 'The installed Windows launcher could not be verified and registered.' };
+            }
+        }
         const inspection = await plugin.inspect(context);
         if (inspection.problem === 'unstartable') {
             return { id: plugin.id, outcome: 'failed' as const, diagnostic: [inspection.summary, inspection.nextAction].filter(Boolean).join(' ') };
@@ -194,9 +210,13 @@ export function loginLocation(env: NodeJS.ProcessEnv, platform: NodeJS.Platform 
  * @private harness maintenance
  */
 export async function harnessLoginMethods(plugin: HarnessPlugin, context: HarnessContext, location: LoginLocation): Promise<readonly HarnessLoginMethod[]> {
-    if (plugin.loginMethods) return await plugin.loginMethods(context, location);
-    if (!plugin.loginArgs) return [];
-    return [{ id: 'native', label: `Sign in now (${plugin.executable} ${plugin.loginArgs.join(' ')})`, args: plugin.loginArgs, remote: false, instructions: `Follow ${plugin.displayName}'s own sign-in in this terminal.`, terminal: 'inherit' }];
+    const observation = process.platform === 'win32' && !context.executablePath ? await resolveHarnessExecutable(plugin, context) : undefined;
+    if (observation && !observation.versionProbe?.ok) return [];
+    const executablePath = context.executablePath ?? observation?.path;
+    const methods: readonly HarnessLoginMethod[] = plugin.loginMethods
+        ? await plugin.loginMethods({ ...context, executablePath }, location)
+        : plugin.loginArgs ? [{ id: 'native', label: `Sign in now (${plugin.executable} ${plugin.loginArgs.join(' ')})`, args: plugin.loginArgs, remote: false, instructions: `Follow ${plugin.displayName}'s own sign-in in this terminal.`, terminal: 'inherit' }] : [];
+    return executablePath ? methods.map((method) => ({ ...method, executablePath })) : methods;
 }
 
 /**
@@ -237,14 +257,15 @@ export async function loginHarness(
     method: HarnessLoginMethod,
     options: { readonly location: LoginLocation; readonly service?: HarnessContext; readonly write?: (text: string) => void },
 ): Promise<LoginResult> {
-    if (!(await which(plugin.executable, context.env))) return { id: plugin.id, outcome: 'missing', diagnostic: `\`${plugin.executable}\` was not found on PATH; install ${plugin.displayName} first.` };
+    const resolved = method.executablePath ?? context.executablePath ?? await harnessLoginExecutable(plugin, context);
+    if (!resolved) return { id: plugin.id, outcome: 'missing', diagnostic: `No runnable ${plugin.displayName} executable was found. Check the installation first.` };
     const env: NodeJS.ProcessEnv = { ...context.env, ...method.env };
     if (options.location === 'remote' && !env.BROWSER && process.platform !== 'win32') env.BROWSER = NO_LOCAL_BROWSER;
     const ignore = (): void => undefined;
     process.on('SIGINT', ignore);
     let result: ProcessResult;
     try {
-        result = await runProcess(plugin.executable, method.args, {
+        result = await runProcess(resolved, method.args, {
             cwd: context.projectRoot,
             env,
             signal: context.signal,
@@ -255,7 +276,7 @@ export async function loginHarness(
     }
     if (result.spawnError) return { id: plugin.id, outcome: 'missing', diagnostic: `${plugin.displayName} could not be started: ${result.spawnError}` };
     if (result.cancelled || result.signal === 'SIGINT' || result.exitCode === 130) return { id: plugin.id, outcome: 'cancelled', diagnostic: `${plugin.displayName} sign-in was cancelled; nothing was changed.` };
-    const inspection = await plugin.inspect(context);
+    const inspection = await plugin.inspect({ ...context, executablePath: resolved });
     if (!(inspection.usable && inspection.authenticated === true)) {
         const failure = result.exitCode !== 0 ? plugin.classifyLogin?.(`${result.stdout}\n${result.stderr}`) : undefined;
         if (failure) return { id: plugin.id, outcome: failure.outcome, diagnostic: failure.diagnostic, version: inspection.version };
@@ -287,6 +308,7 @@ export type ServiceReadinessProblem = {
 export async function serviceReadinessProblem(plugin: HarnessPlugin, service: HarnessContext): Promise<ServiceReadinessProblem | undefined> {
     const inspection = await plugin.inspect(service);
     if (!inspection.installed) return { summary: `the background service cannot find \`${plugin.executable}\` with its saved PATH`, nextAction: 'Install it for this user or fix PATH, then check again.' };
+    if (inspection.problem === 'unstartable') return { summary: `the background service could not start the executable (${inspection.summary})`, nextAction: inspection.nextAction ?? 'Repair the Windows installation, then check again.' };
     if (inspection.authenticated === false) return { summary: `the background service's environment does not see this sign-in (${inspection.summary})`, nextAction: 'Sign in as this user with the account settings the service uses, then check again.' };
     if (!inspection.usable) return { summary: `the background service cannot verify readiness (${inspection.summary})`, nextAction: inspection.nextAction ?? 'Check the account-store permissions and configuration as the engine user, then check again.' };
     return undefined;
@@ -329,7 +351,7 @@ export async function updateHarness(plugin: HarnessPlugin, inspection: HarnessIn
         else if (plugin.selfUpdateArgs) command = [executablePath, [...plugin.selfUpdateArgs]];
         else return { id: plugin.id, outcome: 'unsupported', diagnostic: `${plugin.displayName} at ${executablePath} has no recognized updater. Update this executable through its original installer (${plugin.homepage}), then check again. Installing another copy elsewhere on PATH will not update this one.` };
         const result = await runProcess(command[0], command[1], { cwd: context.projectRoot, env: context.env, timeoutMs: 10 * 60_000, onStdoutLine: onOutput, onStderrLine: onOutput });
-        const after = await plugin.inspect(context);
+        const after = await plugin.inspect(process.platform === 'win32' ? { ...context, executablePath } : context);
         if (result.exitCode !== 0) {
             return { id: plugin.id, outcome: 'failed', diagnostic: `Update failed: ${(result.spawnError ?? result.stderr.trim().split('\n').slice(-3).join(' ')) || `exit ${String(result.exitCode)}`}`, version: after.version };
         }

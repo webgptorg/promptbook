@@ -2,9 +2,8 @@
 param(
     [Parameter(Mandatory = $true)][string] $Bootstrap,
     [Parameter(Mandatory = $true)][string] $WorkDirectory,
-    [ValidateSet('downloads', 'archive', 'reuse', 'live-node', 'permissions', 'shim', 'shortcuts')][string] $Mode,
-    [string] $NodePath,
-    [switch] $ReadOnlyShim
+    [ValidateSet('downloads', 'archive', 'reuse', 'live-node', 'permissions', 'launcher', 'shortcuts')][string] $Mode,
+    [string] $NodePath
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -48,51 +47,46 @@ if ($Mode -eq 'shortcuts') {
     exit 0
 }
 
-if ($Mode -eq 'shim') {
-    $env:PATH = (Split-Path $NodePath) + [IO.Path]::PathSeparator + $env:PATH
-    $cli = Join-Path $WorkDirectory 'node_modules\ptbk\bin\ptbk.js'
-    [IO.Directory]::CreateDirectory((Split-Path $cli)) | Out-Null
-    [IO.File]::WriteAllText($cli, "console.log('0.0.0-test');")
-    $shim = Join-Path $WorkDirectory 'ptbk.cmd'
-    # The actual npm cmd-shim template, including the unquoted assignment that broke ampersand paths.
-    $source = @'
-@ECHO off
-GOTO start
-:find_dp0
-SET dp0=%~dp0
-EXIT /b
-:start
-SETLOCAL
-CALL :find_dp0
-IF EXIST "%dp0%\node.exe" (
-  SET "_prog=%dp0%\node.exe"
-) ELSE (
-  SET "_prog=node"
-)
-endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%" "%dp0%\node_modules\ptbk\bin\ptbk.js" %*
+if ($Mode -eq 'launcher') {
+    $root = Join-Path $WorkDirectory 'Promptbook terminal'
+    $bin = Join-Path $root 'bin'
+    $cmd = Join-Path $bin 'ptbk.cmd'
+    $selector = Join-Path $bin 'ptbk-target'
+    $bash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
+    if (-not [IO.File]::Exists($bash)) { throw 'The Windows installer check requires Git for Windows.' }
+    $env:PTBK_TEST_BIN = $bin
+    $env:PATH = $bin + ';' + $env:PATH
+    $bashCheck = Join-Path $WorkDirectory 'check.sh'
+    $shellScript = @'
+export PATH="$(cygpath -u "$PTBK_TEST_BIN"):$PATH"
+ptbk --version "first & program"
 '@
-    [IO.File]::WriteAllText($shim, $source)
-    if ($ReadOnlyShim) { [IO.File]::SetAttributes($shim, [IO.FileAttributes]::ReadOnly) }
-    try {
-    Repair-PtbkCommandShim $shim
-    $repaired = [IO.File]::ReadAllText($shim)
-    foreach ($attempt in 1..2) {
-        $output = @(Invoke-Native { & $shim --version 2>&1 }) -join [Environment]::NewLine
-        if ($LASTEXITCODE -ne 0 -or $output.Trim() -ne '0.0.0-test') { throw "The npm launcher changed its literal path: $output" }
-        Repair-PtbkCommandShim $shim
-        if ([IO.File]::ReadAllText($shim) -ne $repaired) { throw 'Launcher repair must be idempotent.' }
+    [IO.File]::WriteAllText($bashCheck, ($shellScript -replace '\r?\n', "`n") + "`n", [Text.Encoding]::ASCII)
+    $first = $null
+    foreach ($number in 1..2) {
+        $prefix = Join-Path $WorkDirectory "cli $number"
+        $entry = Join-Path $prefix 'node_modules\ptbk\bin\ptbk.js'
+        [IO.Directory]::CreateDirectory((Split-Path -LiteralPath $entry)) | Out-Null
+        [IO.File]::WriteAllText($entry, "console.log(JSON.stringify(['fixture-$number', ...process.argv.slice(2)]));")
+        Publish-ManagedPtbkLauncher $root $NodePath $prefix
+        $id = [IO.File]::ReadAllText($selector)
+        if ($first -and $id -ceq $first) { throw 'Changing CLI versions kept the old selection.' }
+        Publish-ManagedPtbkLauncher $root $NodePath $prefix
+        if ([IO.File]::ReadAllText($selector) -cne $id) { throw 'The same installation should reuse its launcher and target.' }
+        $windows = @(& $cmd --version 'first & program')
+        if ($LASTEXITCODE -ne 0) { throw "PowerShell could not invoke the pinned CLI: $windows" }
+        $gitBash = @(& $bash --noprofile --norc $bashCheck)
+        if ($LASTEXITCODE -ne 0) { throw "Git Bash could not invoke the pinned CLI: $gitBash" }
+        $expected = '["fixture-' + $number + '","--version","first & program"]'
+        if ($windows.Count -ne 1 -or $windows[0] -cne $expected -or $gitBash.Count -ne 1 -or $gitBash[0] -cne $expected) {
+            throw "Both shells must reach the same CLI with literal arguments: PowerShell=$windows; Git Bash=$gitBash"
+        }
+        $first = $id
     }
-    } finally {
-        if ($ReadOnlyShim) { [IO.File]::SetAttributes($shim, [IO.FileAttributes]::Normal) }
-    }
-    if ($ReadOnlyShim -and [IO.File]::ReadAllText($shim) -ne $source) { throw 'A working read-only launcher was changed.' }
-    [IO.File]::WriteAllText($shim, "@echo off")
-    Repair-PtbkCommandShim $shim
-    if ([IO.File]::ReadAllText($shim) -ne '@echo off') { throw 'A custom launcher was replaced.' }
-    Write-Output 'Npm launcher literal paths and custom launcher preservation verified'
+    if (@(Get-ChildItem -LiteralPath (Join-Path $root 'launchers') -Directory).Count -ne 2) { throw 'The older selection should stay available to existing projects.' }
+    Write-Output 'PowerShell and Git Bash use the same verified installer target'
     exit 0
 }
-
 
 if ($Mode -eq 'permissions') {
     # Resolve this shell's own security module explicitly under the fixture's isolated PATH/profile.

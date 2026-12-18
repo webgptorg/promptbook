@@ -16,6 +16,9 @@ For `authentication: NONE`, verify the supported credential-free route rather th
 
 The service uses the same non-secret executable/native-store discovery paths that passed setup, including version-manager bins. A shell login working while the daemon cannot find its executable is discovery failure, not signed-out status. Preserve discovery through [persistent startup](persistence.md) and expose the real repair action.
 
+On Windows, verify the executable in the managed engine's environment with `--version` before probing authentication or sending a model request. Preserve a healthy managed installation across shells and restarts. A broken launcher earlier in PATH may fall through to a runnable candidate. Use the resulting absolute path for sign-in, capabilities, model discovery and execution. Missing credentials and provider failures stay with the selected installation and authentication mode. A host user may explicitly [select a local installation](tool-management.md) without committing paths or credentials to a project.
+
+
 ## Simple setup and continuous readiness
 
 Use the existing featured/More picker with the independent [Local models choice](local-models-setup.md). Users may select one or several integrations; initialize/configure only their choices and only missing prerequisites. Normal init does not ask them to build advanced fallback chains or multiple account profiles. Every selected path reports actual installation, applicable authentication and authorized noninteractive readiness; opening a login page is not completion. NONE routes skip cloud login. A cancelled/deferred integration remains visibly incomplete unless explicitly deselected; another tested working selection may permit continuation under [init's rules](initialization.md), without claiming the failed path is ready.

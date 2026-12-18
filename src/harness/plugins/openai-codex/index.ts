@@ -71,7 +71,7 @@ async function listCodexModels(context: HarnessContext): Promise<string[]> {
  */
 async function inspect(context: HarnessContext): Promise<HarnessInspection> {
     const { inspection, executablePath } = await baseInspection(plugin, context);
-    if (!executablePath) return inspection;
+    if (!executablePath || inspection.problem === 'unstartable') return inspection;
     const status = await probe(context, executablePath, ['login', 'status'], withoutApiKeys(context.env));
     if (status.ok && /logged in using chatgpt/i.test(status.output)) {
         return withAuthentication(inspection, true, 'account', plugin.loginHint, `Ready (ChatGPT account login${inspection.version ? `, v${inspection.version}` : ''}).`);
@@ -155,7 +155,7 @@ function classifyLogin(output: string): LoginFailure | undefined {
  * Builds `codex exec --json` with the workspace-write (or read-only) sandbox and no approvals.
  */
 async function buildInvocation(request: HarnessRunRequest): Promise<HarnessInvocation> {
-    const context = { projectRoot: request.projectRoot, env: request.env };
+    const context = { projectRoot: request.projectRoot, env: request.env, executablePath: request.executablePath };
     const execHelp = await helpText(context, 'codex', ['exec', '--help']);
     const local = request.localRoute;
     const api = !local && request.authentication === 'api';
