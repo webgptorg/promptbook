@@ -1,3 +1,5 @@
+- Keep the attended App-paired initializer open until the owner has registered a passkey and reached the authenticated project wizard. Renew the 30-minute setup link and QR code in the same terminal on expiry; leave explicit machine-readable and one-shot commands unchanged.
+
 - Let an operator prioritize the pending engine update in Settings. It takes the next safe maintenance slot after active work finishes and keeps the configured update policy.
 
 - Add explicit Ctrl/Cmd+C and Ctrl/Cmd+V text transfer for the App remote browser and native desktop viewer. Negotiate live channel v3, preserve v1/v2 navigation/input compatibility, and keep transfer contents out of logs, session state and the agent's tools.
