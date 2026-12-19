@@ -5,11 +5,11 @@ import { inspectGit } from '../project/git.js';
 import type { Project } from '../project/workspace.js';
 import { evaluateQueue, type EvaluatedTask } from '../tasks/eligibility.js';
 import { isRecurring, nameKey } from '../tasks/model.js';
-import { findTask, readTaskQueue } from '../tasks/sources.js';
+import { readTaskQueue } from '../tasks/sources.js';
 import { captureSnapshot } from './executor.js';
-import { originTarget, workKindOf } from './generated.js';
 import { HarnessPool } from './harnesses.js';
-import { resolveRoute, type RouteResolution } from './routing.js';
+import type { RouteResolution } from './routing.js';
+import { QueueRouting } from './queue-routing.js';
 import { StateStore, parkedReadiness } from './state.js';
 
 /**
@@ -45,7 +45,8 @@ export async function previewQueue(
     const blockers = await state.readBlockers().catch(() => ({}));
     const activations = await state.readActivations().catch(() => ({}) as Record<string, number>);
     // Checkpointed tasks wait for the user's reply in their chat (or, from an older engine's task worktree, for a merge).
-    const { awaitingUser, integrations, prerequisites } = parkedReadiness(await state.readParked().catch(() => []));
+    const parked = await state.readParked().catch(() => []);
+    const { awaitingUser, integrations, prerequisites } = parkedReadiness(parked);
     const active = await state.readActiveRecords().catch(() => []);
     const uncommitted = new Set<string>();
     const gitInfo = await inspectGit(project.root);
@@ -53,30 +54,28 @@ export async function previewQueue(
         const dirty = await captureSnapshot({ project, repositoryRoot: gitInfo.root });
         for (const path of Object.keys(dirty)) uncommitted.add(resolve(project.root, path));
     }
-    const assignmentFor = new Map<string, string>();
-    for (const task of queue.tasks) {
-        if (workKindOf(task) !== 'assignment' || task.status === 'done') continue;
-        const target = originTarget(task);
-        const found = target ? findTask(queue.tasks, target).task : undefined;
-        if (found) assignmentFor.set(found.key, task.title);
-    }
     const routes = new Map<string, RouteResolution>();
+    const routing = new QueueRouting({ catalog, pool, settings }, tasksDirectory, timeZone);
+    const activeKeys = new Set(active.map((record) => record.taskKey || nameKey(record.taskTitle)));
+    const assignmentFor = await routing.assignments(queue.tasks, new Set([...activeKeys, ...parked.map((record) => record.taskKey || nameKey(record.taskTitle))]), uncommitted);
     const now = Date.now();
     const evaluated = await evaluateQueue(queue.tasks, {
         now,
         timeZone,
-        activeKeys: new Set(active.map((record) => record.taskKey || nameKey(record.taskTitle))),
+        activeKeys,
         awaitingUser,
         prerequisites,
         recovery: new Map([...Object.entries(blockers).map(([ref, blocker]) => [ref, (blocker as { reason: string }).reason] as const), ...integrations]),
         uncommittedSources: uncommitted,
         activation: (task) => (isRecurring(task) ? (activations[task.key] ?? now) : now),
         route: async (task) => {
-            const resolution = await resolveRoute(task, { catalog, pool, settings });
+            if (routing.isObsoleteAssignment(task)) return { kind: 'routable' };
+            const resolution = await routing.route(task);
             routes.set(task.ref, resolution);
             return resolution.kind === 'routable' ? { kind: 'routable' } : resolution;
         },
         assignmentFor,
+        routingBlocks: new Map(Object.entries(await state.readRoutingBlocks().catch(() => ({})))),
     });
     return { evaluated, routes, problems: queue.problems, pool };
 }
