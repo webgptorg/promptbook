@@ -56,6 +56,7 @@ if ($Mode -eq 'launcher') {
     if (-not [IO.File]::Exists($bash)) { throw 'The Windows installer check requires Git for Windows.' }
     $env:PTBK_TEST_BIN = $bin
     $env:PATH = $bin + ';' + $env:PATH
+    $env:MSYS2_ARG_CONV_EXCL = '*'
     $bashCheck = Join-Path $WorkDirectory 'check.sh'
     $shellScript = @'
 export PATH="$(cygpath -u "$PTBK_TEST_BIN"):$PATH"

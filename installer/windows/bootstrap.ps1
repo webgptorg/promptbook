@@ -373,7 +373,12 @@ if ! IFS= read -r selection < "$basedir/ptbk-target" || [[ ! $selection =~ ^[0-9
 fi
 target="$basedir/../launchers/$selection"
 export PATH="$target/node:$PATH"
-exec "$target/node/node.exe" "$target/cli/node_modules/ptbk/bin/ptbk.js" "$@"
+entry="$target/cli/node_modules/ptbk/bin/ptbk.js"
+# Git Bash can disable MSYS argument conversion. Node still needs a native Windows entry path.
+if command -v cygpath >/dev/null 2>&1; then
+    entry=$(cygpath -aw -- "$entry") || exit 1
+fi
+exec "$target/node/node.exe" "$entry" "$@"
 '@
     $files = [ordered]@{
         'ptbk.cmd' = ($cmd -replace '\r?\n', "`r`n") + "`r`n"
