@@ -300,7 +300,11 @@ export class OnboardingSession {
                 const previous = back[this.draft.step as keyof typeof back];
                 if (!previous) throw new PtbkError('There is no earlier prompt.', { kind: 'usage' });
                 this.cancelPreparation();
-                await this.next(previous, { activity: [] });
+                // Back to tool selection must restore incomplete selections as well as the verified routes.
+                const restoreSelection = this.draft.step === 'title' && this.draft.selectedHarnesses !== undefined
+                    ? { harnesses: this.draft.selectedHarnesses, selectedHarnesses: undefined }
+                    : {};
+                await this.next(previous, { activity: [], ...restoreSelection });
                 return this.state();
             }
             if (reply.answer.kind !== prompt.kind) throw new PtbkError('The reply is for a different kind of prompt.', { kind: 'usage' });
@@ -536,7 +540,7 @@ export class OnboardingSession {
     /** Freeze exact, explicitly selected artifacts before any installation, model download or execution. */
     private async beginPreparation(harnesses: readonly string[], localModels?: readonly LocalModelSelection[]): Promise<void> {
         this.preparedLocal = undefined;
-        await this.next('prepare', { harnesses, localModels, localModel: undefined, readyLocalModels: undefined, activity: [] });
+        await this.next('prepare', { harnesses, selectedHarnesses: undefined, localModels, localModel: undefined, readyLocalModels: undefined, activity: [] });
     }
 
     /** Validate the total known storage for this selection before any model download starts. */
@@ -621,12 +625,14 @@ export class OnboardingSession {
                 return { ...text, title: 'Project folder', question: 'Choose a new folder name in your Promptbook projects home.', initial: folder ?? 'my-project' };
             case 'review': {
                 const skipped = this.draft.activity?.filter(item => item.status === 'skipped').map(item => item.label);
+                const incomplete = this.draft.selectedHarnesses?.filter(choice => !harnesses?.includes(choice)).map(selectionLabel);
                 return { ...base, kind: 'confirm', title: projectSetupCopy.review.title, question: projectSetupCopy.review.body,
                     confirmLabel: projectSetupCopy.review.confirm, declineLabel: projectSetupCopy.review.editFolder,
                     details: [{ label: 'Project', text: title ?? 'My project' }, { label: 'Folder', text: folder ?? 'my-project' },
                         { label: 'AI tools', text: (harnesses ?? []).filter((choice) => choice !== LOCAL_MODELS).map(selectionLabel).concat(
                             (this.draft.readyLocalModels ?? (this.draft.localModel ? [this.draft.localModel] : [])).map((item) => item.model + ' on ' + runtimeVariantLabel(item.runtime)),
                         ).join(', ').slice(0, 2000) || 'None' },
+                        ...(incomplete?.length ? [{ label: 'AI tools needing setup', text: incomplete.join(', ') }] : []),
                         ...(skipped?.length ? [{ label: 'Skipped AI tools', text: skipped.join(', ') }] : []),
                         ...(this.draft.walletProblem ? [{ label: 'Wallet', text: this.draft.walletProblem }] : [])] };
             }
@@ -877,12 +883,17 @@ export class OnboardingSession {
             if (!ready.size) {
                 const retry = selected.length === 1 && selected[0] === LOCAL_MODELS ? 'local-models' : 'harnesses';
                 await this.next(retry, { error: problems.join(' ').slice(0, 2000) || 'No selected tool passed its check.', deferred: this.draft.deferred });
-            } else await this.next('title', {
-                harnesses: selected.filter(id => ready.has(id)), localModel: readyLocalModels[0], readyLocalModels,
-                walletProblem: walletProblem && label(walletProblem).slice(0, 400), title: this.draft.title ?? name?.title ?? 'My project',
-                folder: this.draft.folder ?? name?.folder ?? 'my-project', deferred: this.draft.deferred,
-                projectLanguage: this.draft.projectLanguage !== undefined ? this.draft.projectLanguage : name?.projectLanguage,
-            });
+            } else {
+                // The latest selection excludes a tool explicitly skipped during this concurrent preparation job.
+                const accepted = this.draft.harnesses ?? selected;
+                await this.next('title', {
+                    harnesses: accepted.filter(id => ready.has(id)), selectedHarnesses: accepted.filter(id => id !== LOCAL_MODELS || ready.has(id)),
+                    localModel: readyLocalModels[0], readyLocalModels,
+                    walletProblem: walletProblem && label(walletProblem).slice(0, 400), title: this.draft.title ?? name?.title ?? 'My project',
+                    folder: this.draft.folder ?? name?.folder ?? 'my-project', deferred: this.draft.deferred,
+                    projectLanguage: this.draft.projectLanguage !== undefined ? this.draft.projectLanguage : name?.projectLanguage,
+                });
+            }
         });
     }
 }
