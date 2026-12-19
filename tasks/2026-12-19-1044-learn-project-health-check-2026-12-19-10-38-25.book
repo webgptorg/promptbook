@@ -1,6 +1,9 @@
 TASK Learn from: Project health check — 2026-12-19 10:38:25 — 2026-12-19 10:44:24
 GOAL Review how Fixer performed {Project health check — 2026-12-19 10:38:25} and improve `agents/.core/fixer.book` where the available evidence justifies it and its learning permission allows. Making no change is a valid result.
 TASK AGENT @Teacher
+MODEL harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official
 TASK PARENT {Project health check — 2026-12-19 10:38:25}
 TASK ORIGIN learning from {Project health check — 2026-12-19 10:38:25} by @Fixer
 TASK NOTE Evidence: traces/2026-12-19-1038-project-health-check/harness.log
+TASK NOTE Router: Improving this project's health-check agent supports project operation.
+TASK PURPOSE SYSTEM
