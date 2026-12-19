@@ -1,4 +1,6 @@
 'use strict';
+const { readFile, realpath } = require('node:fs/promises');
+const { delimiter, dirname, join } = require('node:path');
 /** Shared, presentation-only validation; engine operations remain in the installed CLI. */
 const PAGES = new Set(['harnesses', 'system', 'health', 'tools', 'wallet', 'agents', 'chats', 'tasks', 'usage', 'actions', 'history', 'files', 'app', 'sync']);
 /** Restricts PTYs to ordinary CLI entry points, with arguments instead of shell interpolation. */
@@ -20,4 +22,23 @@ function terminalSize(cols, rows) {
     return { cols: Math.max(20, Math.min(500, Math.trunc(Number(cols) || 80))), rows: Math.max(10, Math.min(250, Math.trunc(Number(rows) || 24))) };
 }
 
-module.exports = { PAGES, terminalArguments, terminalSize };
+/** Reads the Windows installers' shared selection before starting the desktop's CLI or engine controller. */
+async function managedWindowsRuntime(localAppData, env) {
+    const root = join(localAppData, 'Promptbook', 'terminal');
+    try {
+        const id = (await readFile(join(root, 'bin', 'ptbk-target'), 'ascii')).trim();
+        if (!/^[0-9a-f]{64}$/.test(id)) return undefined;
+        const target = join(root, 'launchers', id);
+        const [nodePath, installation] = await Promise.all([
+            realpath(join(target, 'node', 'node.exe')), realpath(join(target, 'cli', 'node_modules', 'ptbk')),
+        ]);
+        const pathKey = Object.keys(env).find((key) => key.toUpperCase() === 'PATH') ?? 'Path';
+        const directories = [dirname(nodePath), ...(env[pathKey] || '').split(delimiter).filter(Boolean)];
+        return { installation, nodePath, env: { [pathKey]: [...new Set(directories)].join(delimiter) } };
+    } catch (error) {
+        if (error.code === 'ENOENT') return undefined;
+        throw error;
+    }
+}
+
+module.exports = { PAGES, terminalArguments, terminalSize, managedWindowsRuntime };

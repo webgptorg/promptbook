@@ -22,7 +22,7 @@ async function readCopilotConfig(env: NodeJS.ProcessEnv): Promise<Record<string,
  */
 async function inspect(context: HarnessContext): Promise<HarnessInspection> {
     const { inspection, executablePath } = await baseInspection(plugin, context);
-    if (!executablePath) return inspection;
+    if (!executablePath || inspection.problem === 'unstartable') return inspection;
     const configuration = await readCopilotConfig(context.env);
     const users = configuration?.logged_in_users ?? configuration?.loggedInUsers;
     if ((Array.isArray(users) && users.length) || configuration?.last_logged_in_user) return withAuthentication(inspection, true, 'account', plugin.loginHint);
@@ -62,7 +62,7 @@ async function loginMethods(context: HarnessContext, location: LoginLocation): P
  * Builds `copilot -p` with all tools allowed (prompt passed through a file reference).
  */
 async function buildInvocation(request: HarnessRunRequest): Promise<HarnessInvocation> {
-    const help = await helpText({ projectRoot: request.projectRoot, env: request.env }, 'copilot', ['--help']);
+    const help = await helpText({ projectRoot: request.projectRoot, env: request.env, executablePath: request.executablePath }, 'copilot', ['--help']);
     const args = ['-p', `Read the complete task instructions in the file ${request.promptFile} and follow them exactly.`, '--allow-all-tools'];
     if (help.includes('--no-color')) args.push('--no-color');
     if (request.resumeSessionId) args.push(`--resume=${request.resumeSessionId}`);

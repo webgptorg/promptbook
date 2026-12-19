@@ -98,11 +98,12 @@ async function accountProblem(server: AppServer, context: HarnessContext): Promi
  */
 async function openServer(context: HarnessContext, client: string, extra: { readonly mcp?: McpServerLaunch; readonly onNotification?: (method: string, params: Record<string, unknown>) => void; readonly onLog?: (line: string) => void } = {}): Promise<AppServer | VoiceAvailability> {
     const env = nativeEnvironment(context.env);
-    if (!(await which('codex', env))) {
+    const executablePath = context.executablePath ?? await which('codex', env);
+    if (!executablePath) {
         return availability(context, { state: 'unavailable', reason: 'OpenAI Codex is not installed.', setup: { kind: 'install', text: 'Install it through Tools (ptbk tool add HARNESS --variant OPENAI_CODEX), then sign in with ChatGPT.' } });
     }
     try {
-        return await AppServer.open({ cwd: context.projectRoot, env, client, config: serverConfig(extra.mcp), onNotification: extra.onNotification, onLog: extra.onLog });
+        return await AppServer.open({ cwd: context.projectRoot, env, executablePath, client, config: serverConfig(extra.mcp), onNotification: extra.onNotification, onLog: extra.onLog });
     } catch (error) {
         return availability(context, { state: 'unavailable', reason: `The Codex app server did not start: ${(error as Error).message}`, setup: { kind: 'update', text: 'Update OpenAI Codex (npm install -g @openai/codex@latest) and try again.' } });
     }

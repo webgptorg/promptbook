@@ -16,7 +16,9 @@ The setup executable and CLI Start menu shortcuts use the shared, transparent bl
 
 The artifact identifies its Promptbook version and supported Windows architecture/platform. Build it automatically from the same immutable release source as `ptbk`, as part of the ordinary release build/publication, not a separately maintained manual build. See [release checks and publication](releasing.md).
 
-Install the exact advertised npm version, equivalent to `npm install -g ptbk@<release-version>`, rather than resolving an unpinned `latest`. Verify the installed version and executable that will be handed to either client. A different existing version is not silently accepted as the advertised version or silently downgraded; explain and obtain authorization for any replacement of the selected global installation. Leave other project-local installations alone. Subsequent optional CLI updates retain the existing [self-update](updates.md) rules.
+Install the exact advertised npm version in the same versioned per-user CLI store as the App pairing installer (`%LOCALAPPDATA%\Promptbook\terminal\cli`). Verify the package with the selected Node executable before activating it. A different existing selection requires explicit confirmation in the native installer. Preserve legacy global npm installations, project-local installations and previously selected package directories. Subsequent optional CLI updates retain the existing [self-update](updates.md) rules.
+
+The native installer and App pairing installer serialize changes through `terminal\install.lock`. Their shared `terminal\bin` contains `ptbk.cmd` for PowerShell and CMD and `ptbk` for Git Bash. One atomically replaced ASCII selection names the pinned Node and package in `terminal\launchers`. Both launchers use that selection without loading a shell profile. The native desktop resolves the same selection when it opens, and existing projects keep their engine ownership and restart pins.
 
 The initial installer may download dependencies and the package; a fully offline bundle is not required. Explain network requirements and failures without presenting incomplete preparation as success.
 
@@ -49,7 +51,7 @@ Repeating setup reuses satisfied prerequisites and the requested package version
 ## Acceptance outcomes
 
 - **Clean Windows:** Prepare missing prerequisites and the exact released CLI. With desktop selected, open the same application experience as on macOS.
-- **CLI only:** Install the CLI and explain how to invoke `ptbk init` from Promptbook terminal later.
+- **CLI only:** Install the CLI and explain how to invoke `ptbk init` from Promptbook terminal later. In fresh PowerShell and Git Bash sessions, both launchers resolve the same verified release even when the shells normally find different Node executables. Reinstalling from the other shell reuses the same selection.
 - **Existing or partial prerequisites:** Reuse compatible tools and report incompatible or different installations without silently replacing them.
 - **Interrupted or repeated setup:** Preserve progress and existing user data. Project directories remain untouched, including where a previous default location contains an ordinary file.
 - **Release integration:** Every published version has a verified matching Windows installer alongside the npm package.
