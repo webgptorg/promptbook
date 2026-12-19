@@ -25,6 +25,7 @@ import { parseBook } from '../book/parse.js';
 import { normalizeAgentName } from '../book/references.js';
 import { ToolBridge, type BridgeTool } from './bridge.js';
 import { createLearningTask, isTeacher } from './generated.js';
+import { availabilityWait, harnessAvailabilityIdentity } from '../harness/availability.js';
 import { QUOTA_BACKOFF_MS, type HarnessPool } from './harnesses.js';
 import { resolveAgentKnowledge, type MethodologyEvidence } from './knowledge.js';
 import { withBookKnowledge } from '../project/agents.js';
@@ -482,7 +483,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
     };
     // Fixer's takeover of a failed task is one bounded extra round, accounted separately from the original budget.
     const repairBudget = record.handover ? Math.min(HANDOVER_ATTEMPTS, configuredRepairBudget) : configuredRepairBudget;
-    await save({});
+    await save({ routing: selection });
     // Evidence lives under the literal source filename; the declared name and source revision are recorded inside.
     const trace = await TaskTrace.open(project, { name: task.title, source: task.source.relativePath });
     if (trace.problem) hooks.emit({ type: 'activity', text: `Evidence limitation: ${trace.problem}`, level: 'warning' });
@@ -736,6 +737,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
             resetPending();
             hooks.turn?.('begin');
             let inputAccepted = false;
+            let substantiveEvent = false;
             try {
                 lastResult = await runHarnessInSession(
                     environment.sessions,
@@ -772,6 +774,10 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
                         authentication: item.route.inspection.authentication,
                         readableDirectories: documentationDirectories(taskAgent),
                         onEvent: (event) => {
+                            // A work event (tool activity, output, usage, file changes) can imply an external effect or
+                            // provider-only context. Only an early provider refusal with none of this evidence can be
+                            // safely rerouted without starting part of the task again.
+                            if (['activity', 'message', 'partial', 'reasoning', 'usage', 'files'].includes(event.type)) substantiveEvent = true;
                             // The first event of the provider shows that it accepted this turn's exact input.
                             if (receivedChanges.size && !inputAccepted) {
                                 inputAccepted = true;
@@ -786,7 +792,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
                     },
                     item.route.inspection.executablePath ?? plugin.executable,
                     // Interrupted work continues in its own provider session, keeping its context; a repair starts fresh.
-                    { detail: `Attempt ${attempt}/${repairBudget}`, continueSession: record.history[record.history.length - 1]?.outcome === 'cancelled' },
+                    { detail: `Attempt ${attempt}/${repairBudget}`, continueSession: record.history[record.history.length - 1]?.outcome === 'cancelled' || Boolean(record.availabilityWait) },
                 );
             } finally {
                 hooks.turn?.('end');
@@ -817,7 +823,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
             ).catch((error: unknown) => hooks.emit({ type: 'activity', text: `Usage evidence could not be saved: ${errorMessage(error)}`, level: 'warning' }));
             // Ownership of what this turn changed is settled (and recorded) right after the turn.
             await save({});
-            await changed().catch(() => undefined);
+            const changedPaths = await changed().catch(() => undefined);
             await trace.text(`\n## Attempt outcome\n\n${lastResult.outcome}: ${lastResult.diagnostic}\nExit code: ${String(lastResult.exitCode)} · duration ${Math.round(lastResult.durationMs / 1000)}s${lastResult.model ? ` · model ${lastResult.model}` : ''}`);
             await trace.event('attempt-finished', {
                 runId: record.runId,
@@ -831,7 +837,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
                 costUsd: lastResult.costUsd ?? null,
             });
             const history = [...record.history, { attempt, outcome: lastResult.outcome, diagnostic: lastResult.diagnostic, trace: trace.reference, occurrence: record.occurrence, at: new Date().toISOString() }];
-            await save({ history, feedback: undefined });
+            await save({ history, feedback: undefined, ...(!lastResult.availability && lastResult.outcome !== 'quota' ? { availabilityWait: undefined } : {}) });
             // An agent's pending offer parks immediately. An explicit takeover arriving during pacing also
             // interrupts its wait and is checked again before the browser scope can be closed or reused.
             let browserHandoff = hooks.pendingBrowserHandoff?.();
@@ -860,13 +866,19 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
                 const next = !failed ? plugin.loginHint : failed.authentication === 'NATIVE' ? nativeSignInAction(failed, plugin.loginHint) : `Replace its key: ptbk tool modify ${failed.name} --api-key-stdin`;
                 return { kind: 'setup', reason: lastResult.diagnostic, next, tool: selection.tool };
             }
-            if (lastResult.outcome === 'quota') {
-                // The exhausted instance is skipped by the next selection: an authorized same-variant fallback serves the
-                // retry promptly instead of waiting through this account's reset. The provider's reported reset, when
-                // stated, sets the wait (no failing probes before it, no needless wait after it).
-                const retryAfterMs = selection.tool ? environment.pool.markQuota(selection.tool, lastResult, acquiredContext) : QUOTA_BACKOFF_MS;
-                await save({ attempt: attempt - 1 });
-                await trace.event('waiting', { reason: 'provider quota', tool: selection.tool ?? null, diagnostic: lastResult.diagnostic, retryAfterMs, reportedReset: lastResult.quotaResetAt ? new Date(lastResult.quotaResetAt).toISOString() : null });
+            if (lastResult.availability || lastResult.outcome === 'quota') {
+                const availability = lastResult.availability ?? { kind: 'quota' as const, ...(lastResult.quotaResetAt ? { recheckAt: new Date(lastResult.quotaResetAt).toISOString() } : {}) };
+                const retryAfterMs = selection.tool ? environment.pool.markAvailability(selection.tool, lastResult, acquiredContext) : availabilityWait(availability);
+                const recheckAt = new Date(Date.now() + retryAfterMs).toISOString();
+                // Preserve previous work and native session whenever we cannot demonstrate that the refusal preceded
+                // task work; even a fileless task may have performed an external action via a provider tool.
+                const mayReroute = (record.history.length === 1 || record.availabilityWait?.mayReroute === true)
+                    && !substantiveEvent && !lastResult.messages.length && !lastResult.observations.length
+                    && !pending.chat && !pending.wallet && !pending.prerequisites.length
+                    && changedPaths !== undefined && changedPaths.every(path => record.createdPaths.includes(path));
+                const connectionIdentity = acquiredContext ? harnessAvailabilityIdentity(acquiredContext) : undefined;
+                await save({ attempt: attempt - 1, availabilityWait: { ...availability, recheckAt, reason: lastResult.diagnostic, mayReroute, toolName: selection.tool, ...(connectionIdentity ? { connectionIdentity } : {}) } });
+                await trace.event('waiting', { reason: availability.kind, tool: selection.tool ?? null, diagnostic: lastResult.diagnostic, retryAfterMs, reportedReset: availability.recheckAt ?? null, mayReroute });
                 return { kind: 'quota', reason: lastResult.diagnostic, retryAfterMs, tool: selection.tool };
             }
             const report = parseAgentReport(lastResult.messages);

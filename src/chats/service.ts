@@ -1,3 +1,4 @@
+import type { HarnessAvailability } from '../harness/types.js';
 import type { ReplyStep } from './reply-steps.js';
 import type { ComposedSegment } from '../ui/composer.js';
 import type { VoiceCallView } from './voice-call.js';
@@ -39,6 +40,8 @@ export type ChatAgentChoice = {
  * @private chats
  */
 export type ChatRecheckView = {
+    /** Provider availability restriction until the next attempt. */
+    readonly availability?: HarnessAvailability;
     /** The AI tool whose credentials must be repaired before another automatic attempt. */
     readonly aiToolId?: string;
     /** The chat's name. */

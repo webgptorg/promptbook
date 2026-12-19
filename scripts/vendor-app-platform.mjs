@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url';
  *
  * Usage: `node scripts/vendor-app-platform.mjs <path to a webgptorg/app checkout with bun install done>`
  *
- * Add `--member-profile-only`, `--browser-handoff-only`, `--project-brief-only` or `--engine-update-priority-only` to refresh focused routes without
- * replacing the engine-pinned base snapshot.
+ * Add `--member-profile-only`, `--browser-handoff-only`, `--project-brief-only`, `--engine-update-priority-only`
+ * or `--harness-availability-only` to refresh focused contracts without replacing the engine-pinned base snapshot.
  *
  * The checkout's own code runs only as Bun's bundler input; nothing is executed from it.
  */
@@ -70,6 +70,20 @@ const focused = {
             "export const engineUpdateNotPending = () => createProblem('engine-update-not-pending');",
         ],
     },
+    '--harness-availability-only': {
+        name: 'harness-availability',
+        minify: true,
+        source: [
+            "import { AI_TOOL_ROUTES } from '../../../packages/engine-api/src/capabilities/ai-tools';",
+            "import { ONBOARDING_ROUTES } from '../../../packages/engine-api/src/capabilities/onboarding';",
+            "import { CHAT_ROUTES } from '../../../packages/engine-api/src/chats';",
+            // Only the responses change; the engine's existing request validation, bounds and authorization remain in force.
+            'const routes = [...Object.values(ONBOARDING_ROUTES), ...Object.values(AI_TOOL_ROUTES),',
+            '  CHAT_ROUTES.listChats, CHAT_ROUTES.listAgentChats, CHAT_ROUTES.createChat, CHAT_ROUTES.getChat,',
+            '  CHAT_ROUTES.markChatRead, CHAT_ROUTES.markChatSeen, CHAT_ROUTES.retryChatReply];',
+            'export const HARNESS_AVAILABILITY_RESPONSES = Object.fromEntries(routes.map(route => [route.id, Object.values(route.responses)[0]]));',
+        ],
+    },
 }[process.argv[3]];
 if (focused) {
     const file = `${focused.name}.js`;
@@ -77,7 +91,7 @@ if (focused) {
     await mkdir(work, { recursive: true });
     try {
         await writeFile(join(work, `${focused.name}.ts`), focused.source.join('\n'));
-        run('bun', ['build', `${focused.name}.ts`, '--target=node', '--format=esm', '--outfile', `out/${file}`], work);
+        run('bun', ['build', `${focused.name}.ts`, '--target=node', '--format=esm', ...(focused.minify ? ['--minify'] : []), '--outfile', `out/${file}`], work);
         const bundle = await readFile(join(work, 'out', file), 'utf8');
         await writeFile(join(vendor, file), [
             '// @ts-nocheck',
@@ -137,7 +151,7 @@ for (const name of ['engine-api', 'protocol', 'release-tools', 'gateway-pages'])
 // The declarations are written by hand for the surface the engine uses, so they survive regeneration.
 const declarations = await readFile(join(vendor, 'app-platform.d.ts'), 'utf8');
 // Separately negotiated routes can outlive a re-pin of the base snapshot.
-const focusedFiles = await Promise.all(['member-profile', 'browser-handoff', 'project-brief', 'engine-update-priority'].flatMap(name => [`${name}.d.ts`, `${name}.js`]).map(async name => {
+const focusedFiles = await Promise.all(['member-profile', 'browser-handoff', 'project-brief', 'engine-update-priority', 'harness-availability'].flatMap(name => [`${name}.d.ts`, `${name}.js`]).map(async name => {
     const content = await readFile(join(vendor, name)).catch(error => {
         if (error?.code === 'ENOENT') return undefined;
         throw error;

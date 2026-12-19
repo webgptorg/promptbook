@@ -111,11 +111,12 @@ export type ConsultationEvent = {
 /**
  * Runs a read-only consultation of another agent and returns its answer.
  */
-async function consultAgent(context: TeamContext, reference: string, question: string): Promise<ToolResult> {
+async function consultAgent(context: TeamContext, reference: string, question: string, attempted = new Set<string>(), maxAttempts = Math.max(1, context.pool.instances().length)): Promise<ToolResult> {
+    if (context.signal.aborted || context.interruptSignal?.aborted) return { text: 'Consultation cancelled.', isError: true };
     const maxDepth = setting<number>(context.settings, 'team.maxDepth');
     const maxCalls = setting<number>(context.settings, 'team.maxCalls');
     if (context.depth + 1 > maxDepth) return { text: `Consultation depth limit (${maxDepth}) reached; answer without further consultation.`, isError: true };
-    if (context.budget.calls >= maxCalls) return { text: `Consultation limit (${maxCalls} per ${context.scope === 'conversation' ? 'chat turn' : 'task'}) reached.`, isError: true };
+    if (!attempted.size && context.budget.calls >= maxCalls) return { text: `Consultation limit (${maxCalls} per ${context.scope === 'conversation' ? 'chat turn' : 'task'}) reached.`, isError: true };
     const advisor = await resolveEffectiveAgent(context.catalog, reference);
     const errors = advisor.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
     if (errors.length) return { text: `Cannot consult ${reference}: ${errors.map((error) => error.message).join(' ')}`, isError: true };
@@ -127,9 +128,19 @@ async function consultAgent(context: TeamContext, reference: string, question: s
     const plugin = route.plugin;
     const instance = context.pool.instance(route.selection.tool!)!;
     const instanceInspection = context.pool.inspectionOf(instance.name);
-    context.budget.calls++;
+    const acquiredContext = context.pool.context(instance.name);
+    if (attempted.has(instance.name) || attempted.size >= maxAttempts) return { text: `Cannot consult ${advisor.name}: no other compatible connection is available now.`, isError: true };
+    if (!attempted.size) context.budget.calls++;
+    attempted.add(instance.name);
     context.onActivity(`consulting ${advisor.name} (${context.budget.calls}/${maxCalls})`);
-    const nestedTools = teamTools({ ...context, agentName: advisor.name, harness: harnessId, depth: context.depth + 1 }, { includeUser: false });
+    let substantive = false;
+    const nestedTools = teamTools({ ...context, agentName: advisor.name, harness: harnessId, depth: context.depth + 1 }, { includeUser: false }).map(tool => ({
+        ...tool,
+        handler: async (input: Parameters<BridgeTool['handler']>[0]) => {
+            substantive = true; // Even a nested read-only call may have recorded its own chat or consumed its own context.
+            return await tool.handler(input);
+        },
+    }));
     const bridge = await ToolBridge.start(nestedTools);
     const promptDirectory = await ensureDirectory(context.project.runtime.temporary);
     const promptFile = join(promptDirectory, `consultation-${shortId()}.md`);
@@ -149,6 +160,7 @@ async function consultAgent(context: TeamContext, reference: string, question: s
     const controller = new AbortController();
     const abort = (): void => controller.abort();
     context.signal.addEventListener('abort', abort, { once: true });
+    if (context.signal.aborted) abort();
     try {
         const result = await runHarnessInSession(
             context.sessions,
@@ -173,7 +185,7 @@ async function consultAgent(context: TeamContext, reference: string, question: s
                 promptFile,
                 readOnly: true,
                 mcp: plugin.capabilities.mcp ? bridge.launch() : undefined,
-                env: context.pool.environment(instance),
+                env: acquiredContext.env,
                 model: route.selection.model,
                 thinkingLevel: route.selection.thinkingLevel,
                 baseUrl: route.selection.baseUrl,
@@ -185,6 +197,7 @@ async function consultAgent(context: TeamContext, reference: string, question: s
                 authentication: instanceInspection?.authentication ?? 'unknown',
                 readableDirectories: documentationDirectories(advisor),
                 onEvent: (event) => {
+                    if (['activity', 'message', 'partial', 'reasoning', 'usage', 'files'].includes(event.type)) substantive = true;
                     if (event.type === 'activity') context.onActivity(`${advisor.name}: ${event.text}`);
                 },
                 onOutput: (stream, line) => context.trace?.output(stream, line),
@@ -192,7 +205,7 @@ async function consultAgent(context: TeamContext, reference: string, question: s
             instanceInspection?.executablePath ?? plugin.executable,
         );
         await context.trace?.event('consultation-finished', { advisor: advisor.name, outcome: result.outcome, diagnostic: result.diagnostic, model: result.model ?? null });
-        if (result.outcome === 'quota') context.pool.markQuota(instance.name, result);
+        if (result.availability || result.outcome === 'quota') context.pool.markAvailability(instance.name, result, acquiredContext);
         if (context.usage) {
             const scope = context.scope ?? 'task';
             await appendUsage(
@@ -218,20 +231,28 @@ async function consultAgent(context: TeamContext, reference: string, question: s
                 .then(() => context.usage?.onRecorded?.(context.usage.file))
                 .catch((error: unknown) => context.onActivity(`usage of the consultation could not be saved: ${errorMessage(error)}`));
         }
-        if (result.outcome !== 'completed') return { text: `Consultation of ${advisor.name} ended without an answer: ${result.diagnostic}`, isError: true };
-        const limit = setting<number>(context.settings, 'team.maxResponseChars');
-        const answer = result.finalMessage.trim() || '(no answer)';
-        const bounded = answer.length > limit ? `${answer.slice(0, limit)}\n[… response truncated at ${limit} characters]` : answer;
-        // Task-scoped agent↔agent conversation: a chat Book saved with the owning task's one result commit.
-        const chat = await context.chats?.recordConsultation({ from: context.agentName, to: advisor.name, question, answer: bounded }).catch(() => undefined);
-        if (chat) await context.trace?.event('consultation-chat', { chat });
-        return { text: bounded };
+        if (result.outcome !== 'completed') {
+            if (!(result.availability || result.outcome === 'quota') || substantive || result.messages.length || result.observations.length || context.signal.aborted || context.interruptSignal?.aborted || attempted.size >= maxAttempts) {
+                return { text: `Consultation of ${advisor.name} ended without an answer: ${result.diagnostic}`, isError: true };
+            }
+            // An early capacity refusal did no consultation work. Re-select a compatible available connection after
+            // releasing this attempt's bridge. The caller's consultation budget counts the logical question once.
+        } else {
+            const limit = setting<number>(context.settings, 'team.maxResponseChars');
+            const answer = result.finalMessage.trim() || '(no answer)';
+            const bounded = answer.length > limit ? `${answer.slice(0, limit)}\n[… response truncated at ${limit} characters]` : answer;
+            // Task-scoped agent↔agent conversation: a chat Book saved with the owning task's one result commit.
+            const chat = await context.chats?.recordConsultation({ from: context.agentName, to: advisor.name, question, answer: bounded }).catch(() => undefined);
+            if (chat) await context.trace?.event('consultation-chat', { chat });
+            return { text: bounded };
+        }
     } finally {
         context.onConsultation?.({ id: consultationId, advisor: advisor.name, by: context.agentName, harness: harnessId, tool: instance.name, state: 'finished' });
         context.signal.removeEventListener('abort', abort);
         await bridge.close();
         await rm(promptFile, { force: true });
     }
+    return await consultAgent(context, reference, question, attempted, maxAttempts);
 }
 
 /**
