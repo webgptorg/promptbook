@@ -1,3 +1,5 @@
+- Prevent routing deadlocks: independently resolve compatible execution defaults for Fixer repairs and for named agents when Router is unavailable, let an incomplete Router bootstrap without routing itself, recover old dormant assignment locks without disturbing active or checkpointed runs, and explain/recheck outstanding routing waits. Preserve explicit MODEL constraints and task eligibility.
+
 - Let an operator prioritize the pending engine update in Settings. It takes the next safe maintenance slot after active work finishes and keeps the configured update policy.
 
 - Add explicit Ctrl/Cmd+C and Ctrl/Cmd+V text transfer for the App remote browser and native desktop viewer. Negotiate live channel v3, preserve v1/v2 navigation/input compatibility, and keep transfer contents out of logs, session state and the agent's tools.

@@ -7,6 +7,9 @@ import { ADAM_BOOK, TEACHER_BOOK } from '../dist/project/defaults.js';
 import { loadSettings, resolveSettings, updateProjectConfig } from '../dist/project/config.js';
 import { projectAt } from '../dist/project/workspace.js';
 import { resolveRoute } from '../dist/engine/routing.js';
+import { QueueRouting } from '../dist/engine/queue-routing.js';
+import { evaluateQueue, selectCandidates } from '../dist/tasks/eligibility.js';
+import { Agenda } from '../dist/engine/agenda.js';
 import { readTaskBook } from '../dist/tasks/book-task.js';
 import { ENGINE_VERSION } from '../dist/common/version.js';
 import { git, initRepository, ptbk, temporaryDirectory } from './helpers.mjs';
@@ -232,6 +235,235 @@ test('repair deadlock: Fixer repair work runs despite a problematic MODEL inheri
     assert.equal(ordinary.kind, 'blocked');
     assert.match(ordinary.reason, /adam\.book: MODEL: "Use Claude Opus .*" is prose/);
     assert.equal((await resolveRoute(task('Fixer'), context)).kind, 'blocked', "Fixer's ordinary work still waits for the repair");
+});
+
+/** Supplies two independent configured harnesses with controllable availability and connection-scoped model catalogs. */
+function recoveryRoutingPool() {
+    const codex = { type: 'HARNESS', variant: 'OPENAI_CODEX', name: 'codex-fixture', isEnabled: true };
+    const claude = { type: 'HARNESS', variant: 'CLAUDE_CODE', name: 'claude-fixture', isEnabled: true };
+    const tools = [codex, claude];
+    const available = new Set(tools.map((tool) => tool.name));
+    const variants = { 'openai-codex': codex, 'claude-code': claude };
+    const models = { [codex.name]: ['gpt-fixture'], [claude.name]: ['claude-fixture'] };
+    const instancesFor = (id, runtime) => (!runtime || runtime === 'default' || runtime === 'official') && variants[id] ? [variants[id]] : [];
+    const modelList = (name) => models[variants[name]?.name ?? name] ?? [];
+    return {
+        codex,
+        claude,
+        available,
+        pool: {
+            enabled: () => Object.keys(variants),
+            instancesFor,
+            instance: (name) => tools.find((tool) => tool.name === name),
+            inspectionOf: (name) => ({ usable: available.has(name), summary: available.has(name) ? 'Ready.' : 'Temporarily unavailable.' }),
+            models: async (name) => modelList(name),
+            defaults: async (name) => ({ model: modelList(name)[0], thinkingLevel: 'medium' }),
+            rejectsModel: async (name, model) => !modelList(name).includes(model),
+            select: (id, options = {}) => instancesFor(id, options.runtime).find((tool) => (!options.tool || options.tool === tool.name) && available.has(tool.name) && (!options.model || modelList(tool.name).includes(options.model))),
+            modelLocality: () => 'cloud',
+            baseUrl: () => undefined,
+            localRoute: () => undefined,
+        },
+    };
+}
+
+test('repair deadlock: a legacy maintenance Book without MODEL waits for resources, then routes without Router', async (t) => {
+    const root = await temporaryDirectory(t);
+    await initRepository(root);
+    await files(root, {
+        'agents/.core/adam.book': 'AGENT Adam\nFROM @Void\nMODEL *\n',
+        'agents/.core/fixer.book': 'AGENT Fixer\nFROM @Adam\nMODEL harness=CLAUDE_CODE runtime=official\nGOAL Repair problems.\n',
+        'agents/.core/router.book': 'AGENT Router\nFROM @Adam\nMODEL harness=OPENAI_CODEX\n',
+    });
+    const catalog = await AgentCatalog.load(root);
+    const { pool, available, codex, claude } = recoveryRoutingPool();
+    const context = { catalog, pool, settings: {} };
+    const task = (origin, model = '') => readTaskBook({ source: `TASK Repair\nTASK AGENT @Fixer\n${model}${origin ? `TASK ORIGIN ${origin}\n` : ''}`, path: join(root, 'tasks', 'repair.book'), relativePath: 'tasks/repair.book', order: 0, timeZone: 'UTC' });
+    available.clear();
+    assert.equal((await resolveRoute(task('maintenance: router bootstrap'), context)).kind, 'blocked', 'a temporary outage of every enabled harness is recoverable');
+    const enabled = pool.enabled;
+    pool.enabled = () => [];
+    assert.equal((await resolveRoute(task('maintenance: router bootstrap'), context)).kind, 'blocked', 'no enabled harness is a resource wait, not irreparable failure');
+    pool.enabled = enabled;
+    available.add(codex.name);
+    const waiting = await resolveRoute(task('maintenance: router bootstrap'), context);
+    assert.equal(waiting.kind, 'blocked', 'the available but prohibited Codex must not be used by Fixer');
+    available.add(claude.name);
+    for (const origin of ['maintenance: router bootstrap', 'maintenance: project health', 'maintenance: impossible execution of {A}']) {
+        const repair = await resolveRoute(task(origin), context);
+        assert.equal(repair.kind, 'routable', `${origin}: ${repair.reason ?? ''}`);
+        assert.equal(repair.selection.harness, 'claude-code');
+        assert.match(repair.selection.sources.model, /independent maintenance routing/);
+    }
+    assert.equal((await resolveRoute(task(undefined), context)).kind, 'needs-assignment', 'ordinary Fixer work still uses Router when no degraded fallback is requested');
+    assert.equal((await resolveRoute(task('maintenance: router bootstrap', 'MODEL harness=OPENAI_CODEX\n'), context)).kind, 'incompatible', 'a contradictory task MODEL is never replaced');
+    assert.equal((await resolveRoute(task('maintenance: router bootstrap', 'MODEL this is not a valid requirement\n'), context)).kind, 'blocked', 'invalid task-level MODEL is never guessed');
+});
+
+test('degraded routing: a known agent may use compatible defaults but never guess an agent, priority, or requirement', async (t) => {
+    const root = await temporaryDirectory(t);
+    await initRepository(root);
+    await files(root, {
+        'agents/.core/adam.book': 'AGENT Adam\nFROM @Void\nMODEL *\n',
+        'agents/researcher.book': 'AGENT Researcher\nFROM @Adam\nGOAL Research public information.\n',
+    });
+    const context = { catalog: await AgentCatalog.load(root), pool: recoveryRoutingPool().pool, settings: {} };
+    const task = (body) => readTaskBook({ source: `TASK Research\n${body}\n`, path: join(root, 'tasks', 'research.book'), relativePath: 'tasks/research.book', order: 0, timeZone: 'UTC' });
+    const options = { allowDefaultAssignment: true };
+    const knownAgent = task('TASK AGENT @Researcher\nMODEL model=claude-fixture');
+    assert.equal((await resolveRoute(knownAgent, context)).kind, 'needs-assignment', 'healthy Router scheduling is unchanged');
+    const fallback = await resolveRoute(knownAgent, context, options);
+    assert.equal(fallback.kind, 'routable', fallback.reason);
+    assert.equal(fallback.selection.harness, 'claude-code', 'the first harness with an incompatible catalog is skipped');
+    assert.equal(fallback.selection.model, 'claude-fixture');
+    assert.match(fallback.selection.sources.model, /Router unavailable/);
+    assert.equal(knownAgent.routing.model.rows[0].harness, undefined, 'the original task constraint is not rewritten');
+    const metadata = await resolveRoute(task('TASK AGENT @Researcher\nMODEL provider=Anthropic origin=USA runtime=official'), context, options);
+    assert.equal(metadata.kind, 'routable', metadata.reason);
+    assert.equal(metadata.selection.harness, 'claude-code');
+    const selector = await resolveRoute(task('TASK AGENT @Researcher\nTASK RUNNER claude'), context, options);
+    assert.equal(selector.kind, 'routable', selector.reason);
+    assert.equal(selector.selection.harness, 'claude-code', 'legacy runner selectors still apply to deterministic fallback');
+    const select = context.pool.select;
+    context.pool.select = (id, request) => id === 'openai-codex' ? undefined : select(id, request);
+    const laterCandidate = await resolveRoute(task('TASK AGENT @Researcher'), context, options);
+    assert.equal(laterCandidate.kind, 'routable', laterCandidate.reason);
+    assert.equal(laterCandidate.selection.harness, 'claude-code', 'if an apparently compatible connection cannot actually serve its model, keep trying');
+    context.pool.select = select;
+    assert.equal((await resolveRoute(task('MODEL *'), context, options)).kind, 'needs-assignment');
+    assert.equal((await resolveRoute(task('TASK AGENT @Researcher\nTASK PRIORITY when the moon is full'), context, options)).kind, 'needs-assignment');
+    assert.notEqual((await resolveRoute(task('TASK AGENT @Researcher\nMODEL runtime=local'), context, options)).kind, 'routable', 'local-only work must not be routed to a hosted model');
+    assert.notEqual((await resolveRoute(task('TASK AGENT @Researcher\nMODEL provider=UnknownManufacturer'), context, options)).kind, 'routable');
+});
+
+test('queue recovery: Router outage keeps known agents and legacy Fixer moving, but respects schedule, dependency and claims', async (t) => {
+    const root = await temporaryDirectory(t);
+    await initRepository(root);
+    await files(root, {
+        'agents/.core/adam.book': 'AGENT Adam\nFROM @Void\nMODEL *\n',
+        'agents/.core/fixer.book': 'AGENT Fixer\nFROM @Adam\nMODEL harness=CLAUDE_CODE runtime=official\n',
+        'agents/.core/router.book': 'AGENT Router\nFROM @Adam\nMODEL harness=OPENAI_CODEX model=gpt-fixture thinking=medium runtime=official\n',
+        'agents/researcher.book': 'AGENT Researcher\nFROM @Adam\nGOAL Research public information.\n',
+    });
+    const settings = resolveSettings({ file: { execution: { isCommitEnabled: false }, timezone: 'UTC' } });
+    const { pool, available, codex, claude } = recoveryRoutingPool();
+    const context = { catalog: await AgentCatalog.load(root), pool, settings };
+    const task = (name, body) => readTaskBook({ source: `TASK ${name}\n${body}\n`, path: join(root, 'tasks', `${name}.book`), relativePath: `tasks/${name}.book`, order: 0, timeZone: 'UTC' });
+    const now = Date.parse('2026-12-19T12:00:00Z');
+    const work = task('Research', 'TASK AGENT @Researcher');
+    const repair = task('Repair', 'TASK AGENT @Fixer\nTASK ORIGIN maintenance: router bootstrap');
+    const unknown = task('Unassigned', 'GOAL Find opportunities.');
+    const future = task('Future', 'TASK AGENT @Researcher\nTASK AFTER 2027-01-01');
+    const dependency = task('Dependent', 'TASK AGENT @Researcher\nTASK DEPENDS ON {Unassigned}');
+    const assignment = task('AssignResearch', 'TASK AGENT @Router\nTASK ORIGIN assignment for {Research}');
+    const tasks = [work, repair, unknown, future, dependency, assignment];
+    const evaluate = async (routing, protectedKeys = new Set()) => await evaluateQueue(tasks, {
+        now, timeZone: 'UTC', activeKeys: protectedKeys, awaitingUser: new Map(), recovery: new Map(), uncommittedSources: new Set(), activation: () => now,
+        assignmentFor: await routing.assignments(tasks, protectedKeys, new Set()), route: async (target) => routing.isObsoleteAssignment(target) ? { kind: 'routable' } : await routing.route(target),
+    });
+    available.clear();
+    available.add(claude.name);
+    let routing = new QueueRouting(context, join(root, 'tasks'), 'UTC');
+    let evaluated = await evaluate(routing);
+    const readiness = (name) => evaluated.find(({ task }) => task.title === name).readiness.kind;
+    assert.equal(readiness('Research'), 'ready', 'unstarted inaccessible assignment does not block the compatible agent');
+    assert.equal(readiness('Repair'), 'ready', 'Fixer is not routed by Router');
+    assert.equal(readiness('Unassigned'), 'needs-assignment', 'no agent is invented');
+    assert.match(evaluated.find(({ task }) => task.title === 'Unassigned').readiness.reason, /Router is unavailable/);
+    assert.equal(readiness('Future'), 'waiting-until');
+    assert.equal(readiness('Dependent'), 'waiting-dependency');
+    assert.equal(readiness('AssignResearch'), 'blocked');
+    assert.deepEqual(new Set(selectCandidates(evaluated, now, { assignable: false }).map(({ task }) => task.title)), new Set(['Research', 'Repair']));
+    // The exact same selection is still executable at the claim boundary, not just marked ready in the UI.
+    const agenda = new Agenda({ project: projectAt(root), mode: 'maintenance', instanceId: 'queue-recovery-fixture', env: process.env, cli: {}, persistent: false });
+    agenda.catalog = context.catalog;
+    agenda.pool = pool;
+    agenda.settings = settings;
+    t.mock.method(agenda, 'buildWorkItem', async (task, route) => ({ task, route }));
+    const execute = t.mock.method(agenda, 'execute', async () => undefined);
+    for (const candidate of selectCandidates(evaluated, now, { assignable: false })) await agenda.startTask(candidate, {}, true);
+    assert.deepEqual(execute.mock.calls.map(({ arguments: [item] }) => [item.task.title, item.route.selection.harness]).sort(), [['Repair', 'claude-code'], ['Research', 'claude-code']]);
+
+    routing = new QueueRouting(context, join(root, 'tasks'), 'UTC');
+    evaluated = await evaluate(routing, new Set([assignment.key]));
+    assert.equal(readiness('Research'), 'assigning', 'an actual assignment claim cannot be bypassed');
+    routing = new QueueRouting(context, join(root, 'tasks'), 'UTC');
+    evaluated = await evaluate(routing, new Set([work.key]));
+    assert.equal(readiness('AssignResearch'), 'blocked', 'an active target cannot be rerouted');
+    assert.match(evaluated.find(({ task }) => task.title === 'AssignResearch').readiness.reason, /current run/);
+
+    available.add(codex.name);
+    routing = new QueueRouting(context, join(root, 'tasks'), 'UTC');
+    evaluated = await evaluate(routing);
+    assert.equal(readiness('Research'), 'assigning', 'healthy Router resumes normal assignment');
+    assert.equal(readiness('AssignResearch'), 'ready');
+    assert.equal(readiness('Unassigned'), 'needs-assignment');
+    assert.doesNotMatch(evaluated.find(({ task }) => task.title === 'Unassigned').readiness.reason, /Router is unavailable/);
+    assert.equal((await routing.probe()).route.kind, 'routable');
+    const resumed = await agenda.resumeRoute(work, 'Researcher', { routing: { harness: 'claude-code', tool: claude.name, model: 'claude-fixture', thinkingLevel: 'medium', runtime: 'official' } });
+    assert.equal(resumed.kind, 'routable');
+    assert.equal(resumed.selection.model, 'claude-fixture', 'a recorded degraded selection is not replaced when Router returns');
+    const closed = { ...work, status: 'done' };
+    await routing.assignments([closed, assignment], new Set(), new Set());
+    assert.equal(routing.isObsoleteAssignment(assignment), true, 'closed target needs no paid assignment turn');
+    // Persist the obsolete assignment and a genuinely closed target. Its deterministic completion is not operator dirt.
+    await files(root, { 'tasks/Research.book': 'TASK Research\nTASK AGENT @Researcher\nTASK DONE 2026-12-19T10:00:00Z\n', 'tasks/AssignResearch.book': 'TASK AssignResearch\nTASK AGENT @Router\nTASK ORIGIN assignment for {Research}\n' });
+    agenda.catalog = await AgentCatalog.load(root);
+    const saved = (await agenda.readQueue()).tasks.find((task) => task.title === 'AssignResearch');
+    await agenda.startTask({ task: saved, readiness: { kind: 'ready' }, rank: 0 }, { id: 'obsolete-assignment' });
+    assert.match(await readFile(saved.source.path, 'utf8'), /TASK DONE/);
+    assert.match(await readFile(saved.source.path, 'utf8'), /no routing is needed/);
+    assert.equal(Object.hasOwn(await agenda.state.readOwnedUncommitted(), saved.source.relativePath), true);
+    assert.equal(execute.mock.callCount(), 2, 'obsolete assignment did not start a harness');
+});
+
+test('queue recovery: a Router repair created without any usable harness is deduplicated and can run after recovery', async (t) => {
+    const root = await temporaryDirectory(t);
+    await initRepository(root);
+    await files(root, {
+        'agents/.core/adam.book': 'AGENT Adam\nFROM @Void\nMODEL *\n',
+        'agents/.core/fixer.book': 'AGENT Fixer\nFROM @Adam\nMODEL harness=CLAUDE_CODE runtime=official\n',
+        'agents/.core/router.book': 'AGENT Router\nFROM @Adam\nMODEL harness=OPENAI_CODEX model=gpt-fixture thinking=medium runtime=official\n',
+    });
+    await mkdir(join(root, 'tasks'), { recursive: true });
+    const { pool, available, claude } = recoveryRoutingPool();
+    const settings = resolveSettings({ file: { execution: { isCommitEnabled: false }, timezone: 'UTC' } });
+    const catalog = await AgentCatalog.load(root);
+    const agenda = new Agenda({ project: projectAt(root), mode: 'maintenance', instanceId: 'router-repair-fixture', env: process.env, cli: {}, persistent: false });
+    agenda.catalog = catalog;
+    agenda.settings = settings;
+    agenda.pool = pool;
+    available.clear();
+    const context = { catalog, pool, settings };
+    const probe = await new QueueRouting(context, join(root, 'tasks'), 'UTC').probe();
+    assert.equal(probe.route.kind, 'blocked');
+    await agenda.routerProblem(probe);
+    agenda.catalog = await AgentCatalog.load(root);
+    await agenda.routerProblem(probe);
+    agenda.catalog = await AgentCatalog.load(root);
+    const repairs = (await agenda.readQueue()).tasks.filter((task) => task.origin === 'maintenance: router bootstrap');
+    assert.equal(repairs.length, 1, 'a persisted legacy/unfinished repair is reused rather than recreated indefinitely');
+    const repair = repairs[0];
+    assert.equal(repair.routing.model.explicit, false, 'do not pin the repair to an arbitrary unavailable or conflicting tool');
+    assert.equal((await resolveRoute(repair, { ...context, catalog: agenda.catalog })).kind, 'blocked');
+    available.add(claude.name);
+    const route = await resolveRoute(repair, { ...context, catalog: agenda.catalog });
+    assert.equal(route.kind, 'routable');
+    assert.equal(route.selection.harness, 'claude-code', 'the original repair can run when a compatible tool becomes available');
+});
+
+test('queue recovery: partial Router bootstraps itself even when a saved assignment requires a model', async (t) => {
+    const root = await temporaryDirectory(t);
+    await initRepository(root);
+    await files(root, {
+        'agents/.core/adam.book': 'AGENT Adam\nFROM @Void\nMODEL *\n',
+        'agents/.core/router.book': 'AGENT Router\nFROM @Adam\nMODEL harness=OPENAI_CODEX runtime=official\n',
+    });
+    const context = { catalog: await AgentCatalog.load(root), pool: recoveryRoutingPool().pool, settings: {} };
+    const routing = new QueueRouting(context, join(root, 'tasks'), 'UTC');
+    const task = readTaskBook({ source: 'TASK Assign work\nTASK AGENT @Router\nTASK ORIGIN assignment for {Work}\n', path: join(root, 'tasks', 'assignment.book'), relativePath: 'tasks/assignment.book', order: 0, timeZone: 'UTC' });
+    assert.equal((await routing.probe()).route.kind, 'routable');
+    assert.equal((await routing.route(task)).kind, 'routable', 'no recursive assignment for the assignment');
 });
 
 test('reference examples: @ and brace forms everywhere, normalized names, built-ins first, then agents/, project, ignored content', async (t) => {
