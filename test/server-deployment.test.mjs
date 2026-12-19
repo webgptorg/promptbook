@@ -164,3 +164,12 @@ exit 1
         await rm(directory, { recursive: true, force: true });
     }
 });
+
+
+test('paired Ubuntu bootstrap attaches an attended terminal without sending setup secrets to the installer log', async () => {
+    const script = await readFile(installer, 'utf8');
+    assert.match(script, /if \[\[ "\$attended_terminal" == true && -t 3 \]\]; then/);
+    assert.ok(script.includes("ptbk init --prepare-only --link-stdin --non-interactive --json' 2>&4)"), 'capture the non-secret pairing receipt');
+    assert.ok(script.includes('ptbk connect --onboarding $engine_id --setup-link" </dev/tty >&3 2>&4'), 'attach the live terminal directly, outside the log');
+    assert.ok(script.includes("ptbk init --prepare-only --link-stdin --setup-link --non-interactive --json' >&3 2>&4"), 'preserve unattended JSON delivery');
+});

@@ -766,3 +766,51 @@ esac
     await waitFor(() => session.state().prompt?.title === 'Project name', { timeoutMs: 20000, intervalMs: 40 });
     assert.doesNotMatch(JSON.stringify(await readOnboarding(project)), /ABCD-1234/);
 });
+
+test('browser setup milestone requires the current owner passkey and an authenticated wizard read, including after restart and reset', async (t) => {
+    const { project, draft } = await pending(t);
+    const uploads = new OnboardingUploads(join(project.root, 'uploads'));
+    const newSession = (saved) => new OnboardingSession(project, saved, uploads, {}, async () => assert.fail('not confirmed'));
+    let session = newSession(draft);
+    const access = await AccessStore.open(project.runtime.app);
+    const hostname = 'engine.example.test';
+    const credential = (id) => ({ credentialId: id, name: 'Passkey', publicKey: 'AA', counter: 0, transports: [], attachment: null, backedUp: false, rpId: hostname });
+    const client = { ip: '127.0.0.1', userAgent: 'test' };
+    const registerOwner = async (id) => {
+        const { secret } = await access.createSetupSecret();
+        const { member, passkey } = await access.completeSetup(secret, credential(id), client);
+        return (await access.signIn(member.id, passkey.id, client)).token;
+    };
+    const gateway = () => {
+        const engine = new EngineApi({ onboarding: session, projectRoot: project.root, stateDirectory: project.runtime.app,
+            engineId: () => draft.engineId, hostname: () => hostname, dashboardUrl: () => null, security: () => undefined, ui: () => ({}) });
+        return new Gateway({ access, api: (request, actor) => engine.handle(request, actor, access), documents: async () => new Response('wizard') });
+    };
+    const read = (path, token) => gateway().handle(new Request('https://' + hostname + path, { headers: {
+        host: hostname, ...(token ? { cookie: SESSION_COOKIE_NAME + '=' + token } : {}), 'user-agent': client.userAgent,
+    } }), { hostname, clientIp: client.ip });
+
+    assert.equal(session.ownerSetupProgress(access), 'waiting-for-passkey');
+    assert.equal((await read('/api/v1/onboarding')).status, 401);
+    const first = await registerOwner('owner-first');
+    assert.equal(session.ownerSetupProgress(access), 'waiting-for-browser', 'WebAuthn enrollment alone is not enough');
+    assert.equal((await read('/', first)).status, 200);
+    assert.equal(session.ownerSetupProgress(access), 'waiting-for-browser', 'an HTML shell alone is not enough');
+    assert.equal((await read('/api/v1/onboarding', first)).status, 200);
+    assert.equal(session.ownerSetupProgress(access), 'ready');
+    const saved = await readOnboarding(project);
+    assert.equal(saved.step, 'intent', 'does not submit or skip the About your project prompt');
+    assert.equal(saved.promptId, draft.promptId);
+    session = newSession(saved);
+    assert.equal(session.ownerSetupProgress(access), 'ready', 'persisted receipt survives worker restart');
+
+    await access.resetOwner();
+    assert.equal(session.ownerSetupProgress(access), 'waiting-for-passkey');
+    const replacement = await registerOwner('owner-replacement');
+    assert.equal(session.ownerSetupProgress(access), 'waiting-for-browser', 'the old owner receipt cannot count for the new owner');
+    assert.equal((await read('/api/v1/onboarding', first)).status, 401);
+    assert.equal(session.ownerSetupProgress(access), 'waiting-for-browser');
+    assert.equal((await read('/api/v1/onboarding', replacement)).status, 200);
+    assert.equal(session.ownerSetupProgress(access), 'ready');
+    assert.notEqual((await readOnboarding(project)).browserSetupOwnerId, saved.browserSetupOwnerId);
+});

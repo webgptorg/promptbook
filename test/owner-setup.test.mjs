@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import decodeQR from 'qr/decode.js';
 import { deriveEngineFingerprint } from '../dist/app/identity.js';
-import { localSetupBrowser, showOwnerSetup } from '../dist/cli/owner-setup.js';
+import { localSetupBrowser, showOwnerSetup, waitForOwnerSetup } from '../dist/cli/owner-setup.js';
+import { attendedOnboarding } from '../dist/cli/commands/connect.js';
 import { COMMANDS } from '../dist/cli/registry.js';
 import { parseInvocation } from '../dist/cli/parser.js';
 import { persistentServiceEnvironment } from '../dist/service/records.js';
@@ -164,4 +165,70 @@ test('service restarts retain UI policy paths and production mode, never pairing
     assert.equal(env.PTBK_UI_RELEASE_URL, 'https://ui.example/');
     assert.equal(env.PTBK_LINK_CODE, undefined);
     assert.equal(env.PTBK_CONFORMANCE_TRUST_FILE, undefined);
+});
+
+test('attended initialization renews only expired links and waits beyond passkey enrollment for the wizard', async () => {
+    const c = context({}, { open: false });
+    let time = 0;
+    let polls = 0;
+    let issues = 0;
+    const issued = [];
+    await waitForOwnerSetup(c, {
+        now: () => time,
+        pause: async () => { time += 10; },
+        progress: async () => {
+            polls++;
+            if (polls === 10) return 'ready';
+            if (polls >= 8) return 'waiting-for-browser';
+            return 'waiting-for-passkey';
+        },
+        issue: async () => {
+            issues++;
+            if (issues === 2) return { kind: 'not-ready', missing: 'Relay reconnecting.' };
+            const next = { ...setup, url: setup.url + issues, expiresAt: new Date(time + 30).toISOString() };
+            issued.push(next);
+            return next;
+        },
+    });
+    assert.equal(polls, 10, 'passkey enrollment alone must not end the CLI');
+    assert.equal(issues, 3, 'one initial issue, one expired attempt and one successful renewal');
+    const output = c.lines.join('');
+    for (const link of issued) assert.ok(output.includes(link.url));
+    assert.match(output, /Previous setup link expired/);
+    assert.match(output, /Relay reconnecting/);
+    assert.match(output, /Owner passkey registered. Continue to About your project/);
+    assert.match(output, /project setup is open in the browser/);
+});
+
+test('attended initialization does not issue another link if the passkey is already set or the wizard already opened', async () => {
+    for (const states of [['ready'], ['waiting-for-browser', 'waiting-for-browser', 'ready']]) {
+        const c = context({}, { open: false });
+        await waitForOwnerSetup(c, {
+            progress: async () => states.shift(),
+            issue: async () => assert.fail('an owner already exists'),
+            pause: async () => {},
+        });
+        assert.match(c.lines.join(''), /project setup is open in the browser/);
+    }
+});
+
+test('attended initialization handles owner enrollment racing the link issue', async () => {
+    const c = context({}, { open: false });
+    const states = ['waiting-for-passkey', 'waiting-for-browser', 'ready'];
+    let issues = 0;
+    await waitForOwnerSetup(c, {
+        progress: async () => states.shift(),
+        issue: async () => { issues++; return { kind: 'owner-exists', hostname: 'engine.example.test' }; },
+        pause: async () => {},
+    });
+    assert.equal(issues, 1);
+    assert.match(c.lines.join(''), /project setup is open in the browser/);
+});
+
+test('only attended paired initialization waits for a human by default', () => {
+    assert.equal(attendedOnboarding(context()), true);
+    assert.equal(attendedOnboarding(context({}, { open: false })), true);
+    assert.equal(attendedOnboarding(context({}, { json: true })), false);
+    assert.equal(attendedOnboarding(context({}, { wait: false })), false);
+    assert.equal(attendedOnboarding(context({}, {}, false)), false);
 });

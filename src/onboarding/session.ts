@@ -1,3 +1,4 @@
+import type { AccessStore } from '../app/web/access.js';
 import { randomUUID } from 'node:crypto';
 import { errorMessage, PtbkError } from '../common/errors.js';
 import { hostUnlock } from '../wallet/host-unlock.js';
@@ -47,6 +48,9 @@ function withActivity(current: readonly OnboardingActivity[] = [], entry: Onboar
     const activity = current.some(item => item.id === entry.id) ? current.map(item => item.id === entry.id ? entry : item) : [...current, entry];
     return activity.slice(-16);
 }
+
+/** Private control milestone for the attended paired initializer; no credentials or browser data. @private onboarding */
+export type OwnerSetupProgress = 'waiting-for-passkey' | 'waiting-for-browser' | 'ready';
 
 /** What the operator sees over the local control socket, including a completed project's location. @private onboarding */
 export type OnboardingView = {
@@ -239,6 +243,23 @@ export class OnboardingSession {
     /** Records a retry receipt after the registry has accepted a pairing URL. */
     public async notePairing(linkDigest: string): Promise<void> {
         await this.exclusive(() => this.save({ linkDigest }));
+    }
+
+    /** The current owner's browser entry, not just enrollment. A receipt for an earlier owner never counts. */
+    public ownerSetupProgress(access: AccessStore | undefined): OwnerSetupProgress {
+        if (!access?.hasOwner) return 'waiting-for-passkey';
+        return access.members().some(member => member.role === 'owner' && member.id === this.draft.browserSetupOwnerId
+            && access.passkeys(member.id).length > 0) ? 'ready' : 'waiting-for-browser';
+    }
+
+    /** Records the authenticated browser's entry into setup, without changing its prompt or answers. */
+    public async noteBrowserSetup(ownerId: string): Promise<void> {
+        if (this.draft.browserSetupOwnerId === ownerId) return;
+        await this.exclusive(async () => {
+            if (this.draft.browserSetupOwnerId !== ownerId && this.draft.step !== 'done') {
+                await this.save({ browserSetupOwnerId: ownerId });
+            }
+        });
     }
 
     /** Defers presentation without discarding the draft or starting an agenda. */
