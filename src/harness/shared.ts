@@ -1,25 +1,18 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathExists } from '../common/fs.js';
-import { runProcess, searchPath, which } from '../common/process.js';
+import { searchPath } from '../common/process.js';
 import { extractVersion } from '../common/semver.js';
 import type { HarnessContext, HarnessEvent, HarnessInspection, HarnessPlugin, HarnessSessionSupport, ParserState } from './types.js';
 
-/**
- * Timeout of read-only metadata probes (`--version`, login status, help).
- *
- * @private harness plugin helpers
- */
-export const PROBE_TIMEOUT_MS = 15_000;
+import { probeHarnessCommand, resolveHarnessExecutable } from './windows-executables.js';
 
 /**
- * Runs a read-only metadata probe of a harness executable.
- *
+ * Runs a read-only metadata probe of the selected harness executable.
  * @private harness plugin helpers
  */
-export async function probe(context: HarnessContext, executable: string, args: readonly string[], env?: NodeJS.ProcessEnv): Promise<{ ok: boolean; output: string; exitCode: number | null; spawnError?: string }> {
-    const result = await runProcess(executable, args, { cwd: context.projectRoot, env: env ?? context.env, timeoutMs: PROBE_TIMEOUT_MS, signal: context.signal, maxOutputBytes: 512 * 1024 });
-    return { ok: result.exitCode === 0, output: `${result.stdout}\n${result.stderr}`.trim(), exitCode: result.exitCode, spawnError: result.spawnError };
+export function probe(context: HarnessContext, executable: string, args: readonly string[], env?: NodeJS.ProcessEnv): ReturnType<typeof probeHarnessCommand> {
+    return probeHarnessCommand(context, context.executablePath ?? executable, args, env);
 }
 
 /**
@@ -33,7 +26,7 @@ const helpCache = new Map<string, Promise<string>>();
  * @private harness plugin helpers
  */
 export function helpText(context: HarnessContext, executable: string, args: readonly string[]): Promise<string> {
-    const key = `${executable}\0${args.join(' ')}\0${searchPath(context.env).join('\0')}`;
+    const key = `${context.executablePath ?? executable}\0${args.join(' ')}\0${searchPath(context.env).join('\0')}`;
     let cached = helpCache.get(key);
     if (!cached) {
         cached = probe(context, executable, args).then((result) => result.output);
@@ -96,7 +89,7 @@ export async function baseInspection(
     plugin: Pick<HarnessPlugin, 'id' | 'displayName' | 'executable' | 'npmPackage' | 'thinkingLevels' | 'capabilities' | 'homepage'>,
     context: HarnessContext,
 ): Promise<{ inspection: HarnessInspection; executablePath?: string; versionProbe?: Awaited<ReturnType<typeof probe>> }> {
-    const executablePath = await which(plugin.executable, context.env);
+    const { path: executablePath, versionProbe } = await resolveHarnessExecutable(plugin, context);
     const now = Date.now();
     if (!executablePath) {
         return {
@@ -117,7 +110,7 @@ export async function baseInspection(
             },
         };
     }
-    const versionProbe = await probe(context, executablePath, ['--version']);
+    const unstartable = process.platform === 'win32' && !versionProbe?.ok;
     return {
         executablePath,
         versionProbe,
@@ -126,14 +119,15 @@ export async function baseInspection(
             displayName: plugin.displayName,
             installed: true,
             executablePath,
-            version: extractVersion(versionProbe.output),
+            version: versionProbe?.ok || process.platform !== 'win32' ? extractVersion(versionProbe?.output ?? '') : undefined,
             authenticated: 'unknown',
             authentication: 'unknown',
             usable: false,
             models: [],
             thinkingLevels: plugin.thinkingLevels,
             capabilities: plugin.capabilities,
-            summary: 'Installed.',
+            summary: unstartable ? `${plugin.displayName} could not run --version using ${executablePath}.` : 'Installed.',
+            ...(unstartable ? { problem: 'unstartable' as const, nextAction: `Repair this installation or choose a working file with ptbk tool executable ${plugin.id} --file <path>.` } : {}),
             checkedAt: now,
         },
     };

@@ -41,6 +41,8 @@ Set-StrictMode -Version 2
 # Windows PowerShell 5.1 reads this file as ANSI unless it has a BOM: it is kept pure ASCII on purpose.
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { Write-Verbose 'The console encoding cannot be changed (no console attached).' }
 
+$script:ManagedRoot = Join-Path $env:LOCALAPPDATA 'Promptbook\terminal'
+$script:ManagedCliEntry = 'node_modules\ptbk\bin\ptbk.js'
 $script:LogDirectory = Join-Path $env:LOCALAPPDATA 'Promptbook\installer'
 [System.IO.Directory]::CreateDirectory($script:LogDirectory) | Out-Null
 $script:LogFile = Join-Path $script:LogDirectory ("bootstrap-{0}-{1}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'), [guid]::NewGuid().ToString('N'))
@@ -176,13 +178,32 @@ function Test-NodeCompatible([version] $Version) {
     return ($Version.Major -eq 22 -and $Version -ge [version] '22.13.0') -or ($Version.Major -ge 24)
 }
 
+# Resolve a pinned target directory without nesting junctions on subsequent installations.
+function Get-ManagedTargetDirectory([string] $Root, [string] $Name) {
+    $selector = Join-Path $Root 'bin\ptbk-target'
+    if (-not [IO.File]::Exists($selector)) { return }
+    $id = [IO.File]::ReadAllText($selector).Trim()
+    if ($id -cnotmatch '^[0-9a-f]{64}$') { return }
+    $link = Get-Item -LiteralPath (Join-Path $Root "launchers\$id\$Name") -ErrorAction SilentlyContinue
+    if ($link -and $link.LinkType -eq 'Junction') { return ([string]($link.Target | Select-Object -First 1)) }
+}
+
 # Reuse a compatible Node/npm pair, including a private runtime installed by an earlier attempt
 # when the installer was started from a stale PATH. Probes never change persistent settings.
 function Get-NodeRuntime {
     $originalPath = $env:PATH
-    $node = Get-Tool 'node' @('--version')
+    # The installed launchers pin a native Windows executable; do not capture shell-only Node aliases.
+    # Isolated preflight fixtures also model failed launches with command scripts.
+    $nodeCommand = if ($env:OS -eq 'Windows_NT' -and -not $IsolatedPath) { 'node.exe' } else { 'node' }
+    $node = Get-Tool $nodeCommand @('--version')
     $npm = Get-Tool 'npm.cmd' @('--version')
-    $candidates = @(Get-Command node -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+    $candidates = @()
+    if (-not $IsolatedPath) {
+        $managedRoot = Join-Path $env:LOCALAPPDATA 'Promptbook\terminal'
+        $managedNode = Get-ManagedTargetDirectory $managedRoot 'node'
+        if ($managedNode) { $candidates += Join-Path $managedNode 'node.exe' }
+    }
+    $candidates += @(Get-Command $nodeCommand -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
     $runtimeRoot = Join-Path $env:LOCALAPPDATA 'Promptbook\runtime'
     if (-not $IsolatedPath -and (Test-Path -LiteralPath $runtimeRoot -PathType Container)) {
         $candidates += @(Get-ChildItem -LiteralPath $runtimeRoot -Directory | ForEach-Object { Join-Path $_.FullName 'node.exe' })
@@ -267,12 +288,191 @@ function Install-NodeFromNodejsOrg {
     Add-UserPath $runtime
 }
 
-# Persist each required command directory once, without replacing the user's other tools.
-function Add-UserPath([string] $Directory) {
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if ($Directory -notin ($userPath -split ';')) {
-        [Environment]::SetEnvironmentVariable('Path', ($Directory + ';' + $userPath), 'User')
+# Windows PowerShell interprets brackets in New-Item's junction target as wildcards.
+# Give cmd.exe a literal working directory and expand a quoted target from its own environment.
+function New-ManagedLauncherJunction([string] $Directory, [string] $Name, [string] $Target) {
+    if ($Name -cnotin @('node', 'cli')) { throw 'Unknown Promptbook launcher junction name.' }
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+    $start.Arguments = '/d /v:off /s /c "mklink /J "' + $Name + '" "%PTBK_LAUNCHER_JUNCTION_TARGET%""'
+    $start.WorkingDirectory = $Directory
+    $start.EnvironmentVariables['PTBK_LAUNCHER_JUNCTION_TARGET'] = $Target
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $output = $process.StandardOutput.ReadToEnd()
+        $problem = $process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) {
+            $detail = if ($problem.Trim()) { $problem.Trim() } else { $output.Trim() }
+            throw "Could not link the managed Promptbook $Name directory (exit $($process.ExitCode)): $detail"
+        }
+    } finally { $process.Dispose() }
+}
+
+# The App pairing installer publishes the same target layout under terminal/install.lock.
+# One ASCII target id selects immutable junctions, so both launchers resolve exactly the same CLI and Node.
+# Relative launcher paths preserve Unicode profiles, independently of cmd.exe's current code page.
+function Publish-ManagedPtbkLauncher([string] $Root, [string] $NodePath, [string] $Prefix) {
+    $bin = Join-Path $Root 'bin'
+    $launchers = Join-Path $Root 'launchers'
+    [IO.Directory]::CreateDirectory($bin) | Out-Null
+    [IO.Directory]::CreateDirectory($launchers) | Out-Null
+    $nodeDirectory = [IO.Path]::GetDirectoryName($NodePath)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $id = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("$nodeDirectory`n$Prefix"))).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+    $target = Join-Path $launchers $id
+    if (-not [IO.Directory]::Exists($target)) {
+        $staging = Join-Path $launchers ('.' + [IO.Path]::GetRandomFileName())
+        [IO.Directory]::CreateDirectory($staging) | Out-Null
+        try {
+            New-ManagedLauncherJunction $staging 'node' $nodeDirectory
+            New-ManagedLauncherJunction $staging 'cli' $Prefix
+            [IO.Directory]::Move($staging, $target)
+        } finally {
+            if ([IO.Directory]::Exists($staging)) {
+                foreach ($name in @('node', 'cli')) {
+                    $link = Join-Path $staging $name
+                    if ([IO.Directory]::Exists($link)) { [IO.Directory]::Delete($link) }
+                }
+                [IO.Directory]::Delete($staging)
+            }
+        }
     }
+    $cmd = @'
+@echo off
+setlocal DisableDelayedExpansion
+set "selection="
+set /p "selection=" < "%~dp0ptbk-target"
+if not defined selection goto unavailable
+setlocal EnableDelayedExpansion
+set "other=!selection!"
+for %%H in (0 1 2 3 4 5 6 7 8 9 a b c d e f) do set "other=!other:%%H=!"
+if defined other goto unavailable
+if "!selection:~63,1!"=="" goto unavailable
+if not "!selection:~64,1!"=="" goto unavailable
+endlocal
+set "target=%~dp0..\launchers\%selection%"
+set "PATH=%target%\node;%PATH%"
+"%target%\node\node.exe" "%target%\cli\node_modules\ptbk\bin\ptbk.js" %*
+exit /b %ERRORLEVEL%
+:unavailable
+>&2 echo Promptbook's Windows launcher selection is unavailable. Run the Promptbook installer again.
+exit /b 1
+'@
+    $bash = @'
+#!/usr/bin/env bash
+basedir=$(cd -- "$(dirname -- "$0")" && pwd) || exit 1
+if ! IFS= read -r selection < "$basedir/ptbk-target" || [[ ! $selection =~ ^[0-9a-f]{64}$ ]]; then
+    printf '%s\n' "Promptbook's Windows launcher selection is unavailable. Run the Promptbook installer again." >&2
+    exit 1
+fi
+target="$basedir/../launchers/$selection"
+export PATH="$target/node:$PATH"
+entry="$target/cli/node_modules/ptbk/bin/ptbk.js"
+# Git Bash can disable MSYS argument conversion. Node still needs a native Windows entry path.
+if command -v cygpath >/dev/null 2>&1; then
+    entry=$(cygpath -aw -- "$entry") || exit 1
+fi
+exec "$target/node/node.exe" "$entry" "$@"
+'@
+    $files = [ordered]@{
+        'ptbk.cmd' = ($cmd -replace '\r?\n', "`r`n") + "`r`n"
+        'ptbk' = ($bash -replace '\r?\n', "`n") + "`n"
+        'ptbk-target' = "$id`n"
+    }
+    # The target pointer is last: the launchers can keep reading the old selection until the new one is complete.
+    foreach ($name in $files.Keys) {
+        $path = Join-Path $bin $name
+        if ([IO.File]::Exists($path) -and [IO.File]::ReadAllText($path) -ceq $files[$name]) { continue }
+        $candidate = Join-Path $bin ('.' + [IO.Path]::GetRandomFileName())
+        $backup = $candidate + '.previous'
+        [IO.File]::WriteAllText($candidate, $files[$name], [Text.Encoding]::ASCII)
+        try {
+            if ([IO.File]::Exists($path)) { [IO.File]::Replace($candidate, $path, $backup) }
+            else { [IO.File]::Move($candidate, $path) }
+        } finally {
+            if ([IO.File]::Exists($candidate)) { [IO.File]::Delete($candidate) }
+            if ([IO.File]::Exists($backup)) { [IO.File]::Delete($backup) }
+        }
+    }
+}
+
+# Serialize desktop and App pairing installers without holding a lock during project setup.
+function Open-ManagedInstallLock([string] $Root) {
+    [IO.Directory]::CreateDirectory($Root) | Out-Null
+    $path = Join-Path $Root 'install.lock'
+    $deadline = [DateTime]::UtcNow.AddMinutes(10)
+    while ($true) {
+        try { return [IO.File]::Open($path, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
+        catch [IO.IOException] {
+            if ([DateTime]::UtcNow -ge $deadline) { throw }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+}
+
+# An existing package may have been updated in place by an engine. Check actual versions and leave those paths intact.
+function Get-ManagedCliVersion([string] $NodePath, [string] $Directory) {
+    $entry = Join-Path $Directory $script:ManagedCliEntry
+    if (-not [IO.File]::Exists($entry)) { return }
+    $global:LASTEXITCODE = 0
+    try { $reported = @(Invoke-Native { & $NodePath $entry --version 2>$null }) }
+    catch { return }
+    if ($LASTEXITCODE -eq 0 -and $reported.Count -eq 1) { return ([string]$reported[0]).Trim() }
+}
+
+function Install-ManagedPtbk([string] $Root, [string] $NodePath, [string] $NpmPath, [string] $Spec, [string] $Version) {
+    $cliRoot = Join-Path $Root 'cli'
+    [IO.Directory]::CreateDirectory($cliRoot) | Out-Null
+    $selected = Get-ManagedTargetDirectory $Root 'cli'
+    if ($selected -and (Get-ManagedCliVersion $NodePath $selected) -ceq $Version) {
+        Write-Detail "ptbk $Version is already installed (reused)."
+        return $selected
+    }
+    $prefix = $null
+    foreach ($attempt in 0..99) {
+        $name = if ($attempt -eq 0) { $Version } elseif ($attempt -eq 1) { "$Version.retry" } else { "$Version.retry$attempt" }
+        $candidate = Join-Path $cliRoot $name
+        if (-not [IO.Directory]::Exists($candidate)) {
+            if (-not $prefix) { $prefix = $candidate }
+        } elseif ((Get-ManagedCliVersion $NodePath $candidate) -ceq $Version) {
+            Write-Detail "ptbk $Version is already installed (reused)."
+            return $candidate
+        }
+    }
+    if (-not $prefix) { throw "No free managed Promptbook installation directory for $Version." }
+    $stage = Join-Path $Root ('.' + [IO.Path]::GetRandomFileName())
+    try {
+        [IO.Directory]::CreateDirectory($stage) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $stage 'package.json'), '{"private":true}')
+        $npmEntry = Join-Path ([IO.Path]::GetDirectoryName($NpmPath)) 'node_modules\npm\bin\npm-cli.js'
+        $arguments = @('install', '--global=false', '--save-exact', '--prefix', $stage, '--no-fund', '--no-audit', $Spec)
+        $global:LASTEXITCODE = 0
+        Invoke-Native {
+            if ([IO.File]::Exists($npmEntry)) { & $NodePath $npmEntry @arguments 2>&1 }
+            else { & $NpmPath @arguments 2>&1 }
+        } | ForEach-Object { Write-Log "npm: $_" }
+        if ($LASTEXITCODE -ne 0) { throw "npm could not install $Spec (see the diagnostics)." }
+        if ((Get-ManagedCliVersion $NodePath $stage) -cne $Version) { throw "The prepared package did not report ptbk $Version." }
+        [IO.Directory]::Move($stage, $prefix)
+        return $prefix
+    } finally {
+        if ([IO.Directory]::Exists($stage)) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+# Persist each required command directory once, without replacing the user's other tools.
+function Add-UserPath([string] $Directory, [switch] $First) {
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (-not $First -and $Directory -in ($userPath -split ';')) { return }
+    $others = @($userPath -split ';' | Where-Object { $_ -and $_ -ne $Directory })
+    $next = (@($Directory) + $others) -join ';'
+    if ($userPath -cne $next) { [Environment]::SetEnvironmentVariable('Path', $next, 'User') }
 }
 
 # Resolve the per-user known folder even before Windows has created it (new and redirected profiles).
@@ -367,20 +567,6 @@ function Get-GlobalNpmPrefix($NpmTool) {
     if ($LASTEXITCODE -ne 0 -or -not $prefix) { throw 'The npm global installation folder could not be determined.' }
     return [IO.Path]::GetFullPath($prefix)
 }
-
-# npm's cmd-shim template assigns dp0 without quotes, splitting valid paths containing & into commands.
-# Repair only that known generated ptbk launcher; preserve custom launchers and every unrelated command.
-function Repair-PtbkCommandShim([string] $Path) {
-    # Ordinary compatible installations may be read-only. Only an affected path needs this repair.
-    if ($Path.IndexOfAny([char[]] '&^!') -lt 0) { return }
-    $source = [IO.File]::ReadAllText($Path)
-    if ($source -notmatch '(?im)^SET dp0=%~dp0\r?$' -or $source -notmatch '(?i)node_modules\\ptbk\\bin\\ptbk\.js') { return }
-    $repaired = $source -replace '(?im)^SET dp0=%~dp0(?=\r?$)', 'SET "dp0=%~dp0"'
-    $repaired = $repaired -replace '(?im)^SETLOCAL(?=\r?$)', 'SETLOCAL DisableDelayedExpansion'
-    [IO.File]::WriteAllText($Path, $repaired, (New-Object Text.UTF8Encoding($false)))
-    Write-Log "Repaired the npm-generated ptbk command launcher for literal Windows paths: $Path"
-}
-
 
 # Record every existing ancestor's type so a file, inaccessible directory or broken link is diagnosable.
 function Write-ProjectPathDiagnostics([string] $Path) {
@@ -517,7 +703,7 @@ if (-not $runtime.Ready) {
     if ($Plan) { Write-Detail 'PLAN: prepare a verified per-user Node.js 22 runtime including npm; existing Node.js stays unchanged.' }
     else {
         try { Install-NodeFromNodejsOrg } catch { Stop-Bootstrap 5 'Node.js installation' $_.Exception.Message 'Check the network connection and click Retry.' }
-        $node = Get-Tool 'node' @('--version')
+        $node = Get-Tool 'node.exe' @('--version')
         $npm = Get-Tool 'npm.cmd' @('--version')
         if (-not $node -or -not $node.Usable -or -not (Test-NodeCompatible $node.Version) -or -not $npm -or -not $npm.Usable -or $npm.Version.Major -lt 10) {
             Stop-Bootstrap 5 'Node.js installation' 'The prepared Node.js and npm could not be verified.' 'Click Retry.'
@@ -544,8 +730,7 @@ if (-not $gitTool) {
 }
 if ($gitTool) { Write-Detail "Git $($gitTool.Version) at $($gitTool.Path)" }
 
-# 3. The exact advertised ptbk version, globally for this user (a different version is never replaced silently).
-# Resolve the default again with npm's actual prefix before package installation can create its launcher.
+# 3. Make the exact advertised package available to both Windows shells through one managed launcher.
 if ($script:AutomaticProjectsRoot -and -not $SkipProject) {
     $choice = Get-DefaultProjectsRoot $env:USERPROFILE (Get-GlobalNpmPrefix $npm)
     $ProjectsRoot = $choice.Root
@@ -554,34 +739,34 @@ if ($script:AutomaticProjectsRoot -and -not $SkipProject) {
 }
 Write-Step "Promptbook CLI ptbk $PromptbookVersion"
 $spec = if ($PackageSpec) { $PackageSpec } else { "ptbk@$PromptbookVersion" }
-if ($Plan) { Write-Detail "PLAN: npm install --global $spec" }
+$launcherDirectory = Join-Path $script:ManagedRoot 'bin'
+$ptbk = Join-Path $launcherDirectory 'ptbk.cmd'
+if ($Plan) { Write-Detail "PLAN: install $spec in the shared Windows CLI store" }
 else {
-    $installed = $null
+    if ($PromptbookVersion -cnotmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') { throw 'The installer requires a released version number.' }
+    $lock = Open-ManagedInstallLock $script:ManagedRoot
     try {
-        $listing = Invoke-Native { & $npm.Path ls --global ptbk --depth=0 --json 2>$null } | Out-String | ConvertFrom-Json
-        if ($listing.dependencies -and $listing.dependencies.ptbk) { $installed = [string] $listing.dependencies.ptbk.version }
-    } catch { $installed = $null }
-    if ($installed -and $installed -ne $PromptbookVersion -and -not $AllowPtbkReplacement) {
-        Stop-Bootstrap 3 'ptbk version' "ptbk $installed is installed globally; this installer provides ptbk $PromptbookVersion." "Confirm the replacement in the installer (or run it with -AllowPtbkReplacement). Project-local installations are never touched."
-    }
-    if ($installed -eq $PromptbookVersion) { Write-Detail "ptbk $installed is already installed (reused)." }
-    else {
-        Write-Detail "npm install --global $spec"
-        Invoke-Native { & $npm.Path install --global $spec --no-fund --no-audit 2>&1 } | ForEach-Object { Write-Log "npm: $_" }
-        if ($LASTEXITCODE -ne 0) { Stop-Bootstrap 5 'ptbk installation' "npm could not install $spec (see the diagnostics)." 'Check the network connection and click Retry.' }
-    }
-}
-$prefix = if ($npm) { ([string] (Invoke-Native { & $npm.Path prefix --global })).Trim() } else { Join-Path $env:APPDATA 'npm' }
-$ptbk = Join-Path $prefix 'ptbk.cmd'
-if (-not $Plan) {
-    if (-not (Test-Path -LiteralPath $ptbk)) { Stop-Bootstrap 5 'ptbk installation' "ptbk was not found at $ptbk after the installation." 'Click Retry.' }
-    Repair-PtbkCommandShim $ptbk
-    $reported = (Invoke-Native { & $ptbk --version 2>$null } | Out-String)
-    if ($reported -notmatch [regex]::Escape($PromptbookVersion)) { Stop-Bootstrap 5 'ptbk verification' "$ptbk reports '$($reported.Trim())' instead of $PromptbookVersion." 'Click Retry.' }
-    Write-Detail "Verified $ptbk ($PromptbookVersion)"
-    Add-UserPath $prefix
+        $installed = $null
+        if ([IO.File]::Exists($ptbk)) {
+            $global:LASTEXITCODE = 0
+            try { $output = @(Invoke-Native { & $ptbk --version 2>$null }) } catch { $output = @() }
+            if ($LASTEXITCODE -eq 0 -and $output.Count -eq 1) { $installed = ([string]$output[0]).Trim() }
+        }
+        if ($installed -and $installed -ne $PromptbookVersion -and -not $AllowPtbkReplacement) {
+            Stop-Bootstrap 3 'ptbk version' "The Windows launcher selects ptbk $installed; this installer provides ptbk $PromptbookVersion." 'Confirm the launcher change in the installer (or run it with -AllowPtbkReplacement). Existing projects keep their installations.'
+        }
+        $prefix = Install-ManagedPtbk $script:ManagedRoot $node.Path $npm.Path $spec $PromptbookVersion
+        Publish-ManagedPtbkLauncher $script:ManagedRoot $node.Path $prefix
+        $reported = (Invoke-Native { & $ptbk --version 2>$null } | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $reported -cne $PromptbookVersion) {
+            Stop-Bootstrap 5 'ptbk verification' "$ptbk reports '$reported' instead of $PromptbookVersion." 'Click Retry.'
+        }
+        Write-Detail "Verified $ptbk ($PromptbookVersion)"
+    } finally { $lock.Dispose() }
+    Add-UserPath $launcherDirectory -First
+    $env:PATH = $launcherDirectory + [IO.Path]::PathSeparator + $env:PATH
     $script:CurrentStage = 'Start menu shortcuts'
-    Install-PtbkStartMenuShortcuts $node.Path $prefix $ptbk
+    Install-PtbkStartMenuShortcuts $node.Path $launcherDirectory $ptbk
 }
 
 # The desktop is a separate client of this verified system Node/CLI, never an embedded engine.
@@ -589,8 +774,7 @@ if ($DesktopPath) {
     if ($Plan) { Write-Detail "PLAN: configure the desktop client at $DesktopPath" }
     else {
         if (-not (Test-Path -LiteralPath $DesktopPath -PathType Leaf)) { Stop-Bootstrap 5 'Desktop installation' "The selected desktop executable is missing: $DesktopPath" 'Retry the installer with the desktop component selected.' }
-        $globalModules = ([string] (Invoke-Native { & $npm.Path root --global })).Trim()
-        $installation = Join-Path $globalModules 'ptbk'
+        $installation = Join-Path $prefix 'node_modules\ptbk'
         if (-not (Test-Path -LiteralPath (Join-Path $installation 'bin\ptbk.js'))) { Stop-Bootstrap 5 'Desktop runtime' 'The verified CLI installation could not be located.' 'Retry the installer.' }
         $desktopDirectory = Join-Path $env:LOCALAPPDATA 'Promptbook\desktop'
         New-Item -ItemType Directory -Force -Path $desktopDirectory | Out-Null

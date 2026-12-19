@@ -28,6 +28,8 @@ export class AppServerError extends Error {
  * @private Codex app-server connection
  */
 export type AppServerOptions = {
+    /** The observed native Codex launcher of this instance. */
+    readonly executablePath: string;
     /** Working directory. */
     readonly cwd: string;
     /** Environment of the selected instance (no API keys for a native instance). */
@@ -68,7 +70,7 @@ export class AppServer {
     private constructor(private readonly options: AppServerOptions) {
         let ready: () => void = () => undefined;
         const attached = new Promise<void>((resolve) => (ready = resolve));
-        this.exited = runProcess('codex', ['app-server', ...(options.config ?? []).flatMap((entry) => ['-c', entry])], {
+        this.exited = runProcess(options.executablePath, ['app-server', ...(options.config ?? []).flatMap((entry) => ['-c', entry])], {
             cwd: options.cwd,
             env: options.env,
             signal: this.abort.signal,

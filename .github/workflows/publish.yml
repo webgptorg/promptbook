@@ -224,8 +224,7 @@ jobs:
           }
           if ($LASTEXITCODE -ne 2) { throw "bootstrap exited with $LASTEXITCODE" }
           $global:LASTEXITCODE = 0
-          # npm.cmd explicitly: plain `npm` may resolve to npm.ps1, which the execution policy can block.
-          $reported = & (Join-Path (npm.cmd prefix --global).Trim() 'ptbk.cmd') --version
+          $reported = & (Join-Path $env:LOCALAPPDATA 'Promptbook\terminal\bin\ptbk.cmd') --version
           if ($reported -notmatch [regex]::Escape($env:PTBK_VERSION)) { throw "installed ptbk reports $reported" }
       - name: Bootstrap diagnostics (on failure)
         if: failure()
