@@ -1126,7 +1126,8 @@ export async function initializeProject(context: CommandContext, options: { proj
         }
         const plugin = harnessPlugin(id)!;
         const tool = setupTool(plugin);
-        const env = instanceEnvironment(plugin, tool, apiHarnesses?.get(id)?.credential, process.platform === 'win32' ? persistentServiceEnvironment(context.env) : context.env);
+        // Use the service-verified executable with the attended invocation's existing environment.
+        const env = instanceEnvironment(plugin, tool, apiHarnesses?.get(id)?.credential, context.env);
         const api = tool.authentication === 'API_KEY' ? plugin.setupApiKey : undefined;
         const inspection = state.inspections.get(id)!;
         const catalog = !api?.model && plugin.modelCatalog === 'complete' && plugin.listModels ? await plugin.listModels({ projectRoot: await nearestExisting(state.root), env, tool, executablePath: inspection.executablePath }).catch(() => []) : [];
@@ -1585,7 +1586,7 @@ export async function initializeProject(context: CommandContext, options: { proj
         const prepared = apiHarnesses?.get(plugin.id);
         const api = prepared ? plugin.setupApiKey : undefined;
         const tool = setupTool(plugin);
-        const env = instanceEnvironment(plugin, tool, prepared?.credential, process.platform === 'win32' ? persistentServiceEnvironment(context.env) : context.env);
+        const env = instanceEnvironment(plugin, tool, prepared?.credential, context.env);
         const executablePath = state.inspections.get(plugin.id)?.executablePath;
         const catalog = !api?.model && plugin.modelCatalog === 'complete' && plugin.listModels ? await plugin.listModels({ projectRoot: root, env, tool, executablePath }).catch(() => []) : [];
         const row = pluginDefaultRow(plugin, catalog, prepared ? toolRuntime(prepared.tool) : 'official');

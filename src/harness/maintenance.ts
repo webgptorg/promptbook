@@ -211,7 +211,7 @@ export function loginLocation(env: NodeJS.ProcessEnv, platform: NodeJS.Platform 
  */
 export async function harnessLoginMethods(plugin: HarnessPlugin, context: HarnessContext, location: LoginLocation): Promise<readonly HarnessLoginMethod[]> {
     const observation = process.platform === 'win32' && !context.executablePath ? await resolveHarnessExecutable(plugin, context) : undefined;
-    if (observation && !observation.versionProbe?.ok) return [];
+    if (observation?.path && !observation.versionProbe?.ok) return [];
     const executablePath = context.executablePath ?? observation?.path;
     const methods: readonly HarnessLoginMethod[] = plugin.loginMethods
         ? await plugin.loginMethods({ ...context, executablePath }, location)

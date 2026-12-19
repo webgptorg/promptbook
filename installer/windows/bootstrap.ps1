@@ -288,6 +288,31 @@ function Install-NodeFromNodejsOrg {
     Add-UserPath $runtime
 }
 
+# Windows PowerShell interprets brackets in New-Item's junction target as wildcards.
+# Give cmd.exe a literal working directory and expand a quoted target from its own environment.
+function New-ManagedLauncherJunction([string] $Directory, [string] $Name, [string] $Target) {
+    if ($Name -cnotin @('node', 'cli')) { throw 'Unknown Promptbook launcher junction name.' }
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+    $start.Arguments = '/d /v:off /s /c "mklink /J "' + $Name + '" "%PTBK_LAUNCHER_JUNCTION_TARGET%""'
+    $start.WorkingDirectory = $Directory
+    $start.EnvironmentVariables['PTBK_LAUNCHER_JUNCTION_TARGET'] = $Target
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $output = $process.StandardOutput.ReadToEnd()
+        $problem = $process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) {
+            $detail = if ($problem.Trim()) { $problem.Trim() } else { $output.Trim() }
+            throw "Could not link the managed Promptbook $Name directory (exit $($process.ExitCode)): $detail"
+        }
+    } finally { $process.Dispose() }
+}
+
 # The App pairing installer publishes the same target layout under terminal/install.lock.
 # One ASCII target id selects immutable junctions, so both launchers resolve exactly the same CLI and Node.
 # Relative launcher paths preserve Unicode profiles, independently of cmd.exe's current code page.
@@ -305,11 +330,8 @@ function Publish-ManagedPtbkLauncher([string] $Root, [string] $NodePath, [string
         $staging = Join-Path $launchers ('.' + [IO.Path]::GetRandomFileName())
         [IO.Directory]::CreateDirectory($staging) | Out-Null
         try {
-            Push-Location -LiteralPath $staging
-            try {
-                New-Item -Path . -Name node -ItemType Junction -Target $nodeDirectory | Out-Null
-                New-Item -Path . -Name cli -ItemType Junction -Target $Prefix | Out-Null
-            } finally { Pop-Location }
+            New-ManagedLauncherJunction $staging 'node' $nodeDirectory
+            New-ManagedLauncherJunction $staging 'cli' $Prefix
             [IO.Directory]::Move($staging, $target)
         } finally {
             if ([IO.Directory]::Exists($staging)) {

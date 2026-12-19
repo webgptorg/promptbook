@@ -64,7 +64,7 @@ ptbk --version "first & program"
     [IO.File]::WriteAllText($bashCheck, ($shellScript -replace '\r?\n', "`n") + "`n", [Text.Encoding]::ASCII)
     $first = $null
     foreach ($number in 1..2) {
-        $prefix = Join-Path $WorkDirectory "cli $number"
+        $prefix = Join-Path $WorkDirectory "cli $number [literal] %PTBK_UNDEFINED_TEST% & ! ^"
         $entry = Join-Path $prefix 'node_modules\ptbk\bin\ptbk.js'
         [IO.Directory]::CreateDirectory((Split-Path -LiteralPath $entry)) | Out-Null
         [IO.File]::WriteAllText($entry, "console.log(JSON.stringify(['fixture-$number', ...process.argv.slice(2)]));")
