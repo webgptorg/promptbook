@@ -28,6 +28,7 @@ import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
 import { MEMBER_PROFILE_ROUTES } from '../../vendor/member-profile.js';
 import { PROJECT_BRIEF_ROUTES } from '../../vendor/project-brief.js';
 import { BROWSER_HANDOFF_ROUTES } from '../../vendor/browser-handoff.js';
+import { AI_TOOL_ROUTES } from '../../vendor/ai-tools.js';
 import { ENGINE_UPDATE_PRIORITY_CAPABILITY, ENGINE_UPDATE_PRIORITY_ROUTES, engineUpdateNotPending } from '../../vendor/engine-update-priority.js';
 import type { AccessStore, Actor, MemberProfileChange, Permission, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
 import { EngineApiState, textDigest, type AgentVisibility } from './state.js';
@@ -385,7 +386,9 @@ export class EngineApi {
 
     /** Serves one `/api/v1/...` request of a signed-in member. */
     public async handle(request: Request, actor: Actor, access: AccessStore): Promise<Response> {
-        const transport: ContractTransport = (route, parsed, signal) => this.dispatch(route, parsed, signal, actor, access);
+        // AI tools keep their v1 paths and HTTP response kinds, but use newer strict request/response schemas.
+        // Select the focused contract at dispatch, after the base HTTP matcher and the existing body bounds.
+        const transport: ContractTransport = (route, parsed, signal) => this.dispatch(AI_TOOL_ROUTES.find(candidate => candidate.id === route.id) ?? route, parsed, signal, actor, access);
         const handler = createEngineApiHttpHandler(transport);
         const routePath = new URL(request.url).pathname;
         const additionalRoute = [...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES].find(route =>
