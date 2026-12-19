@@ -11,6 +11,7 @@ import { canonicalPath, projectAt, runtimePaths, type Project } from '../project
 import type { ProjectLanguage } from '../project/language.js';
 import { acquireProjectLock } from '../service/records.js';
 import type { LocalModelSelection } from '../inference/picker.js';
+import type { HarnessAvailability } from '../harness/types.js';
 import type { OnboardingActivity } from './contract.js';
 
 /** The persisted transition, independent of any running client. @private onboarding */
@@ -33,6 +34,8 @@ export type OnboardingDraft = {
     readonly projectLanguage?: ProjectLanguage | null;
     readonly fileIds?: readonly string[];
     readonly harnesses?: readonly string[];
+    /** Selected hosted tools whose real verification is deferred, not rejected. Private, redacted draft evidence. */
+    readonly deferredHarnesses?: Readonly<Record<string, { readonly availability: HarnessAvailability; readonly summary: string }>>;
     /** Primary working route for bootstrap. Also reads drafts created by the original single-model picker. */
     readonly localModel?: LocalModelSelection;
     /** Exact artifacts accepted with the displayed storage estimates, retained across a service restart. */

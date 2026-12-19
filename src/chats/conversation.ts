@@ -12,14 +12,14 @@ import { setting, type EffectiveSettings } from '../project/config.js';
 import { documentationDirectories } from '../project/expert.js';
 import type { Project } from '../project/workspace.js';
 import { runHarnessInSession, type HarnessSessions } from '../harness/sessions.js';
-import type { HarnessEvent } from '../harness/types.js';
+import type { HarnessAvailability, HarnessEvent } from '../harness/types.js';
 import { ToolBridge, type BridgeTool } from '../engine/bridge.js';
 import { instanceEnvironment, QUOTA_BACKOFF_MS, type HarnessPool } from '../engine/harnesses.js';
 import { resolveAgentKnowledge } from '../engine/knowledge.js';
 import { USER_PING_INSTRUCTION, renderAgentInstructions } from '../engine/prompt.js';
 import { chatRoutingPrompt, routerAgent, validateAssignment } from '../engine/generated.js';
 import { parseAgentReport } from '../engine/result.js';
-import { hasThinking, readOnlyRoute, routeConcrete, type RouteResolution, type RoutingContext } from '../engine/routing.js';
+import { hasThinking, readOnlyRoute, routeConcrete, routeRouter, type RouteResolution, type RoutingContext } from '../engine/routing.js';
 import type { RoutingSelection } from '../engine/state.js';
 import { harnessPlugin } from '../harness/registry.js';
 import { harnessPluginId, harnessVariantOf, type HarnessToolRecord } from '../tools/model.js';
@@ -103,6 +103,21 @@ const ROUTING_TIMEOUT_MS = 5 * 60_000;
  */
 type RoutableChat = Extract<RouteResolution, { kind: 'routable' }>;
 
+/** A provider wait is not a permanent failure or a request for authentication. */
+type ChatRouteError = { readonly error: string; readonly availability?: HarnessAvailability };
+
+/** Keeps the planner's typed wait instead of asking the UI to interpret provider diagnostic text. */
+function chatRouteError(route: Exclude<RouteResolution, { kind: 'routable' }>, prefix = ''): ChatRouteError {
+    return { error: prefix + route.reason, ...('availability' in route && route.availability ? { availability: route.availability } : {}) };
+}
+
+/** A resolved route's full concrete model, suitable for recording in the chat Book. */
+function selectedChatRow(route: RoutableChat): ModelRow {
+    return { harness: route.plugin.variant, model: route.selection.model,
+        ...(route.selection.thinkingLevel ? { thinking: route.selection.thinkingLevel } : {}),
+        runtime: route.selection.runtime ?? 'official' };
+}
+
 /**
  * Resolves the conversation's execution before the agent's reply. A recorded or fully determined MODEL is reused
  * without Router; otherwise Router chooses once, through a bounded read-only consultation (never a queued background
@@ -110,7 +125,7 @@ type RoutableChat = Extract<RouteResolution, { kind: 'routable' }>;
  * MODEL right after the User message that caused it, as its own commit; an agent's question from an executing task
  * keeps that task's established execution.
  */
-async function chatExecution(context: ConversationContext, stored: StoredChat, agent: EffectiveAgent): Promise<{ readonly route: RoutableChat } | { readonly error: string }> {
+async function chatExecution(context: ConversationContext, stored: StoredChat, agent: EffectiveAgent): Promise<{ readonly route: RoutableChat } | ChatRouteError> {
     const { chat } = stored;
     const routing: RoutingContext = { catalog: context.catalog, pool: context.pool, settings: context.settings };
     // A conversation is read-only: only read-only-capable harnesses can serve it.
@@ -119,7 +134,8 @@ async function chatExecution(context: ConversationContext, stored: StoredChat, a
         .filter((id) => harnessPlugin(id)?.capabilities.readOnly)
         .map((id) => harnessPlugin(id)!.variant);
     if (!readOnlyVariants.length) return { error: 'No enabled harness supports read-only chat replies.' };
-    const constraint = intersectModels(intersectModels(agent.model, chat.model), { rows: readOnlyVariants.map((harness) => ({ harness })), explicit: true });
+    const requirement = chat.modelRequirement ?? chat.model;
+    const constraint = intersectModels(intersectModels(agent.model, requirement), { rows: readOnlyVariants.map((harness) => ({ harness })), explicit: true });
     if (isImpossible(constraint)) return { error: `${agent.name}'s MODEL (${describeModel(agent.model)}) and the chat's MODEL (${describeModel(chat.model)}) leave no read-only-capable combination.` };
     // A discussion seeded with a project brief is led by its first User reply: ordinary MODEL resolution applies.
     const humanLed = chat.messages[0]?.senderKey === 'user' || chat.links.some((link) => parseReferenceValue(link)?.normalized === 'report');
@@ -131,19 +147,34 @@ async function chatExecution(context: ConversationContext, stored: StoredChat, a
             if (route.kind === 'routable') return { route };
         }
         const route = await readOnlyRoute(agent, established?.harness, routing, chat.model);
-        return route.kind === 'routable' ? { route } : { error: route.reason };
+        return route.kind === 'routable' ? { route } : chatRouteError(route);
     }
     const determined = determinedRow(constraint, hasThinking);
-    let row: ModelRow | undefined = determined;
+    // Keep an engine-selected preference while available, but not a quota-blocked choice.
+    const previous = chat.modelRequirement ? determinedRow(chat.model, hasThinking) : undefined;
+    const compatiblePrevious = previous && !isImpossible(intersectModels(constraint, { rows: [previous], explicit: true })) ? previous : undefined;
+    let row = compatiblePrevious ?? determined;
     let by: string | undefined;
+    let fallback: RoutableChat | undefined;
     if (!row) {
         const decided = await routeWithRouter(context, stored, agent, readOnlyVariants);
-        if ('error' in decided) return decided;
-        row = decided.row;
-        by = decided.by;
+        if ('error' in decided) {
+            if (!decided.availability) return decided;
+            const candidate = await readOnlyRoute(agent, undefined, routing, requirement);
+            if (candidate.kind !== 'routable') return chatRouteError(candidate);
+            fallback = candidate;
+            row = selectedChatRow(candidate);
+        } else {
+            row = decided.row;
+            by = decided.by;
+        }
     }
-    const route = await routeConcrete(agent, row, routing);
-    if (route.kind !== 'routable') return { error: route.reason };
+    let route = fallback ?? await routeConcrete(agent, row, routing);
+    if (route.kind !== 'routable' && chat.modelRequirement && 'availability' in route && route.availability) {
+        const candidate = await readOnlyRoute(agent, undefined, routing, requirement);
+        if (candidate.kind === 'routable') { route = candidate; row = selectedChatRow(candidate); }
+    }
+    if (route.kind !== 'routable') return chatRouteError(route);
     if (!chat.model.explicit || formatModelRow(chat.model.rows[0] ?? {}) !== formatModelRow(row)) {
         const recorded = await context.chats.recordModel(chat.name, row, { by });
         context.onActivity?.(`Recorded MODEL ${formatModelRow(row)} in {${chat.name}}${by ? ` (chosen by ${by})` : ''}${recorded.commit ? ` (${recorded.commit.slice(0, 8)})` : ''}`);
@@ -170,7 +201,7 @@ export async function establishChatModel(context: ConversationContext, chatName:
  * one, otherwise its own MODEL on a read-only-capable harness. The chat's MODEL (the main agent's) is not imposed and
  * nothing is recorded in the chat.
  */
-async function participantExecution(context: ConversationContext, stored: StoredChat, agent: EffectiveAgent): Promise<{ readonly route: RoutableChat } | { readonly error: string }> {
+async function participantExecution(context: ConversationContext, stored: StoredChat, agent: EffectiveAgent): Promise<{ readonly route: RoutableChat } | ChatRouteError> {
     const routing: RoutingContext = { catalog: context.catalog, pool: context.pool, settings: context.settings };
     const established = await context.establishedExecution?.(stored.chat.name);
     const variant = established ? harnessVariantOf(established.harness) : undefined;
@@ -179,23 +210,21 @@ async function participantExecution(context: ConversationContext, stored: Stored
         if (route.kind === 'routable') return { route };
     }
     const route = await readOnlyRoute(agent, established?.harness, routing);
-    return route.kind === 'routable' ? { route } : { error: route.reason };
+    return route.kind === 'routable' ? { route } : chatRouteError(route);
 }
 
 /**
  * Asks Router (with its own concrete MODEL) to choose a chat's execution: one bounded read-only turn, validated like
  * task assignment.
  */
-async function routeWithRouter(context: ConversationContext, stored: StoredChat, agent: EffectiveAgent, readOnlyVariants: readonly ReturnType<typeof harnessVariantOf>[]): Promise<{ readonly row: ModelRow; readonly by: string } | { readonly error: string }> {
+async function routeWithRouter(context: ConversationContext, stored: StoredChat, agent: EffectiveAgent, readOnlyVariants: readonly ReturnType<typeof harnessVariantOf>[], availabilityAttempts = 0): Promise<{ readonly row: ModelRow; readonly by: string } | ChatRouteError> {
     const routing: RoutingContext = { catalog: context.catalog, pool: context.pool, settings: context.settings };
     const router = await routerAgent(context.catalog);
     if (!router) return { error: 'Router (agents/.core/router.book) is missing, so the chat cannot be routed.' };
     const routerAgentDefinition = await resolveEffectiveAgent(context.catalog, formatAgentReference(router.name));
-    const routerRow = determinedRow(routerAgentDefinition.model, hasThinking);
-    if (!routerRow) return { error: `${router.name} has no concrete MODEL, so it cannot route without routing itself (a setup problem Fixer repairs).` };
-    const routerRoute = await routeConcrete(routerAgentDefinition, routerRow, routing);
-    if (routerRoute.kind !== 'routable') return { error: `${router.name} cannot run: ${routerRoute.reason}` };
-    const target = { routing: { agent: formatAgentReference(agent.name), model: stored.chat.model, runners: [] }, priority: { value: 0, resolved: true } };
+    const routerRoute = await routeRouter(routerAgentDefinition, routing);
+    if (routerRoute.kind !== 'routable') return chatRouteError(routerRoute, `${router.name} cannot run: `);
+    const target = { routing: { agent: formatAgentReference(agent.name), model: stored.chat.modelRequirement ?? stored.chat.model, runners: [] }, priority: { value: 0, resolved: true } };
     const prompt = [
         `# Routing\n\nYou are **${routerAgentDefinition.name}**, choosing how the agent of a conversation of the project at \`${context.project.root}\` replies.`,
         `## Your role\n\n${renderAgentInstructions(routerAgentDefinition) || '_No additional instructions._'}`,
@@ -272,8 +301,19 @@ async function routeWithRouter(context: ConversationContext, stored: StoredChat,
         const repair = instance.authentication === 'NATIVE' ? 'ptbk tool enable ' + instance.name : 'ptbk tool modify ' + instance.name + ' --api-key-stdin';
         result = { ...result, diagnostic: result.diagnostic + ' · ' + repair };
     }
-    if (result.outcome === 'quota') context.pool.markQuota(instance.name, result);
-    if (result.outcome !== 'completed') return { error: `${routerAgentDefinition.name} could not route the chat: ${result.diagnostic}` };
+    if (result.availability) context.pool.markAvailability(instance.name, result, { projectRoot: context.project.root, env: invocationEnv, tool: instance });
+    if (result.outcome !== 'completed') {
+        // Router is an ephemeral read-only helper: a refusal before output can be retried immediately without
+        // replaying chat actions or relaxing an explicit Router MODEL.
+        if (result.availability && !result.messages.length && !result.observations.length &&
+            !context.signal?.aborted && availabilityAttempts < context.pool.allInstances().length) {
+            const alternate = await routeRouter(routerAgentDefinition, routing);
+            if (alternate.kind === 'routable' && alternate.selection.tool !== instance.name) {
+                return await routeWithRouter(context, stored, agent, readOnlyVariants, availabilityAttempts + 1);
+            }
+        }
+        return { error: `${routerAgentDefinition.name} could not route the chat: ${result.diagnostic}`, ...(result.availability ? { availability: context.pool.inspectionOf(instance.name)?.availability ?? result.availability } : {}) };
+    }
     const report = parseAgentReport(result.messages);
     if (!report || report.status !== 'done') return { error: `${routerAgentDefinition.name} gave no usable routing${report?.reason ? `: ${report.reason}` : ''}.` };
     const validation = await validateAssignment(report.data, { target, context: routing });
@@ -292,6 +332,7 @@ async function routeWithRouter(context: ConversationContext, stored: StoredChat,
 export type ChatTurn = {
     readonly reply?: ChatWrite;
     readonly error?: string;
+    readonly availability?: HarnessAvailability;
     readonly createdTasks: readonly string[];
     readonly learning?: string;
     readonly consultations?: readonly string[];
@@ -580,7 +621,7 @@ export async function voiceContext(context: ConversationContext, stored: StoredC
  *
  * @private chats
  */
-export async function replyInChat(context: ConversationContext, chatName: string, options: { readonly followUp?: boolean; readonly agent?: string } = {}): Promise<ChatTurn> {
+export async function replyInChat(context: ConversationContext, chatName: string, options: { readonly followUp?: boolean; readonly agent?: string; readonly availabilityAttempts?: number } = {}): Promise<ChatTurn> {
     const stored = await context.chats.find(chatName);
     if (!stored) throw new PtbkError(`No chat named "${chatName}".`, { kind: 'not-found' });
     const { chat } = stored;
@@ -602,7 +643,7 @@ export async function replyInChat(context: ConversationContext, chatName: string
     if (errors.length) return { createdTasks: [], error: `${agentReference} cannot reply: ${errors.map((diagnostic) => diagnostic.message).join(' ')}` };
     // A joined agent keeps its own (task) execution context rather than the main speaker's resolved MODEL.
     const execution = isMain ? await chatExecution(context, stored, agent) : await participantExecution(context, stored, agent);
-    if ('error' in execution) return { createdTasks: [], error: execution.error };
+    if ('error' in execution) return { createdTasks: [], ...execution };
     const { route } = execution;
     const harnessId = route.selection.harness;
     const plugin = route.plugin;
@@ -637,7 +678,13 @@ export async function replyInChat(context: ConversationContext, chatName: string
     ]
         .filter(Boolean)
         .join('\n\n');
-    const bridge = tools.length ? await ToolBridge.start(tools) : undefined;
+    // A provider refusal before any tool invocation or substantive output allows a fresh turn on another route.
+    // Once a bridge action ran, replay is not demonstrably safe (it may have created or controlled a task).
+    let toolInvoked = false;
+    let substantiveEvent = false;
+    const bridge = tools.length ? await ToolBridge.start(tools.map(tool => ({ ...tool,
+        handler: async input => { toolInvoked = true; return await tool.handler(input); },
+    }))) : undefined;
     const directory = await ensureDirectory(context.project.runtime.temporary);
     const promptFile = join(directory, `chat-${shortId()}.md`);
     await writeFile(promptFile, prompt);
@@ -682,7 +729,10 @@ export async function replyInChat(context: ConversationContext, chatName: string
                 thinkingLevel: route.selection.thinkingLevel,
                 baseUrl: route.selection.baseUrl,
                 localRoute: route.selection.localRoute,
-                onEvent: (event) => progress.event(event),
+                onEvent: (event) => {
+                    if (['message', 'partial', 'files', 'reasoning', 'usage', 'activity'].includes(event.type)) substantiveEvent = true;
+                    progress.event(event);
+                },
             },
             inspection.executablePath ?? plugin.executable,
         );
@@ -713,13 +763,22 @@ export async function replyInChat(context: ConversationContext, chatName: string
         const repair = instance.authentication === 'NATIVE' ? 'ptbk tool enable ' + instance.name : 'ptbk tool modify ' + instance.name + ' --api-key-stdin';
         result = { ...result, diagnostic: result.diagnostic + ' · ' + repair };
     }
-    if (result.outcome === 'quota') context.pool.markQuota(instance.name, result);
+    if (result.availability) context.pool.markAvailability(instance.name, result, { projectRoot: context.project.root, env: invocationEnv, tool: instance });
     if (result.outcome !== 'completed' || !result.finalMessage.trim()) {
         const error = result.outcome === 'completed' ? `${agent.name} gave no reply.` : result.diagnostic;
         await context.chats.attachEvidence(chat.name, [usageFile]).catch(() => undefined);
+        if (result.availability && !toolInvoked && !substantiveEvent && !result.messages.length && !result.observations.length &&
+            !context.signal?.aborted && (options.availabilityAttempts ?? 0) < context.pool.allInstances().length) {
+            const requirement = isMain ? chat.modelRequirement ?? chat.model : undefined;
+            const candidate = await readOnlyRoute(agent, undefined, { catalog: context.catalog, pool: context.pool, settings: context.settings }, requirement);
+            if (candidate.kind === 'routable' && candidate.selection.tool !== instance.name) {
+                await progress.finish();
+                return await replyInChat(context, chatName, { ...options, availabilityAttempts: (options.availabilityAttempts ?? 0) + 1 });
+            }
+        }
         // An interrupted reply stays visible as explicitly unfinished (its progress is never presented as an answer).
         await progress.unfinished(error);
-        return { createdTasks: created, error };
+        return { createdTasks: created, error, ...(result.availability ? { availability: context.pool.inspectionOf(instance.name)?.availability ?? result.availability } : {}) };
     }
     const learning = LEARN_MARKER.exec(result.finalMessage)?.[1]?.trim();
     const title = TITLE_MARKER.exec(result.finalMessage)?.[1]?.trim();
@@ -759,6 +818,7 @@ export async function composeProjectBrief(context: Pick<ConversationContext, 'pr
     if (route.kind !== 'routable') return { error: route.reason };
     const plugin = route.plugin;
     const instance = context.pool.instance(route.selection.tool!)!;
+    const invocationEnv = instanceEnvironment(route.plugin, instance, context.pool.credential(instance), context.env);
     const contextFile = setting<string | null>(context.settings, 'paths.context');
     const projectInstructions = contextFile ? await readTextIfExists(join(context.project.root, contextFile)) : undefined;
     const prompt = [
@@ -811,7 +871,7 @@ export async function composeProjectBrief(context: Pick<ConversationContext, 'pr
                 prompt,
                 promptFile,
                 readOnly: true,
-                env: instanceEnvironment(plugin, instance, context.pool.credential(instance), context.env),
+                env: invocationEnv,
                 timeoutMs: REPLY_TIMEOUT_MS,
                 signal: context.signal,
                 allowCredits: setting<boolean>(context.settings, 'execution.isCreditFallbackAllowed'),
@@ -842,7 +902,7 @@ export async function composeProjectBrief(context: Pick<ConversationContext, 'pr
             attribution: { agent: agent.name, owner: agent.name, initiator: 'engine', work: { kind: 'chat', chat: 'Report', source: input.reportPath } },
         }),
     ).catch(() => undefined);
-    if (result.outcome === 'quota') context.pool.markQuota(instance.name, result);
+    if (result.availability) context.pool.markAvailability(instance.name, result, { projectRoot: context.project.root, env: invocationEnv, tool: instance });
     if (result.outcome !== 'completed') return { error: result.diagnostic };
     const text = result.finalMessage.replace(LEARN_MARKER, '').replace(TITLE_MARKER, '').replace(/^PTBK_RESULT .*$/m, '').trim();
     return text ? { text } : { error: `${agent.name} wrote no brief.` };
@@ -891,6 +951,7 @@ export async function assessAttentionRelevance(
     if (route.kind !== 'routable') return { unavailable: route.reason };
     const plugin = route.plugin;
     const instance = context.pool.instance(route.selection.tool!)!;
+    const invocationEnv = instanceEnvironment(route.plugin, instance, context.pool.credential(instance), context.env);
     const labels = input.requests.map((_, index) => `r${index + 1}`);
     const prompt = [
         `# Are your requests to the owner still needed?\n\nYou are **${agent.name}** in the project at \`${context.project.root}\`. You asked the project owner for something (or took responsibility for such a request). Human attention is expensive: you are responsible for withdrawing a request as soon as the owner's contribution is satisfied another way or no longer needed.`,
@@ -949,7 +1010,7 @@ export async function assessAttentionRelevance(
                 prompt,
                 promptFile,
                 readOnly: true,
-                env: instanceEnvironment(plugin, instance, context.pool.credential(instance), context.env),
+                env: invocationEnv,
                 timeoutMs: RELEVANCE_TIMEOUT_MS,
                 signal: context.signal,
                 allowCredits: setting<boolean>(context.settings, 'execution.isCreditFallbackAllowed'),
@@ -981,7 +1042,7 @@ export async function assessAttentionRelevance(
             attribution: { agent: agent.name, owner: agent.name, initiator: 'engine', work: { kind: 'chat', chat: first.chat, source: first.relativePath } },
         }),
     ).catch(() => undefined);
-    if (result.outcome === 'quota') context.pool.markQuota(instance.name, result);
+    if (result.availability) context.pool.markAvailability(instance.name, result, { projectRoot: context.project.root, env: invocationEnv, tool: instance });
     if (result.outcome !== 'completed') return { unavailable: result.diagnostic || `The check ended ${result.outcome}.` };
     const verdicts = parseRelevanceVerdicts(result.finalMessage, labels);
     if (!verdicts) return { unavailable: `${agent.name} gave no readable verdict.` };
@@ -1035,6 +1096,7 @@ export async function findLoginCode(context: Pick<ConversationContext, 'project'
     if (route.kind !== 'routable' || !route.plugin.capabilities.mcp) return undefined;
     const plugin = route.plugin;
     const instance = context.pool.instance(route.selection.tool!)!;
+    const invocationEnv = instanceEnvironment(route.plugin, instance, context.pool.credential(instance), context.env);
     let code: string | undefined;
     const report: BridgeTool = {
         name: 'report_login_code',
@@ -1090,7 +1152,7 @@ export async function findLoginCode(context: Pick<ConversationContext, 'project'
                 promptFile,
                 readOnly: true,
                 mcp: bridge.launch(),
-                env: instanceEnvironment(plugin, instance, context.pool.credential(instance), context.env),
+                env: invocationEnv,
                 timeoutMs: LOGIN_CODE_TIMEOUT_MS,
                 signal: context.signal,
                 allowCredits: setting<boolean>(context.settings, 'execution.isCreditFallbackAllowed'),
@@ -1123,7 +1185,7 @@ export async function findLoginCode(context: Pick<ConversationContext, 'project'
             attribution: { agent: agent.name, owner: agent.name, initiator: 'User', work: { kind: 'wallet-test' } },
         }),
     ).catch(() => undefined);
-    if (result.outcome === 'quota') context.pool.markQuota(instance.name, result);
+    if (result.availability) context.pool.markAvailability(instance.name, result, { projectRoot: context.project.root, env: invocationEnv, tool: instance });
     return code;
 }
 

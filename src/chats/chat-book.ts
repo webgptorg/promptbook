@@ -1,5 +1,5 @@
 import { legacyReplySteps, parseReplySteps, type ReplyStep } from './reply-steps.js';
-import { modelOfDocument, renderModelLines, type ModelConstraint } from '../book/model.js';
+import { formatModelRow, modelOfDocument, parseModelCommitment, renderModelLines, UNCONSTRAINED, type ModelConstraint } from '../book/model.js';
 import { commitmentsOf, knowledgeCommitments, parseBook, type BookDiagnostic, type BookDocument } from '../book/parse.js';
 import { formatAgentReference, invalidReferenceMessage, normalizeAgentName, parseReferenceValue } from '../book/references.js';
 import { needsLiteralEscape, renderDeclaration } from '../book/write.js';
@@ -83,6 +83,8 @@ export type ChatBook = {
      * first agent reply); unconstrained until routed.
      */
     readonly model: ModelConstraint;
+    /** Original requirement, when the current MODEL is a recorded engine choice rather than a user pin. */
+    readonly modelRequirement?: ModelConstraint;
     /** Problems of the source. */
     readonly diagnostics: readonly BookDiagnostic[];
 };
@@ -260,6 +262,18 @@ export function parseChatBook(source: string): ChatBook {
     const { status, diagnostics: statusDiagnostics } = effectiveChatStatus(document);
     diagnostics.push(...statusDiagnostics);
     const modelResult = modelOfDocument(document, { multiple: 'last' });
+    // A marker tied to the exact adjacent MODEL distinguishes an engine refinement from user requirements.
+    // If someone edits the selected model or writes a new MODEL, it becomes a requirement again.
+    const models = commitmentsOf(document, 'MODEL');
+    const notes = commitmentsOf(document, 'NOTE');
+    const automaticallySelected = (model: (typeof models)[number]): boolean => {
+        const parsed = parseModelCommitment(document, model);
+        return parsed.diagnostics.length === 0 && parsed.constraint.rows.length === 1 && notes.some(note =>
+            note.startLine === model.startLine - 1 && note.value === `PTBK_ROUTED_MODEL ${formatModelRow(parsed.constraint.rows[0]!)}`);
+    };
+    const lastModel = models.at(-1);
+    const originalModel = lastModel && automaticallySelected(lastModel) ? models.filter(model => !automaticallySelected(model)).at(-1) : undefined;
+    const originalRequirement = lastModel && automaticallySelected(lastModel) ? (originalModel ? parseModelCommitment(document, originalModel).constraint : UNCONSTRAINED) : undefined;
     diagnostics.push(...modelResult.diagnostics);
     const messageCommitments = commitmentsOf(document, 'CHAT MESSAGE');
     // Recorded speech binds to the exact message before its group; orphan or malformed bindings are diagnosed.
@@ -308,6 +322,7 @@ export function parseChatBook(source: string): ChatBook {
         linkPositions: commitmentsOf(document, 'LINK').map(commitment => ({ reference: commitment.value.trim(), afterMessage: messageCommitments.filter(message => message.startLine < commitment.startLine).length })),
         messages,
         model: modelResult.constraint,
+        ...(originalRequirement ? { modelRequirement: originalRequirement } : {}),
         diagnostics,
     };
 }
@@ -320,7 +335,8 @@ export function parseChatBook(source: string): ChatBook {
  */
 export function appendChatModel(source: string, model: ModelConstraint): string {
     const base = source.endsWith('\n') ? source : `${source}\n`;
-    return `${base}${renderModelLines(model).join('\n')}\n\n`;
+    const marker = model.rows.length === 1 ? `NOTE PTBK_ROUTED_MODEL ${formatModelRow(model.rows[0]!)}\n` : '';
+    return `${base}${marker}${renderModelLines(model).join('\n')}\n\n`;
 }
 
 /**

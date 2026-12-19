@@ -36,6 +36,18 @@ export type LocalRoute = {
 };
 
 /**
+ * A configured connection that cannot serve inference now. This is separate from authentication and installation.
+ * @private harness availability
+ */
+export type HarnessAvailability = {
+    readonly kind: 'quota' | 'temporary' | 'budget';
+    /** Next automatic recheck (UTC ISO), not a promise that the provider will serve the next request. */
+    readonly recheckAt?: string;
+    /** Configured instance, where one is known. */
+    readonly toolName?: string;
+};
+
+/**
  * Observed readiness of one globally installed harness (never obtained through a model call).
  *
  * @private harness plugin contract
@@ -71,6 +83,8 @@ export type HarnessInspection = {
     readonly nextAction?: string;
     /** Unusable only until this time (epoch ms) after an observed quota/rate limit; the engine rechecks by itself. */
     readonly recheckAt?: number;
+    /** Structured reason for temporarily withholding an otherwise configured connection. */
+    readonly availability?: HarnessAvailability;
     /** Observation time. */
     readonly checkedAt: number;
 };
