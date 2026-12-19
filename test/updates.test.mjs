@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmod, copyFile, cp, mkdir, readFile, symlink, unlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, cp, mkdir, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { interpretConfig, parseConfigText, updatePolicyOf } from '../dist/project/config.js';
@@ -115,19 +115,21 @@ function run(bin, args, options) {
 }
 
 /**
- * A project whose `node_modules/ptbk` is a copy of the built engine at {@link FROM}, with a fake `npm` first on PATH.
+ * A project with a local or dedicated global installation of the built engine at {@link FROM}, and fake `npm`.
  */
-async function locallyInstalledProject(t, npm) {
+async function locallyInstalledProject(t, npm, { shared = false } = {}) {
     const beforeRemoval = [];
     const directory = await temporaryDirectory(t, 'ptbk self-update', beforeRemoval);
     const harness = await fakeHarness(t, directory);
     const project = join(directory, 'host project');
     await initRepository(project);
-    const installation = join(project, 'node_modules', 'ptbk');
+    const prefix = join(directory, 'shared npm prefix');
+    const installation = shared ? join(prefix, 'lib', 'node_modules', 'ptbk') : join(project, 'node_modules', 'ptbk');
     await cp(join(ROOT, 'bin'), join(installation, 'bin'), { recursive: true });
     await cp(join(ROOT, 'dist'), join(installation, 'dist'), { recursive: true });
     const manifest = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8'));
     await writeFile(join(installation, 'package.json'), JSON.stringify({ ...manifest, version: FROM }, null, 4));
+    if (shared) await writeFile(join(prefix, 'ptbk-installation.json'), JSON.stringify({ method: 'shell', root: 'lib/node_modules/ptbk' }));
     const modules = join(installation, 'node_modules');
     await symlink(join(ROOT, 'node_modules'), modules, 'junction');
     beforeRemoval.push(() => unlink(modules));
@@ -384,7 +386,7 @@ test('engine self-update: a version that cannot start is replaced by the restore
  * A second project whose engine runs from the host project's installation (a stand-in for a shared global one), with
  * automatic updates and goal discovery off, started in the background.
  */
-async function peerProject(host) {
+async function peerProject(host, { autoUpdate = false, prepare = async () => {} } = {}) {
     const peer = join(dirname(host.project), 'peer project');
     await initRepository(peer);
     await writeFile(join(peer, 'check.mjs'), 'process.exit(0);\n');
@@ -394,8 +396,9 @@ async function peerProject(host) {
     assert.ok([0, 3].includes(init.code), init.output);
     const path = join(peer, 'ptbk.json');
     const config = JSON.parse(await readFile(path, 'utf8'));
-    await writeFile(path, `${JSON.stringify({ ...config, discovery: { ...config.discovery, isEnabled: false }, updates: { isAutoUpdateEnabled: false } }, null, 4)}\n`);
+    await writeFile(path, `${JSON.stringify({ ...config, discovery: { ...config.discovery, isEnabled: false }, updates: { isAutoUpdateEnabled: autoUpdate } }, null, 4)}\n`);
     await git(peer, ['commit', '-q', '-m', 'Peer policy', '--', 'ptbk.json']);
+    await prepare(peer);
     const stop = () => run(host.bin, ['stop', '--force', '--raw'], { cwd: peer, env: host.env });
     assert.equal((await run(host.bin, ['start', '--no-persist', '--raw'], { cwd: peer, env: host.env })).code, 0);
     const status = async () => JSON.parse((await run(host.bin, ['status', '--json'], { cwd: peer, env: host.env })).stdout);
@@ -412,6 +415,62 @@ test('engine self-update: other engines of the installation restart only into a 
     try {
         await sharedInstallationUpdates(host, peer);
     } finally {
+        await peer.stop();
+    }
+});
+
+test('engine self-update: an aged offer drains the shared installation before the next ready task, even when the target changed', { timeout: 180_000 }, async (t) => {
+    if (process.platform === 'win32') return t.skip('the fake npm is a POSIX shell wrapper');
+    const host = await locallyInstalledProject(t, { versions: [FROM, TARGET], installDelayMs: 2_500 }, { shared: true });
+    const barrier = join(dirname(host.project), 'finish existing task');
+    await writeFile(barrier, 'hold until the window reserves the next start');
+    Object.assign(host.env, { FAKE_CODEX_WORK_BARRIER: barrier, FAKE_CODEX_SLOW_MS: '0' });
+    const aged = new Date(Date.now() - 7 * 3_600_000).toISOString();
+    await mkdir(join(host.project, '.ptbk', 'state'), { recursive: true });
+    await writeFile(join(host.project, '.ptbk', 'state', 'engine-update.json'), JSON.stringify({
+        version: 1,
+        published: ['0.500.0-2'],
+        lookupProblem: 'The test permits the scheduled offer after a task is active.',
+        nextLookupAt: new Date(Date.now() + 3_600_000).toISOString(),
+        pending: { from: FROM, since: aged },
+    }));
+    const peer = await peerProject(host, {
+        autoUpdate: true,
+        prepare: async (project) => {
+            await writeFile(join(project, 'tasks', 'first.book'), 'TASK First SLOW_WORK\nGOAL Finish the in-flight task.\nTASK AGENT @Developer\n');
+            await writeFile(join(project, 'tasks', 'next.book'), 'TASK Next after maintenance\nGOAL Run after the preceding task.\nTASK AGENT @Developer\nTASK DEPENDS ON {First SLOW_WORK}\n');
+            await git(project, ['add', 'tasks']);
+            await git(project, ['commit', '-q', '-m', 'Queue two tasks']);
+        },
+    });
+    const installs = async () => (await host.npmLog()).filter((entry) => entry.args[0] === 'install' && entry.args.includes(`ptbk@${TARGET}`));
+    try {
+        await waitFor(async () => (await peer.status()).current?.taskTitle === 'First SLOW_WORK', { message: 'the shared peer to run the first task' });
+        assert.equal((await peer.status()).engine.version, FROM);
+        const started = await run(host.bin, ['start', '--no-persist', '--raw'], { cwd: host.project, env: host.env });
+        assert.equal(started.code, 0, started.output);
+        await host.control('update-check');
+        const draining = await waitFor(async () => {
+            const update = await host.control('update-view');
+            return update.phase === 'draining' ? update : undefined;
+        }, { message: 'the aged offer to reserve the shared installation' });
+        assert.equal(draining.installation.scope, 'global');
+        assert.equal(draining.target, TARGET, 'the newer release inherits the waiting time');
+        assert.equal(draining.progress.since, aged);
+        assert.deepEqual(await installs(), [], 'never replace a loaded installation during a run');
+        await rm(barrier);
+        await waitFor(async () => (await host.control('update-view').catch(() => undefined))?.phase === 'installing', { message: 'the update to start with work still waiting in the queue' });
+        const during = await peer.status();
+        assert.notEqual(during.current?.taskTitle, 'Next after maintenance');
+        assert.ok(during.queue.some((item) => item.title === 'Next after maintenance'), 'the queue was not emptied to install');
+        await waitFor(async () => {
+            const snapshot = await peer.status().catch(() => undefined);
+            return snapshot?.engine?.version === TARGET && snapshot.results?.recent.some((item) => item.title === 'Next after maintenance' && item.outcome === 'completed');
+        }, { timeoutMs: 90_000, message: 'the restarted peer to finish queued work in the new version' });
+        assert.equal((await host.status()).update.lastOutcome?.outcome, 'verified');
+        assert.equal((await installs()).length, 1, 'one shared replacement');
+    } finally {
+        await rm(barrier, { force: true });
         await peer.stop();
     }
 });

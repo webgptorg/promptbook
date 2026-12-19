@@ -962,6 +962,8 @@ export class ServiceHost {
                 if (typeof params.isAutoUpdateEnabled !== 'boolean') throw new PtbkError('update-policy needs a boolean isAutoUpdateEnabled.', { kind: 'usage' });
                 await agenda.setAutoUpdate(params.isAutoUpdateEnabled);
                 return agenda.engineUpdate;
+            case 'update-window':
+                return agenda.updateWindow;
             case 'update-restart':
                 // Another engine replaced the shared installation this engine runs from.
                 return agenda.requestUpdateRestart();

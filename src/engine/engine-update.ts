@@ -1,10 +1,8 @@
-import { open, readFile, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promptbookAppData } from '../common/app-data.js';
 import { errorMessage, PtbkError } from '../common/errors.js';
-import { ensureDirectory, pathExists, readJsonIfExists, sha256, writeJsonAtomic } from '../common/fs.js';
+import { pathExists, readJsonIfExists, writeJsonAtomic } from '../common/fs.js';
 import { Mutex } from '../common/mutex.js';
-import { isProcessAlive } from '../common/process.js';
 import { compareVersions } from '../common/semver.js';
 import { ENGINE_VERSION, detectInstallation, type InstallationInfo } from '../common/version.js';
 import { interpretConfig, readProjectConfigFile, updatePolicyOf } from '../project/config.js';
@@ -16,6 +14,7 @@ import { readRegistry, verifyEngine } from '../service/discovery.js';
 import type { TaskInventoryItem, TaskRunView } from '../tasks/views.js';
 import type { QueueItemView, ResultView } from './snapshot.js';
 import { progressiveDelay, WAITING_POLICIES } from './progressive-waiting.js';
+import { InstallationUpdateGate } from './update-gate.js';
 
 /**
  * Inventory reference of the engine's self-update system task (it has no project Book).
@@ -87,16 +86,37 @@ const RECENT_OUTCOME_MS = 7 * 24 * 3_600_000;
 const RUN_HISTORY = 10;
 
 /**
- * Engine phases in which another engine of a shared installation is not executing loaded code for work.
+ * Offer the ordinary queue the first chance to go idle, then make an explicit maintenance window.
  */
-const FREE_PHASES = new Set(['idle', 'paused', 'awaiting-user', 'blocked', 'waiting', 'stopped', 'finished']);
+const MAINTENANCE_AFTER_MS = 6 * 3_600_000;
+
+/** Recheck active units, peer policies and operator intent while admissions are held. */
+const DRAIN_POLL_MS = 1_000;
 
 /**
  * Progress of the self-update system task (words of the view, not a wire enum of the lifecycle).
  *
  * @private engine self-update
  */
-export type EngineUpdatePhase = 'idle' | 'waiting' | 'checking' | 'installing' | 'restarting' | 'verified' | 'failed' | 'recovering' | 'unsupported';
+export type EngineUpdatePhase = 'idle' | 'waiting' | 'checking' | 'draining' | 'installing' | 'restarting' | 'verified' | 'failed' | 'recovering' | 'unsupported';
+
+/**
+ * Allowlisted progress for remote clients. Do not copy host errors, commands or other projects' paths here.
+ * @private engine self-update progress
+ */
+export type EngineUpdateProgress = {
+    readonly reason: 'waiting' | 'paused' | 'setup' | 'checking' | 'draining' | 'shared-work' | 'shared-policy' | 'shared-unavailable' | 'shared-update' | 'registry' | 'keep-awake' | 'retry';
+    readonly since?: string;
+    readonly reserveAt?: string;
+    readonly recheckAt?: string;
+    readonly activeWork?: number;
+};
+
+/** Why a gated installation cannot be changed. Active work can settle in the current window. */
+type UpdateDeferral = {
+    readonly code: 'shared-work' | 'shared-policy' | 'shared-unavailable' | 'shared-update' | 'registry' | 'keep-awake';
+    readonly reason: string;
+};
 
 /**
  * One finished update run: its versions, verified or failed outcome and the result or cause.
@@ -116,21 +136,23 @@ type EngineUpdateRecord = {
     /** Why the last lookup could not decide (offline is unknown, never up to date). */
     readonly lookupProblem?: string;
     readonly nextLookupAt?: string;
-    /** When the currently selected target was first discovered. */
+    /** When this target appeared, retained separately from the age of the continuous offer. */
     readonly discoveredAt?: string;
     /** Exact release given the next safe maintenance slot by an operator. */
     readonly prioritizedTarget?: string;
+    /** One age per uninterrupted automatic offer, even when npm publishes a different target. */
+    readonly pending?: { readonly from: string; readonly since: string };
     /**
      * The replacement in progress (it survives the restart that loads the new version). `launchFailure` is set by the
      * supervisor when the restarted version exited before it served the project and the previous one was restored.
      */
-    readonly run?: { readonly from: string; readonly target: string; readonly installation: string; readonly scope: string; readonly phase: 'installing' | 'restarting'; readonly startedAt: string; readonly launchFailure?: string };
+    readonly run?: { readonly from: string; readonly target: string; readonly installation: string; readonly scope: string; readonly phase: 'installing' | 'restarting'; readonly startedAt: string; readonly launchFailure?: string; readonly lease?: string };
     /** Consecutive failed runs, their last cause and the next automatic recheck. */
     readonly failures?: number;
     readonly failure?: string;
     readonly nextAttemptAt?: string;
     /** A temporary condition the next attempt waits for (shared installation busy, another update running). */
-    readonly deferral?: { readonly reason: string; readonly until: string };
+    readonly deferral?: { readonly code?: UpdateDeferral['code']; readonly reason: string; readonly until: string };
     readonly lastOutcome?: EngineUpdateOutcome;
     /** Recent finished runs, oldest first (bounded; the attributable evidence of the definition's runs). */
     readonly runs?: readonly EngineUpdateOutcome[];
@@ -154,6 +176,7 @@ export type EngineUpdateView = {
     readonly phase: EngineUpdatePhase;
     /** Human explanation of the current phase. */
     readonly reason: string;
+    readonly progress?: EngineUpdateProgress;
     readonly latest?: string;
     readonly target?: string;
     /** Channel-eligible newer release, even when automatic installation is off or unsupported. */
@@ -186,6 +209,8 @@ export type EngineUpdaterOptions = {
     readonly mode: 'daemon' | 'foreground' | 'maintenance';
     /** The live effective policy and its source. */
     readonly policy: () => UpdatePolicy & { readonly source: string };
+    /** Local reasons not represented by the package updater itself. */
+    readonly work?: () => { readonly active: number; readonly paused: boolean; readonly setupBlocked: boolean };
     readonly log: (text: string, level?: 'info' | 'warning' | 'error') => void;
     /** Notifies views of a change. */
     readonly changed: () => void;
@@ -221,6 +246,7 @@ export class EngineUpdater {
     private requestedTarget?: string;
     private readonly startedAt = Date.now();
     private readonly installation: InstallationInfo;
+    private readonly gate: InstallationUpdateGate;
     private readonly current: string;
     /** The version the saved configuration requires (`promptbookVersion` newer than this engine), if any. */
     private minimum?: string;
@@ -229,6 +255,7 @@ export class EngineUpdater {
 
     public constructor(private readonly options: EngineUpdaterOptions) {
         this.installation = options.installation ?? detectInstallation();
+        this.gate = new InstallationUpdateGate(this.installation.root, options.env);
         this.current = options.version ?? ENGINE_VERSION;
     }
 
@@ -285,6 +312,7 @@ export class EngineUpdater {
         const detail = run.launchFailure ?? (run.phase === 'restarting' ? `The restart loaded ptbk ${this.current} instead of ${run.target}.` : `The installation of ptbk ${run.target} was interrupted.`);
         this.options.log(`Engine update did not complete: ${detail} It is rechecked automatically.`, 'warning');
         await this.fail(detail, run.from, run.target);
+        if (run.lease) this.gate.release(run.lease);
     }
 
     /**
@@ -297,8 +325,12 @@ export class EngineUpdater {
         this.loadedRun = undefined;
         this.phase = 'verified';
         this.options.log(`Engine update verified: ptbk ${run.from} → ${run.target} is loaded and serving this project.`);
-        await this.save({ run: undefined, failures: 0, failure: undefined, nextAttemptAt: undefined, deferral: undefined, ...this.finished({ at: new Date().toISOString(), from: run.from, to: run.target, outcome: 'verified', detail: `Installed into the ${run.scope} installation, restarted and serving the project.` }) });
-        void this.restartPeers();
+        await this.save({ run: undefined, pending: undefined, failures: 0, failure: undefined, nextAttemptAt: undefined, deferral: undefined, ...this.finished({ at: new Date().toISOString(), from: run.from, to: run.target, outcome: 'verified', detail: `Installed into the ${run.scope} installation, restarted and serving the project.` }) });
+        try {
+            await this.restartPeers();
+        } finally {
+            if (run.lease) this.gate.release(run.lease);
+        }
     }
 
     /**
@@ -308,16 +340,16 @@ export class EngineUpdater {
      */
     private async restartPeers(): Promise<void> {
         const peers = await readRegistry(this.options.env).then((registry) => registry.entries.filter((entry) => entry.installation === this.installation.root && entry.projectRoot !== this.options.project.root)).catch(() => []);
-        for (const peer of peers) {
-            if (peer.engineVersion && compareVersions(peer.engineVersion, this.current) === 0) continue;
+        await Promise.all(peers.map(async (peer) => {
+            if (peer.engineVersion && compareVersions(peer.engineVersion, this.current) === 0) return;
             const engine = await verifyEngine(peer, this.options.env).catch(() => undefined);
-            if (engine?.status !== 'live') continue;
+            if (engine?.status !== 'live') return;
             // Engines that predate the update restart keep their loaded version until their own next start.
             await engine.client
                 .request('update-restart', {}, 5000)
                 .then(() => this.options.log(`Asked the engine of ${peer.projectRoot} to restart into ptbk ${this.current}.`))
                 .catch(() => this.options.log(`${peer.projectRoot} keeps ptbk ${peer.engineVersion ?? 'its version'} loaded until its next start.`));
-        }
+        }));
     }
 
     /** Commits the owner project's package files of a local installation as a system operation (undefined when nothing was committed). */
@@ -370,6 +402,34 @@ export class EngineUpdater {
         return (this.record.incompatible ?? []).filter((entry) => entry.node === process.versions.node && published.includes(entry.version));
     }
 
+    /** One continuous automatic offer survives both newer releases and a restart into the same version. */
+    public async reconcilePending(): Promise<void> {
+        const pending = this.record.pending;
+        const offered = !this.limitation && this.options.policy().isAutoUpdateEnabled && this.selection(true).target;
+        if (offered && (pending?.from !== this.current || !Number.isFinite(Date.parse(pending.since)))) {
+            await this.save({ pending: { from: this.current, since: new Date().toISOString() } });
+        } else if (!offered && pending) {
+            await this.save({ pending: undefined });
+        }
+    }
+
+    /** When this offer is entitled to reserve a window. This is not a forced install deadline. */
+    private get reserveAt(): number | undefined {
+        const pending = this.record.pending;
+        const since = pending?.from === this.current ? Date.parse(pending.since) : NaN;
+        return Number.isFinite(since) ? since + MAINTENANCE_AFTER_MS : undefined;
+    }
+
+    /** Prioritized requests and continuously pending automatic offers may start a controlled drain. */
+    public get wantsWindow(): boolean {
+        return Boolean(this.prioritizedTarget) || (this.reserveAt ?? Infinity) <= Date.now();
+    }
+
+    /** Each peer observes the admission gate at its own task/chat claim boundary. */
+    public get sharedWindowActive(): boolean {
+        return this.installation.scope === 'global' && this.gate.heldByPeer(this.options.project.root);
+    }
+
     /**
      * Verifies before installation that the target's declared Node.js requirement admits this host's Node.js. An
      * incompatible release is remembered as skipped (the next selection may pick an older compatible one); an
@@ -407,24 +467,35 @@ export class EngineUpdater {
         const runTarget = this.active || this.phase === 'restarting' ? this.record.run?.target : undefined;
         const target = limitation ? undefined : runTarget === this.current ? undefined : runTarget ?? selection.target;
         const deferral = this.record.deferral && Date.parse(this.record.deferral.until) > Date.now() ? this.record.deferral : undefined;
+        const work = this.options.work?.();
+        const reserveAt = this.reserveAt;
         let phase = this.phase;
         let reason: string;
+        let progressReason: EngineUpdateProgress['reason'] | undefined;
         if (limitation) {
             phase = 'unsupported';
             reason = limitation;
-        } else if (this.active || phase === 'restarting') reason = this.runningReason || 'Verifying the restarted engine.';
-        else if (this.record.lookupProblem) reason = `Release information is unknown: ${this.record.lookupProblem}`;
-        else if (phase === 'verified' && !target) reason = `Updated to ptbk ${this.current}.`;
+        } else if (this.active || phase === 'restarting') {
+            reason = this.runningReason || 'Verifying the restarted engine.';
+            if (phase === 'checking' || phase === 'draining') progressReason = phase;
+        } else if (this.record.lookupProblem) {
+            reason = `Release information is unknown: ${this.record.lookupProblem}`;
+            if (target) progressReason = 'registry';
+        } else if (phase === 'verified' && !target) reason = `Updated to ptbk ${this.current}.`;
         else if (target) {
             phase = this.record.nextAttemptAt && Date.parse(this.record.nextAttemptAt) > Date.now() ? 'recovering' : 'waiting';
-            reason =
-                phase === 'recovering'
+            progressReason = work?.paused ? 'paused' : work?.setupBlocked ? 'setup' : phase === 'recovering' ? 'retry' : deferral?.code ?? 'waiting';
+            reason = work?.paused
+                ? `ptbk ${target} waits until this engine resumes.`
+                : work?.setupBlocked
+                  ? `ptbk ${target} waits for the project's workspace or configuration to become usable.`
+                  : phase === 'recovering'
                     ? `ptbk ${target} waits for its automatic recheck after a failed update (${this.record.failure ?? 'unknown cause'}).`
                     : deferral
                       ? `ptbk ${target} waits: ${deferral.reason}`
                       : prioritized
                         ? `ptbk ${target} has priority and installs at the next safe maintenance opportunity.`
-                        : `ptbk ${target} ${this.requestedTarget === target ? 'was requested once and installs' : 'installs'} when this engine has free hands (low priority; ordinary work goes first).`;
+                        : `ptbk ${target} ${this.requestedTarget === target ? 'was requested once and installs' : 'installs'} when this engine has free hands${reserveAt === undefined ? '' : `, or starts preparing a maintenance window at ${new Date(reserveAt).toISOString()}`}.`;
         } else {
             phase = this.record.failure && this.record.lastOutcome?.outcome === 'failed' ? 'failed' : 'idle';
             reason = available ? `ptbk ${available} is available. Automatic installation is off. Use Install once in System → Engine updates.` : this.record.checkedAt ? this.selection(true).reason : 'No release lookup yet.';
@@ -432,12 +503,22 @@ export class EngineUpdater {
         // A newer release this Node.js cannot run stays visible as skipped instead of silently missing.
         const skipped = target || limitation || this.active ? [] : this.skippedReleases();
         if (skipped.length) reason = `${reason} Skipped: ${skipped.map((entry) => `ptbk ${entry.version} (requires Node.js ${entry.requirement})`).join(', ')}; this engine runs on Node.js ${process.versions.node}.`;
+        const recheckAt = progressReason === 'retry' ? this.record.nextAttemptAt : deferral?.until;
         return {
             policy,
             current: this.current,
             installation: { scope: this.installation.scope, root: this.installation.root },
             phase,
             reason,
+            ...(progressReason ? {
+                progress: {
+                    reason: progressReason,
+                    ...(reserveAt === undefined ? {} : { since: this.record.pending!.since }),
+                    ...(reserveAt === undefined || prioritized ? {} : { reserveAt: new Date(reserveAt).toISOString() }),
+                    ...(recheckAt ? { recheckAt } : {}),
+                    ...(phase === 'draining' && work ? { activeWork: work.active } : {}),
+                },
+            } : {}),
             isSupported: !limitation,
             canPrioritize: !this.replacing && !prioritized && prioritizableTarget !== undefined,
             prioritized,
@@ -522,7 +603,8 @@ export class EngineUpdater {
             const target = view.target ?? this.record.run?.target ?? '';
             const readiness = this.active ? 'active' : view.phase === 'recovering' ? 'waiting-until' : 'not-ready';
             const retry = this.record.failures ?? 0;
-            return { ...common, title: `Update Promptbook ${view.current} → ${target}`, readiness, reason: view.reason, doneCount: runs.filter((run) => run.outcome === 'completed').length, ...(retry ? { retry } : {}), ...(view.phase === 'recovering' && view.nextAttemptAt ? { until: view.nextAttemptAt } : {}) };
+            const updatedAt = this.record.run?.startedAt ?? [runs[0]?.at, this.record.discoveredAt].filter((at): at is string => Boolean(at)).sort().at(-1) ?? view.progress?.since ?? view.checkedAt;
+            return { ...common, title: `Update Promptbook ${view.current} → ${target}`, readiness, reason: view.reason, updatedAt, doneCount: runs.filter((run) => run.outcome === 'completed').length, ...(retry ? { retry } : {}), ...(view.phase === 'recovering' && view.nextAttemptAt ? { until: view.nextAttemptAt } : {}) };
         }
         const last = view.lastOutcome;
         if (last && Date.now() - Date.parse(last.at) <= RECENT_OUTCOME_MS) {
@@ -562,7 +644,14 @@ export class EngineUpdater {
 
     /** The next time the agenda should wake for this task (a lookup or a recheck). */
     public wakeAt(): number | undefined {
-        const times = [this.lookupWakeAt(), this.record.nextAttemptAt ? Date.parse(this.record.nextAttemptAt) : undefined, this.record.deferral ? Date.parse(this.record.deferral.until) : undefined].filter((time): time is number => time !== undefined && Number.isFinite(time));
+        const reserveAt = this.reserveAt;
+        const now = Date.now();
+        const times = [
+            this.lookupWakeAt(),
+            reserveAt,
+            this.record.nextAttemptAt ? Date.parse(this.record.nextAttemptAt) : undefined,
+            this.record.deferral ? Date.parse(this.record.deferral.until) : undefined,
+        ].filter((time): time is number => time !== undefined && Number.isFinite(time) && time > now);
         return times.length ? Math.min(...times) : undefined;
     }
 
@@ -590,10 +679,11 @@ export class EngineUpdater {
         const latest = selectUpdate(this.current, found.versions, { ...this.options.policy(), isAutoUpdateEnabled: true }).target ?? this.current;
         const prioritizedTarget = this.selection(false, newer).target === this.record.prioritizedTarget ? this.record.prioritizedTarget : undefined;
         await this.save({ checkedAt: new Date(now).toISOString(), published: newer, latest, lookupProblem: undefined, nextLookupAt: new Date(now + LOOKUP_INTERVAL_MS).toISOString(), prioritizedTarget });
+        await this.reconcilePending();
         const target = this.view().available;
         if (target && target !== previous) {
             await this.save({ discoveredAt: new Date(now).toISOString() });
-            this.options.log(`Engine update available: ptbk ${this.current} → ${target}. ${this.limitation ?? (this.options.policy().isAutoUpdateEnabled ? 'It installs as a low-priority system task when this engine has free hands.' : 'Automatic installation is off. Run ptbk update to install it once.')}`);
+            this.options.log(`Engine update available: ptbk ${this.current} → ${target}. ${this.limitation ?? (this.options.policy().isAutoUpdateEnabled ? 'It installs when this engine has free hands or starts a maintenance window after six hours.' : 'Automatic installation is off. Run ptbk update to install it once.')}`);
         }
     }
 
@@ -605,7 +695,7 @@ export class EngineUpdater {
         if (this.record.lookupProblem || !this.selection().target) return false;
         const now = Date.now();
         if (this.record.nextAttemptAt && Date.parse(this.record.nextAttemptAt) > now) return false;
-        if (this.record.deferral && Date.parse(this.record.deferral.until) > now) return false;
+        if (this.record.deferral && Date.parse(this.record.deferral.until) > now && !(this.record.deferral.code === 'shared-work' && this.wantsWindow)) return false;
         return true;
     }
 
@@ -659,57 +749,41 @@ export class EngineUpdater {
     }
 
     /** Defers the next attempt for a temporary condition (not a failure). */
-    private async defer(reason: string): Promise<void> {
-        this.options.log(`Engine update deferred: ${reason}`);
-        await this.save({ deferral: { reason, until: new Date(Date.now() + SHARED_RECHECK_MS).toISOString() } });
+    private async defer(blocker: UpdateDeferral): Promise<void> {
+        this.options.log(`Engine update deferred: ${blocker.reason}`);
+        await this.save({ deferral: { ...blocker, until: new Date(Date.now() + SHARED_RECHECK_MS).toISOString() } });
     }
 
     /**
      * Why a shared global installation cannot be replaced by `target` now: a project using it whose policy does not
      * permit the same target (a pin blocks everyone), or another live engine on it that is working.
      */
-    private async sharedBlocker(target: string): Promise<{ readonly reason: string; readonly temporary: boolean } | undefined> {
+    private async sharedBlocker(target: string): Promise<UpdateDeferral | undefined> {
         if (this.installation.scope !== 'global') return undefined;
         const self = this.options.project.root;
+        const [known, registry] = await Promise.all([readKnownProjects(this.options.env), readRegistry(this.options.env)]);
+        if (known.problem || registry.problem) return { code: 'shared-unavailable', reason: known.problem ?? registry.problem! };
         const roots = new Set<string>();
-        for (const known of (await readKnownProjects(this.options.env)).entries) if ((known.lastRun?.installation ?? known.installation) === this.installation.root && known.projectRoot !== self) roots.add(known.projectRoot);
-        const registry = (await readRegistry(this.options.env)).entries.filter((entry) => entry.installation === this.installation.root && entry.projectRoot !== self);
-        for (const entry of registry) roots.add(entry.projectRoot);
+        for (const entry of known.entries) if ((entry.lastRun?.installation ?? entry.installation) === this.installation.root && entry.projectRoot !== self) roots.add(entry.projectRoot);
+        const peers = registry.entries.filter((entry) => entry.installation === this.installation.root && entry.projectRoot !== self);
+        for (const entry of peers) roots.add(entry.projectRoot);
         for (const root of roots) {
             const file = await readProjectConfigFile(projectAt(root)).catch(() => undefined);
-            if (!file?.exists) continue;
+            if (!file) return { code: 'shared-unavailable', reason: `the update policy of ${root} cannot be read.` };
+            if (!file.exists) continue;
             const policy = updatePolicyOf(interpretConfig(file));
             if (!policyPermits(policy, this.current, target)) {
-                return { reason: `the shared global installation also serves ${root}, whose update policy (${policy.isAutoUpdateEnabled ? `updates.versionRange ${policy.versionRange ?? 'default'}` : 'automatic updates off'}) does not permit ptbk ${target}.`, temporary: false };
+                return { code: 'shared-policy', reason: `the shared global installation also serves ${root}, whose update policy (${policy.isAutoUpdateEnabled ? `updates.versionRange ${policy.versionRange ?? 'default'}` : 'automatic updates off'}) does not permit ptbk ${target}.` };
             }
         }
-        for (const entry of registry) {
+        const blockers = await Promise.all(peers.map(async (entry): Promise<UpdateDeferral | undefined> => {
             const engine = await verifyEngine(entry, this.options.env).catch(() => undefined);
-            if (engine?.status === 'live' && !FREE_PHASES.has(engine.summary.phase)) return { reason: `another engine on the shared installation (${entry.projectRoot}) is working.`, temporary: true };
-        }
-        return undefined;
-    }
-
-    /** Exclusive per-installation lock coalescing competing proposals (a dead holder's lock is taken over). */
-    private async lock(): Promise<(() => Promise<void>) | undefined> {
-        const directory = await ensureDirectory(join(promptbookAppData(this.options.env), 'updates'));
-        const path = join(directory, `${sha256(this.installation.root).slice(0, 24)}.lock`);
-        for (let attempt = 0; attempt < 2; attempt++) {
-            try {
-                const handle = await open(path, 'wx', 0o600);
-                await handle.writeFile(JSON.stringify({ pid: process.pid, project: this.options.project.root, at: new Date().toISOString() }));
-                await handle.close();
-                return async () => {
-                    await rm(path, { force: true });
-                };
-            } catch (error) {
-                if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-                const holder = await readJsonIfExists<{ pid?: number }>(path).catch(() => undefined);
-                if (holder?.pid && isProcessAlive(holder.pid)) return undefined;
-                await rm(path, { force: true });
-            }
-        }
-        return undefined;
+            if (engine?.status === 'ended') return;
+            const state = engine?.status === 'live' ? await engine.client.request<{ readonly held: boolean; readonly busy: boolean }>('update-window', {}, 3000).catch(() => undefined) : undefined;
+            if (!state?.held) return { code: 'shared-unavailable', reason: `the shared engine of ${entry.projectRoot} could not confirm the maintenance window. It may need to be restarted before this installation can be updated.` };
+            if (state.busy) return { code: 'shared-work', reason: `another engine on the shared installation (${entry.projectRoot}) is finishing work.` };
+        }));
+        return blockers.find((blocker) => blocker && blocker.code !== 'shared-work') ?? blockers.find(Boolean);
     }
 
     /**
@@ -719,14 +793,15 @@ export class EngineUpdater {
      * schedules a recheck. `stillFree` is asked again right before the installation; `restart` must keep manual intent;
      * `handoff` says why keep-awake protection could not be carried through the restart now.
      */
-    public async run(hooks: { readonly stillFree: () => boolean; readonly restart: () => void; readonly handoff?: () => Promise<string | undefined> }): Promise<void> {
+    public async run(hooks: { readonly reserve: boolean; readonly canContinue: () => boolean; readonly stillFree: () => boolean; readonly restart: () => void; readonly handoff?: () => Promise<string | undefined> }): Promise<void> {
         if (this.running) return;
         this.running = true;
         this.active = true;
         this.phase = 'checking';
         this.runningReason = 'Checking the release and the update policy.';
         this.options.changed();
-        let release: (() => Promise<void>) | undefined;
+        let lease: string | undefined;
+        let handedOff = false;
         try {
             await this.lookupIfDue(true);
             if (this.record.lookupProblem) {
@@ -748,51 +823,82 @@ export class EngineUpdater {
             if (runtime && 'skipped' in runtime) {
                 this.phase = 'idle';
                 if (this.requestedTarget === target) this.requestedTarget = undefined;
+                await this.reconcilePending();
                 this.options.log(`Engine update: ${runtime.skipped} ptbk ${this.current} stays in place.`, 'warning');
                 return;
             }
             if (runtime) {
                 this.phase = 'waiting';
-                await this.defer(runtime.problem);
+                await this.defer({ code: 'registry', reason: runtime.problem });
                 return;
             }
-            const blocker = await this.sharedBlocker(target);
-            if (blocker) {
+            lease = await this.gate.acquire(this.options.project.root);
+            if (!lease) {
                 this.phase = 'waiting';
-                if (blocker.temporary) await this.defer(blocker.reason);
-                else await this.save({ deferral: { reason: blocker.reason, until: new Date(Date.now() + LOOKUP_INTERVAL_MS).toISOString() } });
+                await this.defer({ code: 'shared-update', reason: 'another engine is updating this installation.' });
                 return;
             }
-            release = await this.lock();
-            if (!release) {
-                this.phase = 'waiting';
-                await this.defer('another engine is updating this installation.');
-                return;
+            // The local and shared admission gates are already closed. Do not wait for the queue to empty: only
+            // work admitted before the gates closed must reach its ordinary completion/checkpoint boundary.
+            while (true) {
+                if (!hooks.canContinue() || this.selection().target !== target || this.record.lookupProblem || !this.gate.owns(lease)) {
+                    this.phase = 'waiting';
+                    return;
+                }
+                const blocker = await this.sharedBlocker(target);
+                if (blocker && (!hooks.reserve || blocker.code !== 'shared-work')) {
+                    this.phase = 'waiting';
+                    await this.defer(blocker);
+                    return;
+                }
+                if (!blocker && hooks.stillFree()) break;
+                if (!hooks.reserve) {
+                    this.phase = 'waiting';
+                    return;
+                }
+                const reason = blocker
+                    ? `Preparing the ptbk ${target} maintenance window: ${blocker.reason} New work remains queued.`
+                    : `Preparing the ptbk ${target} maintenance window: waiting for active tasks and chats to settle. New work remains queued.`;
+                if (this.phase !== 'draining' || this.runningReason !== reason) {
+                    this.phase = 'draining';
+                    this.runningReason = reason;
+                    this.options.changed();
+                }
+                await new Promise<void>((resolve) => setTimeout(resolve, DRAIN_POLL_MS));
             }
-            if (!hooks.stillFree()) {
-                this.phase = 'waiting';
-                return;
-            }
+            this.phase = 'checking';
+            this.runningReason = 'Rechecking the installation before replacement.';
+            this.options.changed();
             // Keep-awake continuity is part of the safe replacement boundary: a closed-lid Mac must not sleep before
             // the replacement takes over, so the update waits (and says why) instead of installing.
             const handoffProblem = await hooks.handoff?.().catch((error: unknown) => errorMessage(error));
             if (handoffProblem) {
                 this.phase = 'waiting';
-                await this.defer(`keep awake: ${handoffProblem.replace(/\.$/, '')}.`);
+                await this.defer({ code: 'keep-awake', reason: `keep awake: ${handoffProblem.replace(/\.$/, '')}.` });
                 return;
             }
-            if (!hooks.stillFree() || this.selection().target !== target || this.record.lookupProblem) {
+            const blocker = await this.sharedBlocker(target);
+            if (blocker) {
                 this.phase = 'waiting';
+                await this.defer(blocker);
                 return;
             }
             const from = this.current;
             const onDisk = await this.installedVersion();
-            if (!hooks.stillFree() || this.selection().target !== target || this.record.lookupProblem) {
+            if (!hooks.stillFree() || this.selection().target !== target || this.record.lookupProblem || !this.gate.owns(lease)) {
                 this.phase = 'waiting';
                 return;
             }
             this.requestedTarget = undefined;
-            await this.save({ run: { from, target, installation: this.installation.root, scope: this.installation.scope, phase: 'installing', startedAt: new Date().toISOString() }, deferral: undefined, prioritizedTarget: undefined });
+            await this.save({
+                run: {
+                    from, target, installation: this.installation.root, scope: this.installation.scope,
+                    phase: 'installing', startedAt: new Date().toISOString(),
+                    ...(this.installation.scope === 'global' ? { lease } : {}),
+                },
+                deferral: undefined,
+                prioritizedTarget: undefined,
+            });
             this.phase = 'installing';
             this.runningReason = `Installing ptbk ${target} into the ${this.installation.scope} installation.`;
             this.options.log(`Engine update: installing ptbk ${from} → ${target} into the ${this.installation.scope} installation ${this.installation.root}.`);
@@ -819,12 +925,14 @@ export class EngineUpdater {
             }
             const sha = await this.commitPackageFiles(`Update Promptbook engine ${from} → ${target}`);
             if (sha) this.options.log(`Committed the updated package files (${sha.slice(0, 8)}).`);
+            if (this.installation.scope === 'global' && !(await this.gate.handoff(lease))) throw new Error('The shared installation lost its maintenance lease.');
             await this.save({ run: { ...this.record.run!, phase: 'restarting' } });
             this.phase = 'restarting';
             this.runningReason = `Restarting to load ptbk ${target}.`;
             // Other engines of this installation restart only once the replacement serves this project (confirmServing).
             this.options.log(`Engine update: ptbk ${target} is installed; restarting to load it (a manual pause is kept).`);
             hooks.restart();
+            handedOff = this.installation.scope === 'global';
         } catch (error) {
             const run = this.record.run;
             const target = run?.target ?? this.selection().target ?? '?';
@@ -833,7 +941,7 @@ export class EngineUpdater {
             if (run) await this.restoreIfBroken(run.from);
             await this.fail(errorMessage(error), this.current, target);
         } finally {
-            await release?.().catch(() => undefined);
+            if (lease && !handedOff) this.gate.release(lease);
             this.running = false;
             this.active = false;
             this.options.changed();

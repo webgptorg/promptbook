@@ -175,7 +175,12 @@ test('the browser sees a queued engine release and can raise its priority indepe
     assert.equal((await read('/security')).update.prioritized, true);
     assert.equal((await read('/security')).update.canPrioritize, false);
 
-    update = { ...update, phase: 'idle', target: undefined, policy: { isAutoUpdateEnabled: false, source: 'ptbk.json' } };
+    update = { ...update, phase: 'draining', reason: 'another project in /private/path is working', progress: { reason: 'draining', since: at, activeWork: 1 } };
+    const draining = await read('/security');
+    assert.deepEqual(draining.update.progress, { reason: 'draining', since: at, activeWork: 1 });
+    assert.doesNotMatch(JSON.stringify(draining.update), /private\/path/);
+
+    update = { ...update, phase: 'idle', progress: undefined, target: undefined, policy: { isAutoUpdateEnabled: false, source: 'ptbk.json' } };
     assert.equal((await read('/security')).update.status, 'available');
     assert.equal((await read('/security')).update.policy, 'manual');
     assert.equal((await read('/settings')).updatePolicy.policy, 'manual');
