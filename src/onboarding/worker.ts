@@ -129,6 +129,7 @@ export async function runOnboardingWorker(staging: Project, launch: LaunchMetada
                     return await session.uploadLocal(params.path) ?? null;
                 }
                 case 'app-status': return connection?.view();
+                case 'onboarding-owner-status': return session.ownerSetupProgress(connection?.accessStore);
                 case 'app-link': return await link(params.link);
                 case 'app-reload': return await connection?.reload();
                 case 'app-setup-link': return await connection?.setupLink() ?? { kind: 'not-ready', missing: 'The engine is handing off to its project.' };

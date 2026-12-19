@@ -1145,7 +1145,15 @@ export class EngineApi {
             await access.recordAudit('updates.engine-prioritize', actor, undefined, undefined, accepted ? 'success' : 'failed', problem?.code);
             return problem ? { kind: 'problem', problem } : ok(null);
         },
-        getOnboarding: async ({ actor }) => ok(this.deps.onboarding?.state() ?? (!this.deps.aiTools && actor.role === 'owner' ? this.deps.recovery?.state() : undefined) ?? completedOnboarding),
+        getOnboarding: async ({ actor, access }) => {
+            const onboarding = this.deps.onboarding;
+            // A local CLI status read or a newly registered owner on the gateway's success page is not
+            // this milestone: the signed UI (or fallback wizard) must actually request its setup state.
+            if (onboarding && actor.role === 'owner' && access.passkeys(actor.memberId).length > 0) {
+                await onboarding.noteBrowserSetup(actor.memberId);
+            }
+            return ok(onboarding?.state() ?? (!this.deps.aiTools && actor.role === 'owner' ? this.deps.recovery?.state() : undefined) ?? completedOnboarding);
+        },
         answerOnboarding: async ({ body, actor }) => {
             if (this.deps.recovery && actor.role !== 'owner') return fail('forbidden');
             const session = this.deps.onboarding ?? this.deps.recovery;
