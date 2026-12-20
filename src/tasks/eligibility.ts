@@ -276,7 +276,7 @@ export function sourceTraceConflicts(tasks: readonly Task[]): Map<string, string
 }
 
 /**
- * Whether a readiness counts as unfinished work (present or future), for goal discovery.
+ * Whether a readiness counts as unfinished work (present or future).
  *
  * @private task eligibility
  */

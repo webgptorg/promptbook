@@ -124,7 +124,7 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
         description: 'Allowed engine versions for automatic updates: an npm-style range or an exact pin (omitted: stable minor/patch releases within the current major; a running prerelease advances to its stable release).',
         application: 'live',
     },
-    { key: 'discovery.isEnabled', type: 'boolean', default: true, description: 'Goal discovery when the backlog is empty.', application: 'live' },
+    { key: 'discovery.isEnabled', type: 'boolean', default: true, description: 'Autonomous goal discovery by free ordinary agents.', application: 'live' },
     { key: 'discovery.cooldown', type: 'duration', default: 60_000, description: 'Initial wait after a no-work goal enquiry; doubles up to one day (minimum one minute).', application: 'live' },
     { key: 'learning.isEnabled', type: 'boolean', default: true, description: 'Teacher follow-ups for open agents.', application: 'next-task' },
     { key: 'team.timeout', type: 'duration', default: 300_000, description: 'Consultation timeout.', application: 'next-task' },

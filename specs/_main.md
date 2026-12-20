@@ -176,7 +176,7 @@ The Windows installer is an additional release artifact, not a second engine or 
 - [Task origins](cli/task-origins.md): Explicit, derived and goal-driven work.
 - [Task relationships](cli/task-relationships.md): References, subtasks and prerequisites.
 - [Eligibility](cli/eligibility.md): Ready work, assignment candidates and constraints.
-- [Goal discovery](cli/goal-discovery.md): Due enquiries without an existing backlog.
+- [Goal discovery](cli/goal-discovery.md): Due enquiries for free agents, independently of other agents and future work.
 - [Earliest start](cli/not-before.md): Time boundaries and timezone.
 - [Recurrence](cli/recurrence.md): Repeated occurrences and downtime.
 

@@ -26,6 +26,7 @@ import { api, createEngineApiHttpHandler, protocol, serveEngineApiRoute, type Co
 import type { AppSecurityFacts } from '../connection.js';
 import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
 import { MEMBER_PROFILE_ROUTES } from '../../vendor/member-profile.js';
+import { SCHEDULER_STATUS_CAPABILITY, SCHEDULER_STATUS_ROUTES } from '../../vendor/scheduler-status.js';
 import { PROJECT_BRIEF_ROUTES } from '../../vendor/project-brief.js';
 import { BROWSER_HANDOFF_ROUTES } from '../../vendor/browser-handoff.js';
 import { HARNESS_AVAILABILITY_RESPONSES } from '../../vendor/harness-availability.js';
@@ -377,7 +378,7 @@ export class EngineApi {
     /** The capabilities available at this stage of the engine's lifecycle. */
     private get capabilities(): readonly { readonly id: string; readonly version: number }[] {
         const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : [])];
-        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, { id: 'chat-attachments', version: 1 },
+        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, SCHEDULER_STATUS_CAPABILITY, { id: 'chat-attachments', version: 1 },
             ...(typeof this.deps.agenda.prioritizeEngineUpdate === 'function' ? [ENGINE_UPDATE_PRIORITY_CAPABILITY] : []),
             ...(this.hasBookEditor ? [{ id: 'book-editor', version: 1 }] : []),
             ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }, ...(this.deps.walletLive.hasDesktop ? [{ id: 'wallet-desktop', version: 1 }] : [])] : []),
@@ -392,7 +393,7 @@ export class EngineApi {
         const transport: ContractTransport = (route, parsed, signal) => this.dispatch(AI_TOOL_ROUTES.find(candidate => candidate.id === route.id) ?? route, parsed, signal, actor, access);
         const handler = createEngineApiHttpHandler(transport);
         const routePath = new URL(request.url).pathname;
-        const additionalRoute = [...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES].find(route =>
+        const additionalRoute = [...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...SCHEDULER_STATUS_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES].find(route =>
             route.method === request.method && routePath === api.ENGINE_API_PREFIX + route.path);
         if (additionalRoute) {
             const bounded = additionalRoute.body ? await boundBody(request, 4_096) : request;
@@ -1128,6 +1129,7 @@ export class EngineApi {
             return new Map([...grouped].map(([requestId, tasks]) => [requestId, tasks.map(({ ref, title }) => ({ taskId: opaqueIdOf(taskKeyOf(ref, title)), name: title.slice(0, 512) }))]));
         }),
         ...memberHandlers(() => this.deps.hostname(), page),
+        getSchedulerStatus: async () => ok(this.agenda.schedulerStatus()),
         getProjectBrief: async () => {
             const { brief, generating } = this.agenda.reportSnapshot();
             return ok({ brief: brief ?? null, generating: generating === true });

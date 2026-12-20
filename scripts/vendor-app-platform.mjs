@@ -53,6 +53,15 @@ const focused = {
             'export const BROWSER_HANDOFF_ROUTES = [LIVE_ROUTES.controlBrowserTab, CHAT_ROUTES.listChatEntries];',
         ],
     },
+    '--scheduler-status-only': {
+        name: 'scheduler-status',
+        minify: true,
+        source: [
+            "import { SCHEDULER_STATUS_ROUTES as routes } from '../../../packages/engine-api/src/capabilities/scheduler-status';",
+            'export const SCHEDULER_STATUS_CAPABILITY = routes.getSchedulerStatus.capability;',
+            'export const SCHEDULER_STATUS_ROUTES = Object.values(routes);',
+        ],
+    },
     '--project-brief-only': {
         name: 'project-brief',
         source: [
@@ -160,7 +169,7 @@ for (const name of ['engine-api', 'protocol', 'release-tools', 'gateway-pages'])
 // The declarations are written by hand for the surface the engine uses, so they survive regeneration.
 const declarations = await readFile(join(vendor, 'app-platform.d.ts'), 'utf8');
 // Separately negotiated routes can outlive a re-pin of the base snapshot.
-const focusedFiles = await Promise.all(['member-profile', 'browser-handoff', 'project-brief', 'engine-update-priority', 'harness-availability', 'ai-tools'].flatMap(name => [`${name}.d.ts`, `${name}.js`]).map(async name => {
+const focusedFiles = await Promise.all(['member-profile', 'browser-handoff', 'project-brief', 'scheduler-status', 'engine-update-priority', 'harness-availability', 'ai-tools'].flatMap(name => [`${name}.d.ts`, `${name}.js`]).map(async name => {
     const content = await readFile(join(vendor, name)).catch(error => {
         if (error?.code === 'ENOENT') return undefined;
         throw error;

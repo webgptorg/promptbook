@@ -480,9 +480,10 @@ export function learningPrompt(options: { learner: EffectiveAgent; agentPath: st
  *
  * @private generated work
  */
-export async function createDiscoveryTask(options: { tasksDirectory: string; agentName: string; language?: ProjectLanguage; timeZone: string; taken: ReadonlySet<string>; now?: number }): Promise<CreatedTask> {
+export async function createDiscoveryTask(options: { tasksDirectory: string; agentName: string; language?: ProjectLanguage; timeZone: string; taken: ReadonlySet<string>; now?: number; reservePath?: (path: string) => void }): Promise<CreatedTask> {
     const at = options.now ?? Date.now();
     const path = await newTaskPath(options.tasksDirectory, `goals ${options.agentName}`, at, options.timeZone);
+    options.reservePath?.(path);
     const name = generatedName(projectText(options.language, 'goalEnquiry', { agent: options.agentName }), { taken: options.taken, timeZone: options.timeZone, now: at });
     await writeFile(
         path,
@@ -501,15 +502,17 @@ export async function createDiscoveryTask(options: { tasksDirectory: string; age
  *
  * @private generated work
  */
-export function discoveryPrompt(options: { agent: EffectiveAgent; tasksDirectory: string; recentTitles: readonly string[]; creationStamp?: string }): string {
+export function discoveryPrompt(options: { agent: EffectiveAgent; tasksDirectory: string; recentTitles: readonly string[]; outstanding?: readonly string[]; creationStamp?: string }): string {
     return [
         '## Goal enquiry',
         '',
-        `The project has no unfinished tasks. As ${options.agent.name}, review the project against your lasting goals:`,
+        `You have no eligible ordinary task to start now. Other agents may be working and future or blocked tasks may exist. As ${options.agent.name}, review the project against your lasting goals:`,
         ...options.agent.goals.map((goal) => `- ${goal}`),
         '',
+        options.outstanding?.length ? `Existing planned or unfinished tasks (check the full queue too): ${options.outstanding.slice(0, 100).join('; ')}.` : '',
         options.recentTitles.length ? `Recently completed work: ${options.recentTitles.slice(0, 15).join('; ')}.` : '',
         `If useful, authorized work follows from your goals, create one or more tasks (immediate, or future-dated with \`TASK AFTER <ISO date>\`) and assign them with \`TASK AGENT\` when obvious: ${taskBookInstructions(options.tasksDirectory, options.creationStamp ?? creationTimestamp())}`,
+        'Inspect existing work across all agents, including blocked, future and recurring tasks. Never duplicate, replace, reprioritize or edit existing tasks. Create only independent useful work not already covered; delegation to another suitable agent is allowed.',
         'Do not implement the work in this enquiry and do not manufacture busywork. If nothing useful is needed now, create nothing and report `done` with a summary explaining why.',
     ].join('\n');
 }
