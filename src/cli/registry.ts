@@ -118,7 +118,7 @@ const TOOL_ORDER_OPTIONS: OptionGroup = {
 const TOOL_SAFETY_OPTIONS: OptionGroup = {
     title: 'Confirmations',
     options: [
-        { name: 'yes', type: 'boolean', description: 'Confirm disabling/removing the last enabled browser or harness (the engine keeps running but waits for tools).' },
+        { name: 'yes', type: 'boolean', description: 'Confirm disabling/removing the last enabled browser or harness (the engine keeps running; only harness loss blocks ordinary new work).' },
         { name: 'force', short: 'F', type: 'boolean', description: 'The tool is in use: save the change now while the work that acquired it finishes with its original configuration (not a kill; `ptbk stop --force` stops the whole engine).' },
         JSON_OPTION,
     ],
@@ -642,7 +642,7 @@ Local models: \`ptbk tool setup-local\` prepares a local model runtime (Ollama, 
                 description:
                     name === 'enable'
                         ? 'Persists isEnabled: true and commits it; the running engine can use the tool at once, also in the current task. A native harness that is not signed in is offered its sign-in in an interactive terminal; enabling an already enabled tool changes nothing and only checks it again.'
-                        : 'Persists isEnabled: false and commits it. Disabling the last enabled browser or harness needs --yes: the engine keeps running but waits for tools. If active work uses the browser or harness, --force saves the change while that work finishes with it. Computer control disable/remove stops desktop inputs and observation immediately.',
+                        : 'Persists isEnabled: false and commits it. Disabling the last enabled browser or harness needs --yes: the engine keeps running; only harness loss blocks ordinary new work. If active work uses the browser or harness, --force saves the change while that work finishes with it. Computer control disable/remove stops desktop inputs and observation immediately.',
                 arguments: [{ name: 'name', description: 'Tool name.', required: true }],
                 optionGroups: [TOOL_SAFETY_OPTIONS, PROJECT_OPTIONS, PRESENTATION_OPTIONS],
                 examples: [...(name === 'enable' ? [{ command: 'ptbk tool enable codex-company', description: 'Check a native harness again and sign it in when its login is missing.' }] : []), { command: `ptbk tool ${name} company-api`, description: name === 'enable' ? 'Use the API fallback again.' : 'Pause using the API fallback.' }],

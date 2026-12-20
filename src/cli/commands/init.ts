@@ -1822,12 +1822,13 @@ export async function initializeProject(context: CommandContext, options: { proj
     if (parentChanges.length) notes.push(`Parent repository changes left uncommitted: ${parentChanges.map((path) => toProjectRelative(state.nested!.parentRoot, path) || '.').join(', ')}`);
     if (!traceIgnore && !createdPaths.length) alreadyReady.push(`Trace policy: ${traceIgnoreLines(tracePolicy).join(' ')}`);
 
-    // The initial browser must actually be usable (inspected without launching it).
-    const browserTool = interpretConfig({ raw: configured, exists: true, diagnostics: [] }).tools.find((tool): tool is BrowserToolRecord => tool.type === 'BROWSER' && tool.isEnabled);
-    if (browserTool) {
+    // Browser setup is a separate capability: inspect every enabled browser without launching it, and keep an
+    // unavailable one visible without making it an essential prerequisite of local setup, publication or start.
+    for (const browserTool of interpretConfig({ raw: configured, exists: true, diagnostics: [] }).tools) {
+        if (browserTool.type !== 'BROWSER' || !browserTool.isEnabled) continue;
         const browserReadiness = await inspectBrowserTool(project, browserTool, context.env);
         if (browserReadiness.usable) alreadyReady.push(`Browser ${browserTool.name}: ${browserReadiness.summary}`);
-        else unresolved.push(`Browser ${browserTool.name}: ${browserReadiness.summary}${browserReadiness.nextAction ? ` → ${browserReadiness.nextAction}` : ''}`);
+        else notes.push(`Browser ${browserTool.name}: ${browserReadiness.summary}${browserReadiness.nextAction ? ` → ${browserReadiness.nextAction}` : ''}. Only work requiring this browser is affected.`);
     }
 
     // Remote publication is a separate, honestly reported outcome after the committed local setup.
