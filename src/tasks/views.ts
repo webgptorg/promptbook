@@ -26,6 +26,8 @@ export type TaskInventoryItem = {
     readonly repeat?: string;
     /** Most recent completion stamp (ISO). */
     readonly lastDone?: string;
+    /** Real change time for a source-less engine-owned task, which has no Book mtime. */
+    readonly updatedAt?: string;
     /** Number of completion stamps. */
     readonly doneCount: number;
     /** Project-relative source. */

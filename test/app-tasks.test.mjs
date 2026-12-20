@@ -82,6 +82,15 @@ test('App Tasks: exposes the exact human wait on list and detail without changin
     }
 });
 
+test('App Tasks: a source-less update task uses its real discovery or run time', async (t) => {
+    const { call, snapshot } = await fixture(t);
+    const item = snapshot.inventory.find(({ kind }) => kind === 'engine');
+    item.updatedAt = '2026-12-14T10:54:09.000Z';
+    const task = (await call('/tasks')).body.items.find(({ kind }) => kind === 'engine');
+    assert.equal(task.updatedAt, item.updatedAt);
+    assert.equal((await call(`/tasks/${task.id}`)).body.updatedAt, item.updatedAt);
+});
+
 test('App Tasks: parent, dependency, cycles, notes and directed links reflect the same Book graph', async t => {
     const { call } = await fixture(t);
     const child = await call(`/tasks/${opaqueIdOf('childwork')}`);

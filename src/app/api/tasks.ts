@@ -94,7 +94,7 @@ async function project(snapshot: Snapshot, id: Id): Promise<TaskView[]> {
             origin: originText || kind === 'engine' ? { kind: originKind, chatId: originBook?.kind === 'chat' ? originBook.name : null, taskId: originTask ? id(originTask.key) : null, text: originText?.slice(0, 512) ?? null } : null,
             doneCount: item.doneCount, lastDoneAt: timestamp(item.lastDone, snapshot.timeZone), reopened: task?.reopened ?? false,
             sourcePath: kind === 'engine' ? null : (task?.source.relativePath.slice(0, 1024) ?? item.source.slice(0, 1024)) || null,
-            allowedActions: [], updatedAt: fileTime ?? timestamp(item.runs?.[0]?.at ?? item.lastDone, snapshot.timeZone) ?? new Date(0).toISOString(),
+            allowedActions: [], updatedAt: fileTime ?? timestamp(item.updatedAt, snapshot.timeZone) ?? timestamp(item.runs?.[0]?.at ?? item.lastDone, snapshot.timeZone) ?? new Date(0).toISOString(),
         };
     }));
 }
