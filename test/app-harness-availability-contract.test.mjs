@@ -66,16 +66,19 @@ test('Engine API transports availability in onboarding, AI-tool and chat respons
     const setup = { projectRoot: root, stateDirectory: join(root, 'api'), engineId: () => undefined, hostname: () => 'engine.test',
         dashboardUrl: () => undefined, security: () => undefined, ui: () => ({}) };
     const actor = { memberId: 'owner', sessionId: 'session', role: 'owner', permissions: ['settings.manage', 'ai-tools.read', 'chats.read'], stepUpFresh: true };
-    const access = { recordAudit: async () => {} };
+    const access = { recordAudit: async () => {}, passkeys: memberId => memberId === 'owner' ? [{ id: 'key' }] : [] };
+    const setupOwners = [];
     const call = (engine, path, permissions = actor.permissions) => engine.handle(new Request('https://engine.test/api/v1' + path), { ...actor, permissions }, access);
-    const setupEngine = new EngineApi({ ...setup, onboarding: { state: () => onboarding }, aiTools: { list: async () => ({ kind: 'ok', data: { items: [tool] } }) } });
+    const setupEngine = new EngineApi({ ...setup, onboarding: { state: () => onboarding, noteBrowserSetup: async memberId => { setupOwners.push(memberId); } }, aiTools: { list: async () => ({ kind: 'ok', data: { items: [tool] } }) } });
     const setupResponse = await call(setupEngine, '/onboarding');
     assert.equal(setupResponse.status, 200);
     assert.deepEqual((await setupResponse.json()).activity[0].availability, availability);
+    assert.deepEqual(setupOwners, ['owner'], 'authenticated wizard read keeps the new owner setup milestone');
     const toolsResponse = await call(setupEngine, '/ai-tools');
     assert.equal(toolsResponse.status, 200);
     assert.deepEqual((await toolsResponse.json()).items[0].availability, availability);
     assert.equal((await call(setupEngine, '/onboarding', [])).status, 403);
+    assert.deepEqual(setupOwners, ['owner'], 'denied reads cannot record the wizard milestone');
     assert.equal((await call(setupEngine, '/ai-tools', [])).status, 403);
 
     const summary = { name: 'Chatter', title: 'Help', path: 'chat.book', messages: 1, unread: 0, status: 'open', members: ['@User', '@Chatter'] };
