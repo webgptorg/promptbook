@@ -1,3 +1,4 @@
+import type { HarnessAvailability } from '../harness/types.js';
 import { formatShortTime } from '../common/time.js';
 import { traceBasenameOf, traceDirectoryConflicts } from './identity.js';
 import { hasBlockingDiagnostics, isRecurring, type Task } from './model.js';
@@ -46,7 +47,7 @@ export type Readiness =
 export type RouteCheck =
     | { readonly kind: 'routable' }
     | { readonly kind: 'needs-assignment'; readonly reason: string }
-    | { readonly kind: 'blocked'; readonly reason: string; readonly next?: string }
+    | { readonly kind: 'blocked'; readonly reason: string; readonly next?: string; readonly availability?: HarnessAvailability }
     | { readonly kind: 'incompatible'; readonly reason: string };
 
 /**
@@ -61,6 +62,8 @@ export type EligibilityContext = {
     readonly timeZone: string;
     /** Normalized names of the tasks executing now (several run concurrently). */
     readonly activeKeys?: ReadonlySet<string>;
+    /** Running work waiting for provider capacity, with its checkpoint retained but no active turn. */
+    readonly availabilityWaits?: ReadonlyMap<string, { readonly until: number; readonly reason: string }>;
     /** Chat waiting for the user, per task name key. */
     readonly awaitingUser: ReadonlyMap<string, string>;
     /** Prerequisite tasks a checkpointed run created and waits for, per task name key (it resumes, never restarts). */
@@ -117,6 +120,8 @@ export async function evaluateTask(task: Task, tasks: readonly Task[], context: 
     if (task.shadowedBy) {
         return { kind: 'blocked', reason: `Shadowed: ${task.shadowedBy} wins the same name "${task.title}", so this copy is not a separate task.`, next: 'Rename one of them (Fixer can propose a correction).' };
     }
+    const availabilityWait = context.availabilityWaits?.get(task.key);
+    if (availabilityWait) return { kind: 'waiting-until', ...availabilityWait };
     if (context.activeKeys?.has(task.key)) return { kind: 'active', reason: 'Currently executing.' };
     if (task.status === 'retired') return { kind: 'retired', reason: 'Recurring work retired.' };
     if (task.status === 'cancelled') return { kind: 'cancelled', reason: 'Cancelled without success; reopening it needs `TASK REOPEN` and `TASK STATUS todo`.' };
@@ -203,7 +208,11 @@ export async function evaluateTask(task: Task, tasks: readonly Task[], context: 
     }
     if (route.kind === 'incompatible') return { kind: 'incompatible', reason: route.reason };
     if (waiting) return waiting;
-    if (route.kind === 'blocked') return { kind: 'blocked', reason: route.reason, next: route.next };
+    if (route.kind === 'blocked') {
+        const until = route.availability?.recheckAt ? Date.parse(route.availability.recheckAt) : NaN;
+        if (Number.isFinite(until) && until > context.now) return { kind: 'waiting-until', until, reason: route.reason };
+        return { kind: 'blocked', reason: route.reason, next: route.next };
+    }
     return { kind: 'ready', slot, reason: slot !== undefined ? 'Occurrence due.' : 'Ready.' };
 }
 

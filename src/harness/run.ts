@@ -1,8 +1,8 @@
 import { acquireInference, bindBridgeLease, type InferenceLease } from '../inference/admission.js';
 import { registerConsumer } from '../inference/host.js';
 import { runProcess } from '../common/process.js';
-import { parseQuotaReset } from './quota-reset.js';
-import type { HarnessEvent, HarnessPlugin, HarnessRunRequest, ParserState, UsageObservation } from './types.js';
+import { availabilityFromFailure } from './availability.js';
+import type { HarnessAvailability, HarnessEvent, HarnessPlugin, HarnessRunRequest, ParserState, UsageObservation } from './types.js';
 
 /**
  * Terminal outcome of one harness invocation.
@@ -43,6 +43,8 @@ export type HarnessRunResult = {
     readonly diagnostic: string;
     /** When the provider said an exhausted quota/rate limit resets (epoch ms), for a `quota` outcome that states it. */
     readonly quotaResetAt?: number;
+    /** Recognized non-authentication provider availability problem (rather than a failed task). */
+    readonly availability?: HarnessAvailability;
     /** Raw stdout (bounded). */
     readonly stdout: string;
     /** Raw stderr (bounded). */
@@ -50,11 +52,6 @@ export type HarnessRunResult = {
     /** Duration. */
     readonly durationMs: number;
 };
-
-/**
- * Signals of exhausted quota / rate limits.
- */
-const QUOTA_PATTERN = /usage limit|rate[ _-]?limit|quota|insufficient_quota|credit balance is too low|too many requests|\b429\b|exceeded your current|out of credits/i;
 
 /**
  * Signals of missing or expired authentication.
@@ -72,8 +69,9 @@ const INPUT_PROMPT_PATTERN = /(\[y\/n\]|\(y\/n\)|\[yes\/no\]|press (enter|any ke
  * @private harness execution
  */
 export function classifyFailure(text: string): 'quota' | 'authentication' | undefined {
-    if (QUOTA_PATTERN.test(text)) return 'quota';
     if (AUTH_PATTERN.test(text)) return 'authentication';
+    const availability = availabilityFromFailure(text);
+    if (availability?.kind === 'quota' || availability?.kind === 'budget') return 'quota';
     return undefined;
 }
 
@@ -200,13 +198,15 @@ export async function runHarness(plugin: HarnessPlugin, request: HarnessRunReque
     const failureText = [turnFailed ?? '', ...errors, result.stderr.slice(-4000)].join('\n');
     if (result.exitCode !== 0 || turnFailed) {
         const classified = classifyFailure(failureText);
+        const availability = availabilityFromFailure(failureText);
         const reason = (turnFailed ?? errors[errors.length - 1] ?? result.stderr.trim().split('\n').slice(-3).join(' ')) || `exit code ${String(result.exitCode)}`;
         if (classified === 'quota') {
-            const quotaResetAt = parseQuotaReset(failureText);
-            return { ...base, outcome: 'quota', diagnostic: `${plugin.displayName} reported a quota/rate limit: ${reason}`, ...(quotaResetAt ? { quotaResetAt } : {}) };
+            const quotaResetAt = availability?.recheckAt ? Date.parse(availability.recheckAt) : undefined;
+            return { ...base, outcome: 'quota', diagnostic: `${plugin.displayName} reported a quota/rate limit: ${reason}`, ...(quotaResetAt ? { quotaResetAt } : {}), ...(availability ? { availability } : {}) };
         }
         // A credential-free local connection has no login to repair: its refusal is an ordinary failure of that route.
         if (classified === 'authentication' && !request.localRoute) return { ...base, outcome: 'authentication', diagnostic: `${plugin.displayName} reported missing authentication: ${reason}` };
+        if (availability?.kind === 'temporary') return { ...base, outcome: 'failed', availability, diagnostic: `${plugin.displayName} is temporarily unavailable: ${reason}` };
         if (request.localRoute) return { ...base, outcome: 'failed', diagnostic: `${plugin.displayName} failed through the local ${request.localRoute.runtime === 'LM_STUDIO' ? 'LM Studio' : 'Ollama'} connection ${request.localRoute.connection}: ${reason}` };
         return { ...base, outcome: 'failed', diagnostic: `${plugin.displayName} failed: ${reason}` };
     }

@@ -1,3 +1,4 @@
+import type { HarnessAvailability } from '../harness/types.js';
 import { api, type ContractSchema } from '../vendor/app-platform.js';
 
 /**
@@ -24,7 +25,7 @@ export type OnboardingPrompt = {
 );
 
 /** Content-free work facts rendered by the platform's signed setup UI. @private onboarding */
-export type OnboardingActivity = { readonly id: string; readonly label: string; readonly status: 'running' | 'done' | 'failed' | 'skipped'; readonly detail: string | null };
+export type OnboardingActivity = { readonly id: string; readonly label: string; readonly status: 'running' | 'done' | 'failed' | 'skipped'; readonly detail: string | null; readonly availability?: HarnessAvailability };
 
 /** The current state, returned by both the private control socket and the authenticated App API. @private onboarding */
 export type OnboardingState = {

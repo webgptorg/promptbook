@@ -28,6 +28,8 @@ import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
 import { MEMBER_PROFILE_ROUTES } from '../../vendor/member-profile.js';
 import { PROJECT_BRIEF_ROUTES } from '../../vendor/project-brief.js';
 import { BROWSER_HANDOFF_ROUTES } from '../../vendor/browser-handoff.js';
+import { HARNESS_AVAILABILITY_RESPONSES } from '../../vendor/harness-availability.js';
+import { AI_TOOL_ROUTES } from '../../vendor/ai-tools.js';
 import { ENGINE_UPDATE_PRIORITY_CAPABILITY, ENGINE_UPDATE_PRIORITY_ROUTES, engineUpdateNotPending } from '../../vendor/engine-update-priority.js';
 import type { AccessStore, Actor, MemberProfileChange, Permission, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
 import { EngineApiState, textDigest, type AgentVisibility } from './state.js';
@@ -385,7 +387,9 @@ export class EngineApi {
 
     /** Serves one `/api/v1/...` request of a signed-in member. */
     public async handle(request: Request, actor: Actor, access: AccessStore): Promise<Response> {
-        const transport: ContractTransport = (route, parsed, signal) => this.dispatch(route, parsed, signal, actor, access);
+        // AI tools keep their v1 paths and HTTP response kinds, but use newer strict request/response schemas.
+        // Select the focused contract at dispatch, after the base HTTP matcher and the existing body bounds.
+        const transport: ContractTransport = (route, parsed, signal) => this.dispatch(AI_TOOL_ROUTES.find(candidate => candidate.id === route.id) ?? route, parsed, signal, actor, access);
         const handler = createEngineApiHttpHandler(transport);
         const routePath = new URL(request.url).pathname;
         const additionalRoute = [...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES].find(route =>
@@ -501,7 +505,11 @@ export class EngineApi {
             if (action) await access.recordAudit(action, actor, route.id === 'dismissBrowserHelpRequest' ? 'browser-help-request' : 'browser-session', String((outcome.data as { id: string }).id));
         }
         if (outcome.kind === 'ok') {
-            const success = Object.values(route.responses)[0];
+            // The newer focused AI-tools contract already includes both the selected/catalog split and temporary
+            // availability. Older base chat routes still need the availability-only response overlay.
+            const success = AI_TOOL_ROUTES.some(candidate => candidate.id === route.id)
+                ? Object.values(route.responses)[0]
+                : HARNESS_AVAILABILITY_RESPONSES[route.id] ?? Object.values(route.responses)[0];
             if (success?.kind === 'json') {
                 const checked = success.schema.safeParse(outcome.data);
                 if (!checked.success) {
@@ -709,7 +717,7 @@ export class EngineApi {
                 agentId: card.agent ? this.authorRef(card.agent).key : null, commit: card.state === 'completed' && card.commit && /^[0-9a-f]{7,64}$/.test(card.commit) ? card.commit : null,
                 reopened: card.reopened ?? false, startedAt: iso(card.startedAt, '') || null,
                 endedAt: ['completed', 'failed', 'cancelled', 'retired'].includes(card.state) && card.endedAt ? iso(card.endedAt, '') || null : null })),
-            recheck: detail?.recheck ? { cause: detail.recheck.cause.trim().slice(0, 500) || 'The reply failed.', nextAt: iso(detail.recheck.nextAt, times.updatedAt), rounds: Math.max(1, Math.floor(detail.recheck.rounds)), aiToolId: detail.recheck.aiToolId ?? null } : null,
+            recheck: detail?.recheck ? { cause: detail.recheck.cause.trim().slice(0, 500) || 'The reply failed.', nextAt: iso(detail.recheck.nextAt, times.updatedAt), rounds: Math.max(1, Math.floor(detail.recheck.rounds)), aiToolId: detail.recheck.aiToolId ?? null, ...(detail.recheck.availability ? { availability: detail.recheck.availability } : {}) } : null,
         };
     }
 

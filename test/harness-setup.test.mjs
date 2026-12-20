@@ -3,6 +3,9 @@ import { chmod, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { functionalCheck } from '../dist/harness/preparation.js';
+import { initializeProject } from '../dist/cli/commands/init.js';
+import { COMMANDS } from '../dist/cli/registry.js';
+import { createTerminalProfile } from '../dist/ui/terminal.js';
 import { serviceReadinessProblem, updateHarness } from '../dist/harness/maintenance.js';
 import { harnessPlugin } from '../dist/harness/registry.js';
 import { persistentServiceEnvironment } from '../dist/service/records.js';
@@ -61,6 +64,61 @@ test('quota, authentication, sandbox and network errors never trigger a model re
         assert.match(check.summary, new RegExp(error));
         assert.equal((await calls()).length, 1, error);
     }
+});
+
+test('functional checks retain typed temporary availability instead of claiming success', async (t) => {
+    for (const [error, kind] of [
+        ['Usage limit reached; try again in 2 hours', 'quota'],
+        ['HTTP status 503: service unavailable', 'temporary'],
+        ['insufficient_quota: credit balance is too low', 'budget'],
+        ['401 Invalid API key', undefined],
+        ['sandbox: landlock is not supported', undefined],
+    ]) {
+        const { call, calls } = await fixture(t, { FAKE_CODEX_CHECK_ERROR: error });
+        const check = await functionalCheck(call);
+        assert.equal(check.ok, false, error);
+        assert.equal(check.availability?.kind, kind, error);
+        if (kind === 'quota') assert.ok(Date.parse(check.availability.recheckAt) > Date.now());
+        assert.equal((await calls()).length, 1, error);
+    }
+});
+
+test('init completes with no live-verified hosted harness when the selected tool is temporarily unavailable', async (t) => {
+    for (const error of ['Usage limit reached; try again in 2 hours', 'HTTP status 503: service unavailable', 'insufficient_quota']) {
+        const { root, env, calls } = await fixture(t, { FAKE_CODEX_CHECK_ERROR: error });
+        const project = join(root, 'project');
+        const result = await ptbk(['init', '--path', project, '--non-interactive', '--installation', 'global', '--harness', 'openai-codex', '--intent', 'Create a project', '--no-start', '--raw'], { cwd: root, env });
+        assert.equal(result.code, 0, result.output);
+        assert.match(result.output, /configured; live verification deferred/i);
+        assert.deepEqual((await calls()).map(({ kind }) => kind), ['check'], 'do not use unavailable harness for naming');
+        const config = JSON.parse(await readFile(join(project, 'ptbk.json'), 'utf8'));
+        assert.equal(config.tools.find(({ variant }) => variant === 'OPENAI_CODEX').isEnabled, true);
+        assert.match(await readFile(join(project, 'agents', '.core', 'router.book'), 'utf8'), /MODEL harness=OPENAI_CODEX/);
+    }
+});
+
+test('prepared onboarding publishes the sole deferred harness without a duplicate functional check', async t => {
+    const { call, root, env, calls } = await fixture(t, { FAKE_CODEX_CHECK_ERROR: 'Usage limit reached; try again in 2 hours' });
+    const check = await functionalCheck(call);
+    assert.equal(check.availability.kind, 'quota');
+    const project = join(root, 'project');
+    const result = await initializeProject({
+        path: ['init'], spec: COMMANDS.find(command => command.name === 'init'),
+        options: { installation: 'global', harness: ['openai-codex'], 'self-update': 'no', 'auto-sync': false, 'browser-profile': 'global', 'browser-mode': 'headless' },
+        explicit: new Set(), positionals: [], terminal: { ...createTerminalProfile({ raw: true, nonInteractive: true }), write() {}, writeError() {} },
+        cwd: root, env, argv: [],
+    }, {
+        projectRoot: project,
+        prepared: {
+            title: 'Prepared project', segments: [{ type: 'text', text: 'Do some work' }],
+            deferredHarnesses: { 'openai-codex': { availability: check.availability, summary: check.summary } },
+        },
+    });
+    assert.equal(result.outcome, 'ready');
+    assert.ok(result.firstTask);
+    assert.deepEqual((await calls()).map(({ kind }) => kind), ['check']);
+    const config = JSON.parse(await readFile(join(project, 'ptbk.json'), 'utf8'));
+    assert.equal(config.tools.find(({ variant }) => variant === 'OPENAI_CODEX').isEnabled, true);
 });
 
 test('init uses the verified replacement for naming and the saved Router MODEL', async (t) => {

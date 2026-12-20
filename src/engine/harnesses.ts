@@ -4,9 +4,10 @@ import { promptbookAppData } from '../common/app-data.js';
 import { formatShortTime } from '../common/time.js';
 import { enabledHarnessTools, type EffectiveSettings } from '../project/config.js';
 import { harnessPlugin } from '../harness/registry.js';
+import { availabilityWait, clearHarnessAvailability, readHarnessAvailability, recordHarnessAvailability } from '../harness/availability.js';
 import { baseInspection } from '../harness/shared.js';
 import { windowsHarnessRegistrationKey } from '../harness/windows-executables.js';
-import type { HarnessContext, HarnessInspection, HarnessPlugin } from '../harness/types.js';
+import type { HarnessAvailability, HarnessContext, HarnessInspection, HarnessPlugin } from '../harness/types.js';
 import { describeCredentialSource, parseEnvironmentReference, readDotEnv, resolveVariable, type DotEnv, type ResolvedReference } from '../tools/environment.js';
 import { knownLocalModel, LOCAL_COMBINATIONS } from '../inference/catalog.js';
 import { versionAtLeast } from '../inference/http.js';
@@ -109,14 +110,9 @@ export function instanceEnvironment(plugin: HarnessPlugin, tool: HarnessToolReco
 export const QUOTA_BACKOFF_MS = 15 * 60_000;
 
 /**
- * Shortest wait after a quota/rate limit, also when the provider reports an earlier reset.
- */
-const QUOTA_MIN_WAIT_MS = 30_000;
-
-/**
  * A runtime quota or authentication failure, scoped to its connection identity and bounded by time.
  */
-type UnavailableMark = { readonly kind: 'quota' | 'authentication' | 'technical'; readonly reason: string; readonly until: number; readonly identity: string };
+type UnavailableMark = { readonly kind: 'quota' | 'authentication' | 'technical' | 'temporary' | 'budget'; readonly reason: string; readonly until: number; readonly identity: string; readonly persisted?: boolean };
 
 /**
  * Bounded recheck of an instance after an observed technical invocation failure that moved work to a fallback: the
@@ -125,6 +121,11 @@ type UnavailableMark = { readonly kind: 'quota' | 'authentication' | 'technical'
  * @private harness availability
  */
 export const TECHNICAL_RECHECK_MS = 5 * 60_000;
+
+/** Safe generic summary for a restored cooldown; provider diagnostics are never written to the shared cache. */
+function availabilitySummary(kind: HarnessAvailability['kind']): string {
+    return kind === 'quota' ? 'Quota/rate limit' : kind === 'budget' ? 'Provider account budget or credits exhausted' : 'Provider temporarily unavailable';
+}
 
 /**
  * Tracks inspections of the project's enabled harness instances (only configured instances are inspected) and selects
@@ -403,6 +404,20 @@ export class HarnessPool {
                 const existing = this.inspections.get(tool.name);
                 const previous = this.inspectedConfig.get(tool.name);
                 const fingerprint = this.inspectionFingerprint(tool);
+                // Hydrate the host-local observation before any selection. Other projects using this account and an
+                // engine restarted during a provider reset therefore don't rediscover it through another model call.
+                const saved = readHarnessAvailability({ projectRoot: this.projectRoot, tool, env: this.environment(tool) });
+                if (saved?.recheckAt) {
+                    const identity = this.fingerprint(tool);
+                    const mark = this.unavailable.get(tool.name);
+                    const until = Date.parse(saved.recheckAt);
+                    if (!mark || mark.identity !== identity || mark.until < until || (mark.persisted && (mark.until !== until || mark.kind !== saved.kind))) {
+                        this.unavailable.set(tool.name, { kind: saved.kind, reason: availabilitySummary(saved.kind), until, identity, persisted: true });
+                    }
+                } else if (this.unavailable.get(tool.name)?.persisted) {
+                    // A real verification in another engine can clear this shared observation for the same account.
+                    this.unavailable.delete(tool.name);
+                }
                 let windowsBinding: string | undefined;
                 if (process.platform === 'win32') {
                     const read = windowsBindings.get(plugin.id) ?? windowsHarnessRegistrationKey(plugin, this.env);
@@ -441,7 +456,18 @@ export class HarnessPool {
         const mark = this.unavailable.get(name);
         const tool = this.instance(name);
         if (!inspection || !tool || this.inspectedConfig.get(name)?.fingerprint !== this.inspectionFingerprint(tool)) return undefined;
-        if (mark && mark.identity === this.fingerprint(tool) && mark.until > Date.now()) return { ...inspection, usable: false, summary: `${mark.reason} (rechecked after ${formatShortTime(mark.until)})`, problem: mark.kind === 'authentication' ? 'signed-out' : 'error', ...(mark.kind === 'authentication' ? { authenticated: false as const } : {}), nextAction: mark.kind === 'quota' ? 'Wait for the reset, or enable another instance of this variant as a fallback.' : inspection.nextAction, ...(mark.kind === 'quota' || mark.kind === 'technical' ? { recheckAt: mark.until } : {}) };
+        if (mark && mark.identity === this.fingerprint(tool) && mark.until > Date.now()) {
+            if (mark.kind !== 'authentication' && ['signed-out', 'missing', 'unstartable', 'unsupported'].includes(inspection.problem ?? '')) return inspection;
+            const kind = mark.kind === 'quota' || mark.kind === 'temporary' || mark.kind === 'budget' ? mark.kind : undefined;
+            return {
+                ...inspection, usable: false, summary: `${mark.reason} (rechecked after ${formatShortTime(mark.until)})`,
+                problem: mark.kind === 'authentication' ? 'signed-out' : 'error',
+                ...(mark.kind === 'authentication' ? { authenticated: false as const } : {}),
+                nextAction: kind === 'budget' ? 'Check the provider account credits/budget; other compatible harnesses continue.' : kind ? undefined : inspection.nextAction,
+                ...(mark.kind !== 'authentication' ? { recheckAt: mark.until } : {}),
+                ...(kind ? { availability: { kind, recheckAt: new Date(mark.until).toISOString(), toolName: name } } : {}),
+            };
+        }
         if (mark) this.unavailable.delete(name);
         return tool.inferenceRuntime ? this.localReadiness(tool, inspection) : inspection;
     }
@@ -600,10 +626,25 @@ export class HarnessPool {
      * consultations: until the provider's reported reset when it stated one (no failing probes before it, no needless
      * wait after it), otherwise the default backoff. Returns that wait.
      */
-    public markQuota(name: string, result: { readonly diagnostic: string; readonly quotaResetAt?: number }, context?: HarnessContext): number {
-        const waitMs = result.quotaResetAt ? Math.max(QUOTA_MIN_WAIT_MS, result.quotaResetAt - Date.now()) : QUOTA_BACKOFF_MS;
-        this.markUnavailable(name, 'quota', `Quota/rate limit: ${result.diagnostic}`, waitMs, context);
-        return waitMs;
+    public markQuota(name: string, result: { readonly diagnostic: string; readonly quotaResetAt?: number; readonly availability?: HarnessAvailability }, context?: HarnessContext): number {
+        return this.markAvailability(name, result, context);
+    }
+
+    /** Temporarily excludes the exact acquired account, preserving cooldown evidence across restart and setup.
+     * Ordinary quota/service outages never cause a sign-in request; explicitly depleted budget is distinguishable.
+     */
+    public markAvailability(name: string, result: { readonly diagnostic: string; readonly quotaResetAt?: number; readonly availability?: HarnessAvailability }, context?: HarnessContext): number {
+        const availability: HarnessAvailability = result.availability ?? { kind: 'quota', ...(result.quotaResetAt ? { recheckAt: new Date(result.quotaResetAt).toISOString() } : {}) };
+        const tool = context?.tool ?? this.instance(name);
+        const current = this.instance(name);
+        if (!tool || !current || this.fingerprint(tool, context?.env) !== this.fingerprint(current)) return availabilityWait(availability);
+        const acquired = context ?? this.context(name);
+        const wait = recordHarnessAvailability(acquired, availability);
+        const persisted = readHarnessAvailability(acquired);
+        this.markUnavailable(name, persisted?.kind ?? availability.kind, `${availabilitySummary(availability.kind)}: ${result.diagnostic}`, wait, context);
+        const mark = this.unavailable.get(name);
+        if (mark && persisted) this.unavailable.set(name, { ...mark, persisted: true });
+        return wait;
     }
 
     /**
@@ -626,12 +667,15 @@ export class HarnessPool {
         this.markUnavailable(name, 'technical', `Technical failure: ${diagnostic}`, TECHNICAL_RECHECK_MS, context);
     }
 
-    /** Clears only an authentication failure on the exact instance that the owner has just verified. */
+    /** Clears the exact account's failure/cooldown after a successful real verification, not a cheap probe. */
     public authenticated(context: HarnessContext): void {
         const tool = context.tool;
         if (!tool) return;
         const mark = this.unavailable.get(tool.name);
-        if (mark?.kind === 'authentication' && mark.identity === this.fingerprint(tool, context.env)) this.unavailable.delete(tool.name);
+        const current = this.instance(tool.name);
+        if (!current || this.fingerprint(current) !== this.fingerprint(tool, context.env)) return;
+        if (mark?.identity === this.fingerprint(tool, context.env)) this.unavailable.delete(tool.name);
+        clearHarnessAvailability(context);
         this.invalidate(tool.name);
     }
 

@@ -50,7 +50,8 @@ import { projectSetupCopy } from '../../onboarding/project-setup-copy.js';
 import { prepareCoreAgents } from '../../project/core-templates.js';
 import { canonicalPath, projectAt, type Project } from '../../project/workspace.js';
 import { HARNESS_PLUGINS, harnessPlugin } from '../../harness/registry.js';
-import { functionalCheck, proposeProjectName, type FunctionalCheck, type PreparatoryCall, type ProposedName } from '../../harness/preparation.js';
+import { availabilityFromFailure, recordHarnessAvailability } from '../../harness/availability.js';
+import { functionalCheck, PreparatoryAvailabilityError, proposeProjectName, type FunctionalCheck, type PreparatoryCall, type ProposedName } from '../../harness/preparation.js';
 import { formatBytes } from '../../inference/hardware.js';
 import { customOllamaModels, estimatedSelectedDownload, localModelChoiceId, MAX_LOCAL_MODEL_SELECTIONS, type LocalModelSelection } from '../../inference/picker.js';
 import { combineLocalSetupResults, describeLocalPlan, discoverLocalSetup, localPreparatoryCall, planLocalSetup, prepareLocalSetup, type LocalSetupChoices, type LocalSetupPlan, type LocalSetupResult } from '../../inference/setup.js';
@@ -62,7 +63,7 @@ import { confirmRecoveryWords, walletImportFlow, walletTestFlow } from '../../ui
 import { checkHarnessVersion, installHarness, loginLocation, updateHarness } from '../../harness/maintenance.js';
 import { attendHarnessSignIn, serviceProblemOf } from '../../ui/harness-sign-in.js';
 import { persistentServiceEnvironment } from '../../service/records.js';
-import type { HarnessInspection, HarnessPlugin } from '../../harness/types.js';
+import type { HarnessAvailability, HarnessInspection, HarnessPlugin } from '../../harness/types.js';
 import type { ServiceSnapshot } from '../../engine/snapshot.js';
 import { lookupService } from '../../service/control.js';
 import { ensureKnownProject } from '../../service/known-projects.js';
@@ -294,7 +295,7 @@ const NEUTRAL_TITLE = 'My project';
  *
  * @private command
  */
-export async function initializeProject(context: CommandContext, options: { projectRoot?: string; fromStart?: boolean; homeOnly?: boolean; embeddedHarness?: ToolDraft & Pick<HarnessToolRecord, 'type' | 'variant'>; prepared?: { readonly projectId?: string; readonly segments: readonly ComposedSegment[]; readonly title: string; readonly projectLanguage?: ProjectLanguage | null; readonly apiHarnesses?: ReadonlyMap<string, PreparedApiHarness>; readonly local?: LocalSetupResult; readonly localDownload?: boolean } } = {}): Promise<InitResult> {
+export async function initializeProject(context: CommandContext, options: { projectRoot?: string; fromStart?: boolean; homeOnly?: boolean; embeddedHarness?: ToolDraft & Pick<HarnessToolRecord, 'type' | 'variant'>; prepared?: { readonly projectId?: string; readonly segments: readonly ComposedSegment[]; readonly title: string; readonly projectLanguage?: ProjectLanguage | null; readonly apiHarnesses?: ReadonlyMap<string, PreparedApiHarness>; readonly deferredHarnesses?: Readonly<Record<string, { readonly availability: HarnessAvailability; readonly summary: string }>>; readonly local?: LocalSetupResult; readonly localDownload?: boolean; readonly selectedHostedHarnesses?: readonly string[]; readonly incompleteHarnesses?: ReadonlyMap<string, ToolDraft> } } = {}): Promise<InitResult> {
     const { terminal } = context;
     const { embeddedHarness } = options;
     const apiHarnesses = options.prepared?.apiHarnesses;
@@ -649,14 +650,14 @@ export async function initializeProject(context: CommandContext, options: { proj
                     shown.add('harnesses');
                     const defaults = configured.length ? [...new Set([...configured, ...discovery!.installed])] : undefined;
                     const offer = harnessChoices(discovery!, state.selected ?? defaults);
-                    const failed = [...state.checks].filter(([, check]) => !check.ok);
+                    const failed = [...state.checks].filter(([, check]) => !check.ok && !check.availability);
                     selected = answered(
                         await selectMany(terminal, {
                             frame: frame('harnesses', failed.length ? 'no selected harness works yet — fix one or choose another' : 'pick the coding agents that will do the work', failed.length ? 'blocked' : 'working'),
                             question: `Which harnesses should run this project? (installed tools are preselected${state.newProject ? '; each selection is tested' : ''})`,
                             choices: offer.choices.map((choice) => {
                                 const check = state.checks.get(choice.id);
-                                const status = check ? `${check.ok ? marks.ok : marks.fail} ${check.summary}` : undefined;
+                                const status = check ? `${check.ok ? marks.ok : check.availability ? marks.warn : marks.fail} ${check.summary}` : undefined;
                                 const description = choice.id === LOCAL_MODELS && status ? `${choice.description} ${status}` : status ?? choice.description ?? undefined;
                                 return { value: choice.id, label: choice.label, featured: choice.featured || Boolean(check), description };
                             }),
@@ -681,10 +682,10 @@ export async function initializeProject(context: CommandContext, options: { proj
                         state.checks.delete(LOCAL_MODELS);
                     }
                     state.selected = selected;
-                    // A new project needs at least one selected harness that answers a real request; additional failures
-                    // stay visible but do not block. Without a working one, the user stays in harness configuration.
-                    const hostedWorks = hosted.length ? await checkHarnesses(hosted) : false;
-                    if (state.newProject && selected.length && !hostedWorks && !state.checks.get(LOCAL_MODELS)?.ok) {
+                    // A selected, installed tool with a recognized temporary provider restriction is still configured.
+                    // Defer its live verification and keep initialization independent of provider availability.
+                    const hostedConfigured = hosted.length ? await checkHarnesses(hosted) : false;
+                    if (state.newProject && selected.length && !hostedConfigured && !state.checks.get(LOCAL_MODELS)?.ok) {
                         if (interactive && !harnessFlags) {
                             state.selected = selected;
                             continue;
@@ -699,7 +700,7 @@ export async function initializeProject(context: CommandContext, options: { proj
                     }
                     const checkMark = (id: string): string => {
                         const check = state.checks.get(id);
-                        return check ? ` ${check.ok ? marks.ok : `${marks.fail} (${check.summary})`}` : '';
+                        return check ? ` ${check.ok ? marks.ok : check.availability ? `${marks.warn} (verification deferred)` : `${marks.fail} (${check.summary})`}` : '';
                     };
                     answers.set('harnesses', `Harnesses: ${selected.length ? selected.map((id) => `${selectionLabel(id)}${checkMark(id)}`).join(', ') : 'none'}`);
                     if (!shown.has('harnesses') && selected.every((id) => (id === LOCAL_MODELS ? state.checks.get(id)?.ok : state.inspections.get(id)?.usable))) steps.set('harnesses', false);
@@ -1139,7 +1140,8 @@ export async function initializeProject(context: CommandContext, options: { proj
     /**
      * Names a new project after its harness checks: one working selected harness proposes a title and a safe folder name
      * from the brief's meaning (a distinct preparatory call, not a project task). A blank brief, or no working harness,
-     * gets an honest neutral editable name instead. A failed naming call is an unexpected error: nothing is created.
+     * gets an honest neutral editable name instead. Temporary availability changes try the next verified tool; other
+     * unexpected failures still report that nothing was created.
      */
     const nameProject = async (): Promise<void> => {
         if (!state.newProject) return;
@@ -1148,27 +1150,36 @@ export async function initializeProject(context: CommandContext, options: { proj
             return;
         }
         const brief = (state.intent?.segments ?? []).map((segment) => (segment.type === 'text' ? segment.text : `[${segment.kind}: ${segment.name}]`)).join('');
-        const namer = (state.selected ?? []).find((id) => state.checks.get(id)?.ok);
+        const namers = (state.selected ?? []).filter((id) => state.checks.get(id)?.ok);
+        const namer = namers[0];
         const key = `${namer ?? ''}\u0000${brief}`;
         if (state.proposal?.key !== key) {
-            let proposal: ProposedName;
-            // An existing or explicitly named folder keeps its own name as the neutral title.
-            if (!brief.trim() || !namer) proposal = { title: state.folderEditable ? NEUTRAL_TITLE : basename(state.root), folder: brief.trim() ? projectFolderName(state.intent?.segments) : 'my-project' };
-            else {
-                say(style.muted(`Naming the project with ${selectionLabel(namer)}${marks.ellipsis}`));
+            const neutral = (): ProposedName => ({ title: state.folderEditable ? NEUTRAL_TITLE : basename(state.root), folder: brief.trim() ? projectFolderName(state.intent?.segments) : 'my-project' });
+            let proposal: ProposedName = neutral();
+            if (brief.trim()) for (const id of namers) {
+                say(style.muted(`Naming the project with ${selectionLabel(id)}${marks.ellipsis}`));
                 try {
-                    proposal = await proposeProjectName(await preparatoryCall(namer), brief);
+                    proposal = await proposeProjectName(await preparatoryCall(id), brief);
+                    say(`${style.success(marks.ok)} Proposed: ${proposal.title} (${proposal.folder})`);
+                    break;
                 } catch (error) {
+                    if (error instanceof PreparatoryAvailabilityError && id !== LOCAL_MODELS) {
+                        state.checks.set(id, { ok: false, summary: error.message, availability: error.availability, durationMs: 0 });
+                        const plugin = harnessPlugin(id)!;
+                        const tool = setupTool(plugin);
+                        recordHarnessAvailability({ projectRoot: state.root, tool, env: instanceEnvironment(plugin, tool, apiHarnesses?.get(id)?.credential, context.env) }, error.availability);
+                        say(style.warning(`${plugin.displayName}: live verification deferred; trying the next available tool.`));
+                        continue;
+                    }
                     throw new PtbkError('The project could not be named.', {
                         kind: 'internal',
                         phase: 'project naming',
-                        harness: namer,
+                        harness: id,
                         reason: errorMessage(error),
                         effect: 'Nothing was created and nothing was started.',
                         next: ['Run `ptbk init` again.'],
                     });
                 }
-                say(`${style.success(marks.ok)} Proposed: ${proposal.title} (${proposal.folder})`);
             }
             state.proposal = { key, ...proposal };
             state.title = proposal.title;
@@ -1330,24 +1341,34 @@ export async function initializeProject(context: CommandContext, options: { proj
     };
 
     /**
-     * The real functional check of every selected harness of a new project, with visible progress and results. A
-     * harness that already passed is not called again; a failure is retried. True when at least one works.
+     * A real functional check of each selected hosted harness. A recognized temporary restriction is accepted as
+     * configured, not verified; app onboarding's saved evidence avoids a second provider call during publication.
      */
     const checkHarnesses = async (selected: readonly string[]): Promise<boolean> => {
         for (const id of selected) {
-            if (state.checks.get(id)?.ok) continue;
+            const previous = state.checks.get(id);
+            if (previous?.ok || previous?.availability) continue;
             const plugin = harnessPlugin(id)!;
             const inspection = state.inspections.get(id);
+            const prepared = options.prepared?.deferredHarnesses?.[id];
             let check: FunctionalCheck;
-            if (!inspection?.installed || !inspection.usable) check = { ok: false, summary: inspection?.summary ?? 'Not inspected.', durationMs: 0 };
-            else {
+            if (prepared) check = { ok: false, summary: prepared.summary, availability: prepared.availability, durationMs: 0 };
+            else if (!inspection?.installed || !inspection.usable) {
+                const availability = inspection?.installed && inspection.authenticated !== false && inspection.problem === 'error'
+                    ? availabilityFromFailure(inspection.summary) : undefined;
+                check = { ok: false, summary: inspection?.summary ?? 'Not inspected.', ...(availability ? { availability } : {}), durationMs: 0 };
+            } else {
                 say(style.muted(`Testing ${plugin.displayName} with a real request${marks.ellipsis}`));
                 check = await functionalCheck(await preparatoryCall(id));
             }
             state.checks.set(id, check);
-            say(`${check.ok ? style.success(marks.ok) : style.error(marks.fail)} ${plugin.displayName}: ${check.summary}`);
+            if (check.availability && !prepared) {
+                const tool = setupTool(plugin);
+                recordHarnessAvailability({ projectRoot: state.root, tool, env: instanceEnvironment(plugin, tool, apiHarnesses?.get(id)?.credential, context.env) }, check.availability);
+            }
+            say(`${check.ok ? style.success(marks.ok) : check.availability ? style.warning(marks.warn) : style.error(marks.fail)} ${plugin.displayName}: ${check.availability ? 'Configured; live verification deferred. ' : ''}${check.summary}`);
         }
-        return selected.some((id) => state.checks.get(id)?.ok);
+        return selected.some((id) => state.checks.get(id)?.ok || state.checks.get(id)?.availability);
     };
 
     /**
@@ -1381,7 +1402,10 @@ export async function initializeProject(context: CommandContext, options: { proj
             }
             // A sign-in only this terminal can see (or an executable the service cannot find) is not readiness.
             let serviceProblem = await serviceProblemOf(plugin, inspection, service);
-            if (interactive && tool.authentication === 'NATIVE') {
+            const deferred = options.prepared?.deferredHarnesses?.[id];
+            const serviceTemporary = inspection.installed && inspection.authenticated !== false && serviceProblem
+                && !serviceProblem.summary.includes('does not see this sign-in') ? availabilityFromFailure(serviceProblem.summary) : undefined;
+            if (interactive && tool.authentication === 'NATIVE' && !deferred && !serviceTemporary) {
                 const signIn = await attendHarnessSignIn(terminal, {
                     plugin,
                     context: setupContext,
@@ -1542,6 +1566,7 @@ export async function initializeProject(context: CommandContext, options: { proj
         const check = state.checks.get(id);
         // A tested harness reports its real check; a failed additional one is identified without blocking the working one.
         if (check?.ok) alreadyReady.push(`${plugin.displayName}: ${check.summary}`);
+        else if (check?.availability) notes.push(`${plugin.displayName}: configured; live verification deferred. ${check.summary}`);
         else if (check) notes.push(`${plugin.displayName} did not pass its real functional check: ${check.summary}${inspection?.nextAction ? ` → ${inspection.nextAction}` : ''}`);
         else if (inspection?.usable) alreadyReady.push(`${plugin.displayName}: ${inspection.summary}`);
         else unresolved.push(`${plugin.displayName}: ${inspection?.summary ?? 'not inspected'}${inspection?.nextAction ? ` → ${inspection.nextAction}` : ''}`);
@@ -1720,14 +1745,17 @@ export async function initializeProject(context: CommandContext, options: { proj
     if (embeddedHarness && !typedTools.some((tool) => tool.name === embeddedHarness.name)) {
         operations.push({ kind: 'add', tool: embeddedHarness });
     }
-    // Keep existing instances and the authentication explicitly chosen in engine setup.
-    for (const id of selected) {
+    // Keep existing instances and the authentication explicitly chosen in engine setup. Paired onboarding also gives us
+    // the still-selected incomplete hosted routes, for the configuration only, not for another install or real check.
+    for (const id of options.prepared?.selectedHostedHarnesses ?? selected) {
+        const incomplete = options.prepared?.incompleteHarnesses?.get(id);
+        if (!selected.includes(id) && !incomplete) continue;
         const variant = harnessVariantOf(id)!;
         const instances = typedTools.filter((tool): tool is HarnessToolRecord => tool.type === 'HARNESS' && tool.variant === variant);
         if (!instances.length) {
             const prepared = apiHarnesses?.get(id);
-            const name = typedTools.some((tool) => tool.name === id) ? id + (prepared ? '-api' : '-native') : id;
-            operations.push({ kind: 'add', tool: prepared ? { ...prepared.tool, name, apiKeyEnv: prepared.credential.name } : { ...setupTool(harnessPlugin(id)!), name } });
+            const name = typedTools.some((tool) => tool.name === id) ? id + (prepared || incomplete?.authentication === 'API_KEY' ? '-api' : '-native') : id;
+            operations.push({ kind: 'add', tool: prepared ? { ...prepared.tool, name, apiKeyEnv: prepared.credential.name } : { ...(incomplete ?? setupTool(harnessPlugin(id)!)), name } });
         } else if (!instances.some((tool) => tool.isEnabled)) operations.push({ kind: 'enable', name: instances[0]!.name });
     }
     // Local models: the runtime and its credential-free connection prepared and verified in the harness step.

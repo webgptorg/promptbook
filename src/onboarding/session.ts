@@ -2,11 +2,12 @@ import type { AccessStore } from '../app/web/access.js';
 import { randomUUID } from 'node:crypto';
 import { errorMessage, PtbkError } from '../common/errors.js';
 import { hostUnlock } from '../wallet/host-unlock.js';
-import { verifyHarness, windowsHarnessDetail } from './verify-harness.js';
+import { verifyHarness, windowsHarnessDetail, type Verification } from './verify-harness.js';
+import { recordHarnessAvailability } from '../harness/availability.js';
 import { kebabIdentifier } from '../common/naming.js';
 import { instanceEnvironment, nativeSetupTool } from '../engine/harnesses.js';
 import { harnessLoginMethods, installHarness } from '../harness/maintenance.js';
-import { proposeProjectName, type PreparatoryCall } from '../harness/preparation.js';
+import { PreparatoryAvailabilityError, proposeProjectName, type PreparatoryCall } from '../harness/preparation.js';
 import { presentHarnessChallenge } from './harness-challenge.js';
 import { harnessPlugin } from '../harness/registry.js';
 import { formatBytes } from '../inference/hardware.js';
@@ -14,7 +15,7 @@ import { readOllamaLibrary } from '../inference/ollama-library.js';
 import { customOllamaModels, estimatedSelectedDownload, localModelChoiceId, MAX_LOCAL_MODEL_SELECTIONS, type LocalModelSelection } from '../inference/picker.js';
 import { combineLocalSetupResults, discoverLocalSetup, localPreparatoryCall, planLocalSetup, prepareLocalSetup, type LocalSetupProgress, type LocalSetupResult } from '../inference/setup.js';
 import { CUSTOM_LOCAL_MODELS, discoverHarnessChoices, harnessChoices, localModelChoices, localModelOptions, LOCAL_MODELS, selectionLabel, type HarnessDiscovery } from './harness-choices.js';
-import type { HarnessContext, HarnessLoginMethod, HarnessPlugin } from '../harness/types.js';
+import type { HarnessAvailability, HarnessContext, HarnessLoginMethod, HarnessPlugin } from '../harness/types.js';
 import type { Project } from '../project/workspace.js';
 import { harnessPluginId, runtimeVariantLabel, type HarnessToolRecord } from '../tools/model.js';
 import { completedOnboarding, onboardingReply, type OnboardingPrompt, type OnboardingState, type OnboardingActivity } from './contract.js';
@@ -33,6 +34,7 @@ type Recovery = { readonly plugin: HarnessPlugin; readonly abort: AbortControlle
 /** Automatic checks never open a sign-in or ask the owner for input. */
 type HarnessCheck =
     | { readonly call: PreparatoryCall }
+    | { readonly availability: HarnessAvailability; readonly diagnostic: string }
     | { readonly diagnostic: string; readonly canSignIn: boolean; readonly usedApiKey?: boolean; readonly executablePath?: string };
 
 /** The wire action used on device-code and API-key prompts, which have no decline button. */
@@ -77,7 +79,7 @@ type NativeLogin = {
     readonly plugin: HarnessPlugin;
     readonly context: HarnessContext;
     readonly terminal: HarnessLoginTerminal;
-    readonly finish: (call?: PreparatoryCall) => void;
+    readonly finish: (check?: Verification) => void;
     checking: boolean;
 };
 
@@ -131,7 +133,7 @@ export class OnboardingSession {
 
     /** Reads an authenticated client's current prompt without changing the draft. */
     public state(): OnboardingState {
-        if (this.draft.step === 'done') return completedOnboarding;
+        if (this.draft.step === 'done') return { ...completedOnboarding, activity: (this.draft.activity ?? []).filter(item => item.availability) };
         const prompt = this.nativeLogin?.checking ? undefined : this.login ?? this.prompt();
         const activity = (this.draft.activity ?? []).map((item) => item.status === 'running' && this.localProgress.has(item.id)
             ? { ...item, detail: this.localProgress.get(item.id)! } : item);
@@ -176,7 +178,7 @@ export class OnboardingSession {
         return await login.terminal.command(owner, command);
     }
 
-    /** Validates and retains an explicitly entered provider key only after it answers a real request. */
+    /** Retains an explicitly entered provider key after a real response or a recognized temporary provider restriction. */
     public async useApiKey(promptId: unknown, value: unknown): Promise<void> {
         const login = this.nativeLogin;
         const currentId = this.login?.kind === 'secret' ? this.login.id : login?.options.promptId;
@@ -191,12 +193,14 @@ export class OnboardingSession {
         try {
             const { plugin } = login;
             const context = harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, login.context.signal!, prepareApiHarness(plugin, value));
-            const { call } = await verifyHarness(plugin, context, await plugin.inspect(context), 30_000);
+            const check = await verifyHarness(plugin, context, await plugin.inspect(context), 30_000);
             await this.exclusive(async () => {
                 if (this.nativeLogin !== login || login.context.signal?.aborted) throw new PtbkError('The sign-in step has changed.', { kind: 'conflict' });
-                if (!call) throw new PtbkError('The provider did not accept the key or could not answer the setup check.', { kind: 'setup' });
+                if (!check.call && !check.availability) throw new PtbkError('The provider did not accept the key or could not answer the setup check.', { kind: 'setup' });
+                // A newly entered key stays private but is not claimed as live-verified while a provider is unavailable.
                 await savePreparedApiKey(this.staging.root, plugin, value);
-                login.finish(call);
+                if (check.availability) recordHarnessAvailability(context, check.availability);
+                login.finish(check);
             });
         } finally {
             login.checking = false;
@@ -321,7 +325,11 @@ export class OnboardingSession {
                 const previous = back[this.draft.step as keyof typeof back];
                 if (!previous) throw new PtbkError('There is no earlier prompt.', { kind: 'usage' });
                 this.cancelPreparation();
-                await this.next(previous, { activity: [] });
+                // Back to tool selection must restore incomplete selections as well as the verified routes.
+                const restoreSelection = this.draft.step === 'title' && this.draft.selectedHarnesses !== undefined
+                    ? { harnesses: this.draft.selectedHarnesses, selectedHarnesses: undefined }
+                    : {};
+                await this.next(previous, ['title', 'folder'].includes(previous) ? restoreSelection : { activity: [], ...restoreSelection });
                 return this.state();
             }
             if (reply.answer.kind !== prompt.kind) throw new PtbkError('The reply is for a different kind of prompt.', { kind: 'usage' });
@@ -401,11 +409,12 @@ export class OnboardingSession {
                         } else if (!login.checking) {
                             login.checking = true;
                             try {
-                                const { call, diagnostic } = await verifyHarness(login.plugin, login.context, await login.plugin.inspect(login.context), 30_000);
-                                if (call) {
+                                const check = await verifyHarness(login.plugin, login.context, await login.plugin.inspect(login.context), 30_000);
+                                if (check.call || check.availability) {
                                     await discardPreparedApiKey(this.staging.root, login.plugin);
-                                    login.finish(call);
-                                } else this.login = { ...prompt, error: diagnostic };
+                                    if (check.availability) recordHarnessAvailability(login.context, check.availability);
+                                    login.finish(check);
+                                } else this.login = { ...prompt, error: check.diagnostic };
                             } finally {
                                 login.checking = false;
                             }
@@ -483,17 +492,17 @@ export class OnboardingSession {
     private showKeyPrompt(prompt: OnboardingPrompt, key: { label: string; url: string }): void {
         this.secretReturn = prompt;
         this.login = { id: randomUUID(), kind: 'secret', title: key.label, question: 'Enter your provider API key.', label: key.label,
-            helpUrl: key.url, placeholder: null, hint: 'The engine verifies the key without putting it in the setup draft or history.', error: null, canGoBack: true,
+            helpUrl: key.url, placeholder: null, hint: 'The engine tries to verify the key without putting it in the setup draft or history.', error: null, canGoBack: true,
             alternatives: this.skipAlternative() };
     }
 
     /** Gives the owner the native terminal and any supported explicit key, then checks the chosen account. */
-    private async waitForNativeLogin(plugin: HarnessPlugin, context: HarnessContext, method: HarnessLoginMethod, signal: AbortSignal, diagnostic?: string): Promise<PreparatoryCall | undefined> {
+    private async waitForNativeLogin(plugin: HarnessPlugin, context: HarnessContext, method: HarnessLoginMethod, signal: AbortSignal, diagnostic?: string): Promise<Verification | undefined> {
         signal.throwIfAborted();
         const promptId = randomUUID();
         const terminal = new HarnessLoginTerminal(plugin, context, method);
         let finish!: NativeLogin['finish'];
-        const completed = new Promise<PreparatoryCall | undefined>((resolve) => { finish = resolve; });
+        const completed = new Promise<Verification | undefined>((resolve) => { finish = resolve; });
         const { label: keyLabel, url } = plugin.setupApiKey ?? {};
         const options = { promptId, harness: plugin.displayName, instructions: method.instructions,
             ...(keyLabel && url ? { apiKey: { label: keyLabel, url } } : {}),
@@ -557,7 +566,7 @@ export class OnboardingSession {
     /** Freeze exact, explicitly selected artifacts before any installation, model download or execution. */
     private async beginPreparation(harnesses: readonly string[], localModels?: readonly LocalModelSelection[]): Promise<void> {
         this.preparedLocal = undefined;
-        await this.next('prepare', { harnesses, localModels, localModel: undefined, readyLocalModels: undefined, activity: [] });
+        await this.next('prepare', { harnesses, selectedHarnesses: undefined, localModels, localModel: undefined, readyLocalModels: undefined, deferredHarnesses: undefined, activity: [] });
     }
 
     /** Validate the total known storage for this selection before any model download starts. */
@@ -581,10 +590,23 @@ export class OnboardingSession {
     }
 
     /** Persists measured work outcomes, without credentials, OAuth output or model content. */
-    private async noteActivity(signal: AbortSignal, id: string, label: string, status: OnboardingActivity['status'], detail: string | null = null): Promise<void> {
+    private async noteActivity(signal: AbortSignal, id: string, label: string, status: OnboardingActivity['status'], detail: string | null = null, availability?: HarnessAvailability): Promise<void> {
         await this.exclusive(async () => {
             signal.throwIfAborted();
-            await this.save({ activity: withActivity(this.draft.activity, { id, label, status, detail }) });
+            await this.save({ activity: withActivity(this.draft.activity, { id, label, status, detail, ...(availability ? { availability } : {}) }) });
+        });
+    }
+
+    /** A recognized restriction settles setup without claiming the real check answered. */
+    private async noteDeferredHarness(signal: AbortSignal, plugin: HarnessPlugin, availability: HarnessAvailability, diagnostic: string): Promise<void> {
+        const summary = label('Configured; live verification deferred. ' + diagnostic);
+        const info = { ...availability, toolName: plugin.displayName };
+        await this.exclusive(async () => {
+            signal.throwIfAborted();
+            await this.save({
+                deferredHarnesses: { ...this.draft.deferredHarnesses, [plugin.id]: { availability: info, summary: label(diagnostic) } },
+                activity: withActivity(this.draft.activity, { id: plugin.id + '-check', label: 'Check ' + plugin.displayName, status: 'done', detail: summary, availability: info }),
+            });
         });
     }
 
@@ -642,12 +664,14 @@ export class OnboardingSession {
                 return { ...text, title: 'Project folder', question: 'Choose a new folder name in your Promptbook projects home.', initial: folder ?? 'my-project' };
             case 'review': {
                 const skipped = this.draft.activity?.filter(item => item.status === 'skipped').map(item => item.label);
+                const incomplete = this.draft.selectedHarnesses?.filter(choice => !harnesses?.includes(choice)).map(selectionLabel);
                 return { ...base, kind: 'confirm', title: projectSetupCopy.review.title, question: projectSetupCopy.review.body,
                     confirmLabel: projectSetupCopy.review.confirm, declineLabel: projectSetupCopy.review.editFolder,
                     details: [{ label: 'Project', text: title ?? 'My project' }, { label: 'Folder', text: folder ?? 'my-project' },
                         { label: 'AI tools', text: (harnesses ?? []).filter((choice) => choice !== LOCAL_MODELS).map(selectionLabel).concat(
                             (this.draft.readyLocalModels ?? (this.draft.localModel ? [this.draft.localModel] : [])).map((item) => item.model + ' on ' + runtimeVariantLabel(item.runtime)),
                         ).join(', ').slice(0, 2000) || 'None' },
+                        ...(incomplete?.length ? [{ label: 'AI tools needing setup', text: incomplete.join(', ') }] : []),
                         ...(skipped?.length ? [{ label: 'Skipped AI tools', text: skipped.join(', ') }] : []),
                         ...(this.draft.walletProblem ? [{ label: 'Wallet', text: this.draft.walletProblem }] : [])] };
             }
@@ -732,6 +756,11 @@ export class OnboardingSession {
         const { id, displayName } = plugin;
         const checking = 'Check ' + displayName;
         const installing = 'Install ' + displayName;
+        const deferred = this.draft.deferredHarnesses?.[id];
+        if (deferred) {
+            await this.noteDeferredHarness(signal, plugin, deferred.availability, deferred.summary);
+            return { availability: deferred.availability, diagnostic: deferred.summary };
+        }
         await this.noteActivity(signal, id + '-check', checking, 'running');
         try {
             const native = harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal);
@@ -749,6 +778,11 @@ export class OnboardingSession {
                 return { canSignIn: false, diagnostic: label([inspection.summary, inspection.nextAction].filter(Boolean).join(' ')) };
             }
             const checked = await verifyHarness(plugin, context, inspection, 45_000);
+            if (checked.availability) {
+                recordHarnessAvailability(context, checked.availability);
+                await this.noteDeferredHarness(signal, plugin, checked.availability, checked.diagnostic);
+                return { availability: checked.availability, diagnostic: checked.diagnostic };
+            }
             if (!checked.call) return { canSignIn: true, diagnostic: checked.diagnostic, usedApiKey: Boolean(api), executablePath: inspection.executablePath };
             await this.noteActivity(signal, id + '-check', checking, 'done', windowsHarnessDetail(inspection) ?? null);
             return { call: checked.call };
@@ -761,7 +795,7 @@ export class OnboardingSession {
     }
 
     /** Handles one unresolved sign-in. Its signal can end just this tool, including a running native device flow. */
-    private async recoverHarness(plugin: HarnessPlugin, checked: Extract<HarnessCheck, { canSignIn: boolean }>, signal: AbortSignal): Promise<PreparatoryCall | undefined> {
+    private async recoverHarness(plugin: HarnessPlugin, checked: Extract<HarnessCheck, { canSignIn: boolean }>, signal: AbortSignal): Promise<Verification | undefined> {
         const native = { ...harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal), executablePath: checked.executablePath };
         const methods = await harnessLoginMethods(plugin, native, 'remote');
         signal.throwIfAborted();
@@ -772,7 +806,10 @@ export class OnboardingSession {
             signal.throwIfAborted();
             if (!this.loginFallback) {
                 const recheck = await verifyHarness(plugin, native, await plugin.inspect(native), 45_000);
-                if (recheck.call) return recheck.call;
+                if (recheck.call || recheck.availability) {
+                    if (recheck.availability) recordHarnessAvailability(native, recheck.availability);
+                    return recheck;
+                }
                 diagnostic = loginProblem ?? recheck.diagnostic;
             }
         }
@@ -812,7 +849,8 @@ export class OnboardingSession {
             if ('call' in result) {
                 ready.add(plugin.id);
                 calls.set(plugin.id, result.call);
-            } else if (result.canSignIn) unresolved.push({ plugin, result });
+            } else if ('availability' in result) ready.add(plugin.id);
+            else if (result.canSignIn) unresolved.push({ plugin, result });
             else {
                 await this.noteActivity(signal, plugin.id + '-check', 'Check ' + plugin.displayName, 'failed', result.diagnostic);
                 problems.push(plugin.displayName + ': ' + result.diagnostic);
@@ -859,11 +897,16 @@ export class OnboardingSession {
             this.recovery = recovery;
             let problem = result.diagnostic;
             try {
-                const call = await this.recoverHarness(plugin, result, AbortSignal.any([signal, recovery.abort.signal]));
-                if (call) {
-                    await this.noteActivity(signal, plugin.id + '-check', 'Check ' + plugin.displayName, 'done', windowsHarnessDetail(call.inspection) ?? null);
+                const check = await this.recoverHarness(plugin, result, AbortSignal.any([signal, recovery.abort.signal]));
+                if (check?.availability) {
+                    await this.noteDeferredHarness(signal, plugin, check.availability, check.diagnostic);
                     ready.add(plugin.id);
-                    calls.set(plugin.id, call);
+                    continue;
+                }
+                if (check?.call) {
+                    await this.noteActivity(signal, plugin.id + '-check', 'Check ' + plugin.displayName, 'done', windowsHarnessDetail(check.call.inspection) ?? null);
+                    ready.add(plugin.id);
+                    calls.set(plugin.id, check.call);
                     continue;
                 }
             } catch {
@@ -886,7 +929,18 @@ export class OnboardingSession {
                 const call = id === LOCAL_MODELS && this.preparedLocal?.status === 'ready'
                     ? (await localPreparatoryCall(this.env, this.preparedLocal.plan, this.staging.root, { signal }).catch(() => undefined))?.call
                     : calls.get(id);
-                if (call) name = await proposeProjectName(call, start.intent).catch(() => undefined);
+                if (call) {
+                    try {
+                        name = await proposeProjectName(call, start.intent);
+                    } catch (error) {
+                        if (error instanceof PreparatoryAvailabilityError && id !== LOCAL_MODELS) {
+                            const plugin = harnessPlugin(id)!;
+                            const api = await readPreparedApiHarness(this.staging.root, plugin);
+                            recordHarnessAvailability(harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal, api), error.availability);
+                            await this.noteDeferredHarness(signal, plugin, error.availability, 'The provider became unavailable during project naming.');
+                        }
+                    }
+                }
                 if (name) break;
             }
         }
@@ -898,12 +952,17 @@ export class OnboardingSession {
             if (!ready.size) {
                 const retry = selected.length === 1 && selected[0] === LOCAL_MODELS ? 'local-models' : 'harnesses';
                 await this.next(retry, { error: problems.join(' ').slice(0, 2000) || 'No selected tool passed its check.', deferred: this.draft.deferred });
-            } else await this.next('title', {
-                harnesses: selected.filter(id => ready.has(id)), localModel: readyLocalModels[0], readyLocalModels,
-                walletProblem: walletProblem && label(walletProblem).slice(0, 400), title: this.draft.title ?? name?.title ?? 'My project',
-                folder: this.draft.folder ?? name?.folder ?? 'my-project', deferred: this.draft.deferred,
-                projectLanguage: this.draft.projectLanguage !== undefined ? this.draft.projectLanguage : name?.projectLanguage,
-            });
+            } else {
+                // The latest selection excludes a tool explicitly skipped during this concurrent preparation job.
+                const accepted = this.draft.harnesses ?? selected;
+                await this.next('title', {
+                    harnesses: accepted.filter(id => ready.has(id)), selectedHarnesses: accepted.filter(id => id !== LOCAL_MODELS || ready.has(id)),
+                    localModel: readyLocalModels[0], readyLocalModels,
+                    walletProblem: walletProblem && label(walletProblem).slice(0, 400), title: this.draft.title ?? name?.title ?? 'My project',
+                    folder: this.draft.folder ?? name?.folder ?? 'my-project', deferred: this.draft.deferred,
+                    projectLanguage: this.draft.projectLanguage !== undefined ? this.draft.projectLanguage : name?.projectLanguage,
+                });
+            }
         });
     }
 }

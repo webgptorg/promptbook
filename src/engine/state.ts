@@ -1,4 +1,4 @@
-import type { LocalRoute } from '../harness/types.js';
+import type { HarnessAvailability, LocalRoute } from '../harness/types.js';
 import type { HarnessSessionRecord } from '../harness/sessions.js';
 import type { ProgressiveSchedule } from './progressive-waiting.js';
 import { appendFile, readFile, rm } from 'node:fs/promises';
@@ -112,6 +112,8 @@ export type RecoverySchedule = RecheckSchedule & {
  * @private runtime state
  */
 export type ChatReplyRecheck = RecheckSchedule & {
+    /** A provider restriction, distinct from an authentication blocker. */
+    readonly availability?: HarnessAvailability;
     /** Automatic retries wait for a verified sign-in, including across restarts. */
     readonly aiToolId?: string;
     /** The participant the user addressed in the failed turn (otherwise the chat's main agent replies). */
@@ -184,6 +186,8 @@ export type ActiveRecord = {
     readonly technicalRetries: number;
     /** Routing in use. */
     readonly routing: RoutingSelection;
+    /** Provider resource checkpoint: original execution is retained unless the failed turn demonstrably did no work. */
+    readonly availabilityWait?: HarnessAvailability & { readonly recheckAt: string; readonly reason: string; readonly mayReroute: boolean; readonly connectionIdentity?: string };
     /** Dirty paths (project-relative) with content hashes before the task started. */
     readonly preSnapshot: Readonly<Record<string, string | null>>;
     /** Engine-created files belonging to this task (project-relative). */
@@ -374,7 +378,7 @@ export type ResultRecord = {
  */
 export type DiscoveryState = {
     /** Per normalized agent: last enquiry and cooldown. */
-    readonly agents: Readonly<Record<string, { readonly lastAt: string; readonly outcome: 'work' | 'no-work' | 'failed'; readonly cooldownUntil?: string }>>;
+    readonly agents: Readonly<Record<string, { readonly lastAt: string; readonly outcome: 'work' | 'no-work' | 'failed'; readonly cooldownUntil?: string; readonly schedule?: ProgressiveSchedule }>>;
 };
 
 /**
