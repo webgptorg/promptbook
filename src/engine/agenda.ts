@@ -13,6 +13,8 @@ import { redact } from '../common/redact.js';
 import { formatDuration } from '../common/duration.js';
 import { confinePath, ensureDirectory, pathExists, toProjectRelative, writeFileAtomic } from '../common/fs.js';
 import { Mutex } from '../common/mutex.js';
+import { which } from '../common/process.js';
+import { windowsHarnessCandidates } from '../harness/windows-executables.js';
 import { creationTimestamp, parseDateTime, formatIsoWithOffset, formatShortTime } from '../common/time.js';
 import { ENGINE_VERSION, detectInstallation } from '../common/version.js';
 import { appendCommitment } from '../book/edit.js';
@@ -54,6 +56,9 @@ import { VoiceCalls, type VoiceAvailabilityReport, type VoiceMediaInput } from '
 import { migrateLegacyRequests } from '../chats/migration.js';
 import type { Project } from '../project/workspace.js';
 import { checkHarnessVersion, updateHarness } from '../harness/maintenance.js';
+import { functionalCheck } from '../harness/preparation.js';
+import type { HarnessInspection } from '../harness/types.js';
+import { verifyHarness } from '../onboarding/verify-harness.js';
 import { HARNESS_PLUGINS, harnessName } from '../harness/registry.js';
 import { HarnessSessions, type SessionClientLaunch, type SessionEntryView } from '../harness/sessions.js';
 import { isOutstandingReceipt, receiptLine, TaskControlStore, type TaskControlOperation, type TaskControlOrigin, type TaskControlOutcome, type TaskStatusView } from './task-control.js';
@@ -101,7 +106,7 @@ import type { TaskChats } from '../chats/task-chats.js';
 import type { ComposedSegment } from '../ui/composer.js';
 import { completeWithDefaults, resolveRoute, routeWithDefaults, type RouteResolution, type RoutingContext } from './routing.js';
 import { describeModel, formatModelContent, formatModelRow, intersectModels, UNCONSTRAINED } from '../book/model.js';
-import { harnessVariantOf } from '../tools/model.js';
+import { harnessVariantOf, toolRuntime } from '../tools/model.js';
 import type {
     ActivityView,
     AgentView,
@@ -5725,8 +5730,8 @@ export class Agenda {
             const profile = profilePrefix + randomUUID();
             const variable = 'PTBK_TOOL_' + shortHash(target.tool.name, 16).toUpperCase() + '_API_KEY';
             const tool: HarnessToolRecord = method === 'account'
-                ? { ...target.tool, authentication: 'NATIVE', apiKey: undefined, accountProfile: profile }
-                : { ...target.tool, authentication: 'API_KEY', apiKey: '${{ env.' + variable + ' }}', accountProfile: undefined };
+                ? { ...target.tool, isEnabled: true, authentication: 'NATIVE', apiKey: undefined, accountProfile: profile }
+                : { ...target.tool, isEnabled: true, authentication: 'API_KEY', apiKey: '${{ env.' + variable + ' }}', accountProfile: undefined };
             const env = instanceEnvironment(target.plugin, tool, key ? { name: variable, value: key, source: '.env' } : undefined, this.options.env);
             return { projectRoot: this.options.project.root, tool, env, executablePath: target.context.executablePath };
         };
@@ -5737,7 +5742,7 @@ export class Agenda {
         };
         const saveCredentials = async (target: AiToolTarget, context: import('../harness/types.js').HarnessContext, key?: string, verified = true): Promise<void> => {
             const tool = context.tool!;
-            const changes = { authentication: tool.authentication, accountProfile: tool.accountProfile ?? null,
+            const changes = { ...(verified ? { enable: true as const } : {}), authentication: tool.authentication, accountProfile: tool.accountProfile ?? null,
                 apiKeyEnv: tool.authentication === 'API_KEY' ? parseEnvironmentReference(tool.apiKey)! : null };
             const operation: ToolOperationRequest['operation'] = target.configured
                 ? { kind: 'modify', name: target.tool.name, changes }
@@ -5753,21 +5758,72 @@ export class Agenda {
         return {
             targets: async () => {
                 const records = this.pool.allInstances();
-                const plugins = [...HARNESS_PLUGINS].sort((a, b) => {
-                    const at = records.findIndex(tool => tool.variant === a.variant); const bt = records.findIndex(tool => tool.variant === b.variant);
-                    return (at < 0 ? Infinity : at) - (bt < 0 ? Infinity : bt);
+                // The v1 App identifies adapter variants, not individual records. Prefer enabled hosted credentials over
+                // a local connection of the same variant; a disabled record must never shadow an enabled one.
+                const selected = HARNESS_PLUGINS.map(plugin => {
+                    const matching = records.filter(tool => tool.variant === plugin.variant);
+                    const enabled = matching.filter(tool => tool.isEnabled);
+                    const record = enabled.find(tool => tool.authentication !== 'NONE' && !tool.inferenceRuntime)
+                        ?? enabled[0] ?? matching.find(tool => tool.authentication !== 'NONE' && !tool.inferenceRuntime) ?? matching[0];
+                    return { plugin, record };
+                });
+                selected.sort((a, b) => {
+                    const order = (record: HarnessToolRecord | undefined): number => record ? records.indexOf(record) : Infinity;
+                    return order(a.record) - order(b.record);
                 });
                 const targets: AiToolTarget[] = [];
-                for (const plugin of plugins) {
-                    const record = records.find(tool => tool.variant === plugin.variant);
-                    const tool = record ?? nativeSetupTool(plugin, shortHash(this.options.project.root, 24));
+                for (const { plugin, record } of selected) {
+                    const active = record?.isEnabled === true;
+                    const initial = nativeSetupTool(plugin, shortHash(this.options.project.root, 24));
+                    let name = initial.name;
+                    for (let suffix = 2; !record && this.settings.tools.some(tool => tool.name === name); suffix++) name = `${initial.name}-${suffix}`;
+                    const tool = record ?? { ...initial, name };
                     const context = record ? this.pool.context(record.name) : { projectRoot: this.options.project.root, tool, env: this.pool.environment(tool) };
-                    const inspection = (record && this.pool.inspectionOf(record.name)) || await plugin.inspect(context);
-                    const executablePath = inspection.problem === 'unstartable' ? undefined : inspection.executablePath;
+                    if (active && !this.pool.inspectionOf(tool.name)) await this.pool.refresh([tool.name]);
+                    let inspection = active ? this.pool.inspectionOf(tool.name) : undefined;
+                    if (!inspection) {
+                        // Catalog availability is a PATH lookup, never an auth probe or an inference call for an
+                        // adapter the owner chose not to use. Its credentials (including shared host logins) are irrelevant.
+                        const executablePath = process.platform === 'win32' ? (await windowsHarnessCandidates(plugin, context.env).next()).value : await which(plugin.executable, context.env);
+                        inspection = { id: plugin.id, displayName: plugin.displayName, installed: Boolean(executablePath), executablePath,
+                            authenticated: 'unknown', authentication: 'unknown', usable: false, models: [], thinkingLevels: plugin.thinkingLevels,
+                            capabilities: plugin.capabilities, summary: active ? 'Not inspected yet.' : 'Not enabled for this project.', checkedAt: Date.now() } satisfies HarnessInspection;
+                    }
+                    // A catalog candidate has not been launch-verified; explicit sign-in can resolve the runnable path.
+                    const executablePath = active && inspection.problem !== 'unstartable' ? inspection.executablePath : undefined;
                     targets.push({ plugin, tool, context: { ...context, executablePath }, inspection, configured: Boolean(record) });
                 }
                 return targets;
             }, prepare, commit: (target, context, key) => saveCredentials(target, context, key), discard,
+            verify: async (plugin, context, inspection, timeoutMs) => {
+                const tool = context.tool;
+                if (!tool || tool.authentication !== 'NONE') return await verifyHarness(plugin, context, inspection, timeoutMs);
+                // A credential-free connection must never run the hosted default check. For a managed runtime, resolve
+                // the same real local model and transport used by the scheduler; otherwise retain its explicit endpoint.
+                if (!inspection.usable || toolRuntime(tool) === 'official') return { diagnostic: inspection.usable ? 'No credential-free endpoint is configured.' : inspection.summary };
+                if (!tool.inferenceRuntime) {
+                    const call = { plugin, inspection, env: context.env, signal: context.signal, baseUrl: tool.baseUrl, timeoutMs };
+                    const result = await functionalCheck(call);
+                    return result.ok ? { call } : { diagnostic: result.summary };
+                }
+                const defaults = await this.pool.defaults(tool.name);
+                const localRoute = defaults.model && this.pool.localRoute(tool, defaults.model);
+                if (!localRoute) return { diagnostic: 'No usable local model route is available.' };
+                const call = { plugin, inspection, env: context.env, signal: context.signal, ...defaults, localRoute, timeoutMs };
+                const result = await functionalCheck(call);
+                return result.ok ? { call } : { diagnostic: result.summary };
+            },
+            onConfigurationChange: listener => {
+                // Config edits may originate in the Console, CLI or Git, not only this App. Emit the same event for
+                // each affected adapter so a long-lived Home page drops obsolete requests without another login/check.
+                const fingerprint = () => new Map(HARNESS_PLUGINS.map(plugin => [plugin.id, JSON.stringify((this.pool?.allInstances() ?? []).filter(tool => tool.variant === plugin.variant))]));
+                let before = fingerprint();
+                return this.onChange(() => {
+                    const after = fingerprint();
+                    for (const [id, value] of after) if (value !== before.get(id)) listener(id);
+                    before = after;
+                });
+            },
             onFailure: listener => this.pool.onAuthenticationFailure(listener),
             verified: async target => { this.pool.authenticated(target.context); await this.recheckTools(); this.resumeAiToolChats(aiToolId(target.plugin.id)); },
             signOut: async target => {

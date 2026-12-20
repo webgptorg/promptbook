@@ -34,7 +34,10 @@ export type OnboardingDraft = {
     /** Inferred with the project name from the current brief, not from the owner's UI locale. */
     readonly projectLanguage?: ProjectLanguage | null;
     readonly fileIds?: readonly string[];
+    /** The accepted selection until preparation; afterwards only routes verified for the initial project setup. */
     readonly harnesses?: readonly string[];
+    /** After preparation, all still-selected hosted tools and the ready local choice, in the accepted order. */
+    readonly selectedHarnesses?: readonly string[];
     /** Primary working route for bootstrap. Also reads drafts created by the original single-model picker. */
     readonly localModel?: LocalModelSelection;
     /** Exact artifacts accepted with the displayed storage estimates, retained across a service restart. */
