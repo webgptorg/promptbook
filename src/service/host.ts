@@ -496,6 +496,7 @@ export class ServiceHost {
             web: {
                 walletLive, browserLive,
                 api: appApi,
+                pwaProjectName: () => api.projectDisplayName(),
                 documents: async (request, actor) => {
                     const desktop = await computerDocument(request);
                     if (desktop) return actor.role === 'owner' ? desktop : new Response('Only the engine owner can access its desktop.', { status: 403, headers: { 'cache-control': 'no-store' } });

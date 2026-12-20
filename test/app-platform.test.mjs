@@ -128,8 +128,8 @@ test('the packaged access pages let members reopen a pending passkey prompt', as
 });
 
 test('UI loader paths: a bundle never occupies the engine’s own paths', () => {
-    for (const path of ['/api', '/api/v1', '/api/v1/engine', '/auth', '/auth/sign-in', '/setup', '/setup/options', '/.well-known', '/.well-known/acme-challenge/x', '/_ptbk/harness-terminal', '/_ptbk/harness-terminal/xterm.js']) assert.equal(isEngineOwnedPath(path), true, path);
-    for (const path of ['/', '/index.html', '/agents/1', '/assets/index-abcdefgh.js', '/apis', '/setups', '/authors']) assert.equal(isEngineOwnedPath(path), false, path);
+    for (const path of ['/api', '/api/v1', '/api/v1/engine', '/auth', '/auth/sign-in', '/setup', '/setup/options', '/.well-known', '/.well-known/acme-challenge/x', '/_ptbk/harness-terminal', '/_ptbk/harness-terminal/xterm.js', '/manifest.webmanifest', '/pwa', '/pwa/icon-192-v1.png']) assert.equal(isEngineOwnedPath(path), true, path);
+    for (const path of ['/', '/index.html', '/agents/1', '/assets/index-abcdefgh.js', '/apis', '/setups', '/authors', '/manifest.webmanifest.bak', '/pwa-other']) assert.equal(isEngineOwnedPath(path), false, path);
 });
 
 test('UI loader without a bundle: the engine page in the security panel, nothing served, private state', async (t) => {
@@ -180,6 +180,8 @@ test('UI loader serving: listed files only, SPA fallback for documents, cache he
         ['/missing.js', {}],
         ['/', { method: 'POST', accept: 'text/html' }],
         ['/manifest.json', {}],
+        ['/manifest.webmanifest', { accept: 'text/html' }],
+        ['/pwa/icon-192-v1.png', { accept: 'text/html' }],
         ['/api/v1/engine', { accept: 'text/html' }],
         ['/auth/probe', { accept: 'text/html' }],
         ['/.well-known/probe', { accept: 'text/html' }],

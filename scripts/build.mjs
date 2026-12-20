@@ -36,6 +36,8 @@ if ((await stat(nativePayload).catch(() => undefined))?.isDirectory()) {
 } else if (process.env.PTBK_REQUIRE_NATIVE_HELPER === '1') {
     throw new Error('The published engine requires its matching prebuilt Computer Control native helper.');
 }
+// Project launcher icons are engine-owned and shipped even without a verified UI bundle.
+await cp(join(root, 'src', 'app', 'web', 'pwa-assets'), join(dist, 'app', 'web', 'pwa-assets'), { recursive: true });
 // The authenticated first-run terminal uses the same xterm build as the desktop client.
 for (const file of ['lib/xterm.js', 'css/xterm.css', 'LICENSE']) {
     const name = file === 'LICENSE' ? 'xterm-LICENSE' : file.split('/').at(-1);

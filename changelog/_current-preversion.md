@@ -1,3 +1,5 @@
+- Install a paired project from the browser as a fullscreen web app with its actual project display name and opaque, maskable Promptbook launcher icons. Project names stay behind the existing passkey session.
+
 - Keep configured AI harnesses through temporary provider failures and exhausted limits, finish setup without waiting, use compatible available alternatives, and show retry deadlines instead of requesting sign-in. Preserve explicit MODEL requirements and resumable work.
 
 - Prevent routing deadlocks: independently resolve compatible execution defaults for Fixer repairs and for named agents when Router is unavailable, let an incomplete Router bootstrap without routing itself, recover old dormant assignment locks without disturbing active or checkpointed runs, and explain/recheck outstanding routing waits. Preserve explicit MODEL constraints and task eligibility.
