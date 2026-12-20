@@ -40,7 +40,8 @@ export class ProjectHarnessRecovery {
     private current(): Attempt | undefined {
         const target = this.target();
         if (!target) { this.stop(); return undefined; }
-        if (this.active && JSON.stringify(this.active.target.tool) === JSON.stringify(target.tool)) return this.active;
+        if (this.active && JSON.stringify(this.active.target.tool) === JSON.stringify(target.tool)
+            && this.active.target.context.executablePath === target.context.executablePath) return this.active;
         this.stop();
         const attempt: Attempt = { target, abort: new AbortController(), deferred: false };
         this.active = attempt;

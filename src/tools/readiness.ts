@@ -81,6 +81,7 @@ export function toolFields(project: Project, tool: ToolRecord, env: NodeJS.Proce
         };
     }
     const credential = pool?.credential(tool);
+    const inspection = process.platform === 'win32' ? pool?.inspectionOf(tool.name) : undefined;
     return {
         authentication: tool.authentication,
         ...(tool.apiKey ? { apiKey: `${tool.apiKey}${tool.authentication === 'API_KEY' ? (credential ? ` (${describeCredentialSource(credential)})` : '') : ` (inactive metadata: ${tool.authentication} authentication)`}` } : {}),
@@ -89,6 +90,8 @@ export function toolFields(project: Project, tool: ToolRecord, env: NodeJS.Proce
         // The saved choice itself (absent: the default), so management forms preserve an explicit one.
         ...(tool.baseUrl ? { baseUrl: tool.baseUrl } : {}),
         ...(tool.inferenceRuntime ? { inferenceRuntime: tool.inferenceRuntime } : {}),
+        ...(inspection?.executablePath ? { resolvedExecutable: inspection.executablePath } : {}),
+        ...(inspection?.version ? { installedVersion: inspection.version } : {}),
     };
 }
 
@@ -208,7 +211,7 @@ export function toolInventory(input: ToolInventoryInput): ToolsView {
             recheckAt = inspection?.usable ? undefined : inspection?.recheckAt;
             nextAction = inspection?.usable
                 ? undefined
-                : tool.authentication === 'NATIVE' && inspection?.installed && inspection.authenticated === false
+                : tool.authentication === 'NATIVE' && inspection?.problem === 'signed-out'
                   ? nativeSignInAction(tool, inspection.nextAction)
                   : inspection?.nextAction;
         } else if (tool.type === 'INFERENCE_RUNTIME') {

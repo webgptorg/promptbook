@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readJsonIfExists, writeJsonAtomic } from '../common/fs.js';
 import { which } from '../common/process.js';
+import { windowsHarnessCandidates } from '../harness/windows-executables.js';
 import { redact } from '../common/redact.js';
 import { HarnessPool } from '../engine/harnesses.js';
 import { functionalCheck, localCapabilityChecks, type CapabilityCheck, type FunctionalCheck, type PreparatoryCall } from '../harness/preparation.js';
@@ -144,7 +145,7 @@ export async function discoverLocalSetup(env: NodeJS.ProcessEnv, tools: readonly
         ),
         Promise.all(
             HARNESS_PLUGINS.filter((plugin) => plugin.endpoints.localConnection).map(async (plugin) => {
-                const executablePath = await which(plugin.executable, env);
+                const executablePath = process.platform === 'win32' ? (await windowsHarnessCandidates(plugin, env).next()).value : await which(plugin.executable, env);
                 return { variant: plugin.variant as HarnessVariant, displayName: plugin.displayName, ...(executablePath ? { executablePath } : {}), runtimes: Object.keys(plugin.endpoints.localConnection!.runtimes) as InferenceRuntimeVariant[] };
             }),
         ),
@@ -407,6 +408,7 @@ function evidenceKey(call: PreparatoryCall): string | undefined {
     const route = call.localRoute;
     if (!route?.model?.digest || !route.runtimeVersion || !call.inspection.version) return undefined;
     const identity = [CAPABILITY_CHECKS_VERSION, call.plugin.id, call.inspection.version, route.runtime, route.runtimeVersion, route.resourceKey, route.model.id, route.model.digest, route.model.quantization ?? null, call.thinkingLevel ?? null];
+    if (process.platform === 'win32') identity.push(call.inspection.executablePath ?? null);
     return createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0, 32);
 }
 

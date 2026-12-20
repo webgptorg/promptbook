@@ -414,14 +414,16 @@ jobs:
                 $target = Join-Path $env:USERPROFILE 'ptbk-projects\my-first-project'
                 if (-not (Test-Path -LiteralPath $target -PathType Container)) { throw 'The safe default project was not prepared.' }
                 if (Get-ChildItem -LiteralPath $target -Force) { throw 'The prepared project must remain empty.' }
-                if (-not [IO.File]::Exists($occupied)) { throw 'The existing or future npm launcher path must remain a file.' }
                 if ($kind -eq 'legacy' -and [IO.File]::ReadAllText($occupied) -ne 'legacy user file') { throw 'The legacy file was replaced.' }
+                if ($kind -ne 'legacy' -and (Test-Path -LiteralPath $occupied)) { throw 'A managed install wrote to the configured npm prefix.' }
               }
-              $hash = (Get-FileHash -LiteralPath $occupied).Hash
-              powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\installer\windows\bootstrap.ps1 -PromptbookVersion $env:PTBK_VERSION -ProjectsRoot (Join-Path $env:USERPROFILE 'ptbk\project') -NoLaunch
-              if ($LASTEXITCODE -ne 4) { throw 'An explicitly selected blocked root must fail instead of moving elsewhere.' }
-              if ((Get-FileHash -LiteralPath $occupied).Hash -ne $hash) { throw 'Explicit-path validation changed the occupied file.' }
-              $global:LASTEXITCODE = 0
+              if ($kind -eq 'legacy') {
+                $hash = (Get-FileHash -LiteralPath $occupied).Hash
+                powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\installer\windows\bootstrap.ps1 -PromptbookVersion $env:PTBK_VERSION -ProjectsRoot (Join-Path $env:USERPROFILE 'ptbk\project') -NoLaunch
+                if ($LASTEXITCODE -ne 4) { throw 'An explicitly selected blocked root must fail instead of moving elsewhere.' }
+                if ((Get-FileHash -LiteralPath $occupied).Hash -ne $hash) { throw 'Explicit-path validation changed the occupied file.' }
+                $global:LASTEXITCODE = 0
+              }
             }
           } finally {
             $env:USERPROFILE = $originalHome
@@ -434,8 +436,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $target | Out-Null
           git config --global user.name 'Fixture Tester'
           git config --global user.email 'fixture@example.test'
-          # npm.cmd explicitly: plain `npm` may resolve to npm.ps1, which the execution policy can block.
-          $ptbk = Join-Path (npm.cmd prefix --global).Trim() 'ptbk.cmd'
+          $ptbk = Join-Path $env:LOCALAPPDATA 'Promptbook\terminal\bin\ptbk.cmd'
           & $ptbk init --path $target --non-interactive --installation global --no-harness --no-start --raw
           if ($LASTEXITCODE -notin 0, 3) { throw "ptbk init exited with $LASTEXITCODE" }
           if (-not (Test-Path -LiteralPath (Join-Path $target 'ptbk.json'))) { throw 'init did not configure the handed-off folder' }

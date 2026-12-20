@@ -5,6 +5,7 @@ import { formatShortTime } from '../common/time.js';
 import { enabledHarnessTools, type EffectiveSettings } from '../project/config.js';
 import { harnessPlugin } from '../harness/registry.js';
 import { baseInspection } from '../harness/shared.js';
+import { windowsHarnessRegistrationKey } from '../harness/windows-executables.js';
 import type { HarnessContext, HarnessInspection, HarnessPlugin } from '../harness/types.js';
 import { describeCredentialSource, parseEnvironmentReference, readDotEnv, resolveVariable, type DotEnv, type ResolvedReference } from '../tools/environment.js';
 import { knownLocalModel, LOCAL_COMBINATIONS } from '../inference/catalog.js';
@@ -137,7 +138,7 @@ export class HarnessPool {
     private readonly inspections = new Map<string, HarnessInspection>();
     /** Per-pool secret key keeps cache identities private to this runtime, never diagnostic or persisted. */
     readonly #identityKey = randomBytes(32);
-    private readonly inspectedConfig = new Map<string, string>();
+    private readonly inspectedConfig = new Map<string, { readonly fingerprint: string; readonly windowsBinding?: string }>();
     private readonly unavailable = new Map<string, UnavailableMark>();
     private readonly modelCache = new Map<string, { identity: string; models: Promise<string[]>; resolved?: string[] }>();
     private dotEnv: DotEnv = { exists: false, text: '', assignments: [] };
@@ -201,7 +202,9 @@ export class HarnessPool {
     /** Inspection context of an instance (by name) or of a variant's selected instance. */
     public context(nameOrVariant: string, signal?: AbortSignal): HarnessContext {
         const tool = this.instance(nameOrVariant) ?? this.select(nameOrVariant) ?? this.instances(nameOrVariant)[0];
-        return { projectRoot: this.projectRoot, env: tool ? this.environment(tool) : { ...this.env }, tool, signal };
+        const inspection = tool ? this.inspectionOf(tool.name) : undefined;
+        const executablePath = inspection?.problem === 'unstartable' ? undefined : inspection?.executablePath;
+        return { projectRoot: this.projectRoot, env: tool ? this.environment(tool) : { ...this.env }, tool, signal, executablePath };
     }
 
     /** Runtime-only connection identity shared by readiness, model catalogs and provider failure backoff. */
@@ -243,7 +246,7 @@ export class HarnessPool {
             // An explicit credential-free custom endpoint: no login and no key; its catalog stays unknown.
             const { inspection } = await baseInspection(plugin, context);
             if (!plugin.endpoints.custom) return { ...inspection, usable: false, summary: `${plugin.displayName} does not support a custom base URL (baseUrl ${tool.baseUrl}).`, problem: 'unsupported', nextAction: `Use a harness that supports custom endpoints, or remove ${tool.name}.` };
-            if (!inspection.installed) return inspection;
+            if (!inspection.installed || inspection.problem === 'unstartable') return inspection;
             return { ...inspection, authenticated: true, authentication: 'local', usable: true, summary: `Ready (credential-free endpoint ${runtime}${inspection.version ? `, v${inspection.version}` : ''}; locality is not verified).` };
         }
         if ((runtime === 'local' && !plugin.endpoints.local) || (runtime !== 'local' && runtime !== 'official' && !plugin.endpoints.custom)) {
@@ -263,7 +266,7 @@ export class HarnessPool {
         if (tool.authentication === 'API_KEY') {
             const { inspection } = await baseInspection(plugin, context);
             if (!plugin.apiKeyVariable) return { ...inspection, usable: false, authenticated: false, summary: `${plugin.displayName} does not support explicit API-key authentication in ptbk.`, problem: 'unsupported', nextAction: 'Use authentication NATIVE for this harness.' };
-            if (!inspection.installed) return inspection;
+            if (!inspection.installed || inspection.problem === 'unstartable') return inspection;
             const credential = this.credential(tool);
             if (!credential?.value) {
                 return { ...inspection, usable: false, authenticated: false, authentication: 'none', summary: `API key: ${credential ? describeCredentialSource(credential) : 'apiKey reference missing'}.`, problem: 'signed-out', nextAction: `Set the key without echoing it: ptbk tool modify ${tool.name} --api-key-stdin` };
@@ -295,7 +298,7 @@ export class HarnessPool {
             return { ...inspection, usable: false, authentication: 'local', summary: `${plugin.displayName} is not verified with ${runtimeVariantLabel(runtimeRecord.variant)} local connections.`, problem: 'unsupported', nextAction: `Use a supported combination (${Object.keys(connection.runtimes).map((variant) => runtimeVariantLabel(variant as InferenceRuntimeToolRecord['variant'])).join(', ')}).` };
         }
         if (tool.authentication !== 'NONE') return { ...inspection, usable: false, authentication: 'local', summary: `A managed local connection is credential-free; ${tool.name} is set to ${tool.authentication}, which is never converted silently.`, problem: 'unsupported', nextAction: `ptbk tool modify ${tool.name} --authentication NONE` };
-        if (!inspection.installed) return { ...inspection, authentication: 'local' };
+        if (!inspection.installed || inspection.problem === 'unstartable') return { ...inspection, authentication: 'local' };
         return { ...inspection, authenticated: true, authentication: 'local', usable: true, summary: `Installed${inspection.version ? ` (v${inspection.version})` : ''}; credential-free local connection.` };
     }
 
@@ -390,6 +393,7 @@ export class HarnessPool {
         // Runtime services change quickly (downloads, restarts): observed on their own short schedule, read-only.
         const runtimeNames = new Set([...this.runtimes.records().filter((tool) => tool.isEnabled).map((tool) => tool.name), ...names.flatMap((name) => this.instance(name)?.inferenceRuntime ?? [])]);
         await this.runtimes.refresh([...runtimeNames], force);
+        const windowsBindings = new Map<string, Promise<string>>();
         await Promise.all(
             names.map(async (name) => {
                 const tool = this.instance(name) ?? this.instances(name)[0];
@@ -397,8 +401,15 @@ export class HarnessPool {
                 const plugin = harnessPlugin(harnessPluginId(tool.variant));
                 if (!plugin) return;
                 const existing = this.inspections.get(tool.name);
+                const previous = this.inspectedConfig.get(tool.name);
                 const fingerprint = this.inspectionFingerprint(tool);
-                if (!force && existing && this.inspectedConfig.get(tool.name) === fingerprint && Date.now() - existing.checkedAt < INSPECTION_TTL_MS) return;
+                let windowsBinding: string | undefined;
+                if (process.platform === 'win32') {
+                    const read = windowsBindings.get(plugin.id) ?? windowsHarnessRegistrationKey(plugin, this.env);
+                    windowsBindings.set(plugin.id, read);
+                    windowsBinding = await read;
+                }
+                if (!force && existing && previous?.fingerprint === fingerprint && previous.windowsBinding === windowsBinding && Date.now() - existing.checkedAt < INSPECTION_TTL_MS) return;
                 // Model discovery also depends on installed CLI/readiness state, even when the connection is unchanged.
                 this.modelCache.delete(tool.name);
                 try {
@@ -419,7 +430,7 @@ export class HarnessPool {
                         checkedAt: Date.now(),
                     });
                 }
-                this.inspectedConfig.set(tool.name, fingerprint);
+                this.inspectedConfig.set(tool.name, { fingerprint, windowsBinding });
             }),
         );
     }
@@ -429,7 +440,7 @@ export class HarnessPool {
         const inspection = this.inspections.get(name);
         const mark = this.unavailable.get(name);
         const tool = this.instance(name);
-        if (!inspection || !tool || this.inspectedConfig.get(name) !== this.inspectionFingerprint(tool)) return undefined;
+        if (!inspection || !tool || this.inspectedConfig.get(name)?.fingerprint !== this.inspectionFingerprint(tool)) return undefined;
         if (mark && mark.identity === this.fingerprint(tool) && mark.until > Date.now()) return { ...inspection, usable: false, summary: `${mark.reason} (rechecked after ${formatShortTime(mark.until)})`, problem: mark.kind === 'authentication' ? 'signed-out' : 'error', ...(mark.kind === 'authentication' ? { authenticated: false as const } : {}), nextAction: mark.kind === 'quota' ? 'Wait for the reset, or enable another instance of this variant as a fallback.' : inspection.nextAction, ...(mark.kind === 'quota' || mark.kind === 'technical' ? { recheckAt: mark.until } : {}) };
         if (mark) this.unavailable.delete(name);
         return tool.inferenceRuntime ? this.localReadiness(tool, inspection) : inspection;

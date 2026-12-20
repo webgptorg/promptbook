@@ -4,6 +4,7 @@ import { traceBasenameOf } from '../tasks/identity.js';
 import { spawn } from 'node:child_process';
 import type { SessionClientLaunch, SessionEntryView } from '../harness/sessions.js';
 import { errorMessage } from '../common/errors.js';
+import { resolveInvocation } from '../common/process.js';
 import { stringWidth, terminalSafe } from './ansi.js';
 import { clockTime, formatShortTime } from '../common/time.js';
 import { keepAwakeModeLabel } from './keep-awake.js';
@@ -629,8 +630,16 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
         let outcome = '';
         await outside(async () => {
             process.stdout.write(`\n${client.returnHint}\n\n`);
+            const env = { ...process.env, ...client.env };
+            const invocation = process.platform === 'win32'
+                ? await resolveInvocation(client.command, client.args, env)
+                : { file: client.command, args: [...client.args], windowsVerbatimArguments: false };
+            if (!invocation) {
+                outcome = 'The native client executable is unavailable. Recheck the tool on the engine host.';
+                return undefined;
+            }
             outcome = await new Promise<string>((resolve) => {
-                const child = spawn(client.command, [...client.args], { cwd: client.cwd, env: { ...process.env, ...client.env }, stdio: 'inherit' });
+                const child = spawn(invocation.file, invocation.args, { cwd: client.cwd, env, stdio: 'inherit', windowsVerbatimArguments: invocation.windowsVerbatimArguments });
                 const renew = (): void => void source.action('session-renew', { handle, holder, ...(child.pid ? { clientPid: child.pid } : {}) }).catch(() => undefined);
                 renew();
                 const renewal = setInterval(renew, SESSION_RENEW_MS);
