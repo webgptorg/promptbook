@@ -7,6 +7,7 @@ import type { AccessStore, AccessTicket, Actor, NewPasskey, StoredPasskey } from
 import { OwnerSetupRefused, SESSION_ABSOLUTE_TIMEOUT_MS } from './access.js';
 import { cloudOwnerMarker, DigitalOceanOwner } from './digitalocean-owner.js';
 import type { SecureConnectionInfo } from './tls.js';
+import { isEnginePwaPath, PWA_MANIFEST_PATH, pwaIcon, pwaManifest } from './pwa.js';
 
 /**
  * The session cookie: `__Host-` (Secure, Path=/, no Domain), HttpOnly and SameSite=Strict.
@@ -169,6 +170,8 @@ export type GatewayOptions = {
     readonly api: (request: Request, actor: Actor) => Promise<Response>;
     /** Documents and UI files for a signed-in member (the UI bundle or the plain engine page). */
     readonly documents: (request: Request, actor: Actor) => Promise<Response>;
+    /** The installed project’s current display name; unavailable until project initialization is complete. */
+    readonly pwaProjectName?: () => Promise<string>;
     readonly audit?: (event: GatewayAuditEvent) => void;
     readonly log?: (text: string, level: 'info' | 'warning' | 'error') => void;
 };
@@ -227,6 +230,17 @@ export class Gateway {
         const client = this.client(request, connection);
         const token = sessionToken(request.headers.get('cookie'));
         const actor = token ? this.options.access.authenticate(token, client) : undefined;
+
+        // Native installation metadata is engine-owned and cannot be shadowed by a UI bundle or SPA fallback.
+        if (isEnginePwaPath(path)) {
+            if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
+            if (path === PWA_MANIFEST_PATH) {
+                if (!actor) return contractProblem('unauthenticated');
+                if (!this.options.pwaProjectName) return contractProblem('not-found');
+                return pwaManifest(request, await this.options.pwaProjectName());
+            }
+            return (await pwaIcon(request, path)) ?? contractProblem('not-found');
+        }
 
         if (path.startsWith(GATEWAY_ASSET_PATH) && request.method === 'GET') return await this.asset(path.slice(GATEWAY_ASSET_PATH.length));
         if ((path === '/setup/digitalocean' || path === '/setup/digitalocean/callback') && request.method === 'GET') {

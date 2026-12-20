@@ -1,3 +1,5 @@
+- Install a paired project from the browser as a fullscreen web app with its actual project display name and opaque, maskable Promptbook launcher icons. Project names stay behind the existing passkey session.
+
 - Keep the attended App-paired initializer open until the owner has registered a passkey and reached the authenticated project wizard. Renew the 30-minute setup link and QR code in the same terminal on expiry; leave explicit machine-readable and one-shot commands unchanged.
 
 - Let an operator prioritize the pending engine update in Settings. It takes the next safe maintenance slot after active work finishes and keeps the configured update policy.

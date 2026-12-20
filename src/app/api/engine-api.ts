@@ -1061,11 +1061,21 @@ export class EngineApi {
         return { id: session.id, memberId: session.memberId, current: session.id === actor.sessionId, client: session.client, passkeyId: session.passkeyId, createdAt: session.createdAt, lastSeenAt: session.lastSeenAt, expiresAt: session.expiresAt };
     }
 
+    /** The project name shared by the API, settings and web app installation metadata. */
+    private projectName(state: EngineApiState): string {
+        return (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? projectSetupCopy.name)).slice(0, 128) || 'Promptbook project';
+    }
+
+    /** Reads the same current display name as GET /engine, including a rename in App Settings. */
+    public async projectDisplayName(): Promise<string> {
+        return this.projectName(await this.state());
+    }
+
     /** The engine settings the API exposes. */
     private settings(state: EngineApiState, access: AccessStore): Record<string, unknown> {
         const { policy, pinnedVersion } = engineUpdateStatus(this.deps.agenda?.engineUpdate);
         return {
-            name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? projectSetupCopy.name)).slice(0, 128) || 'Promptbook project',
+            name: this.projectName(state),
             defaultAgentVisibility: state.settings.defaultAgentVisibility ?? 'private',
             updatePolicy: { policy, pinnedVersion },
             dashboardRemovals: access.dashboardRemovals,
@@ -1260,7 +1270,7 @@ export class EngineApi {
         revokeMyOtherSessions: async ({ actor, access }) => ok({ revoked: await access.revokeSessions((session) => session.memberId === actor.memberId && session.id !== actor.sessionId) }),
         getEngine: async ({ state, actor }) =>
             ok({
-                name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? projectSetupCopy.name)).slice(0, 128) || 'Promptbook project',
+                name: this.projectName(state),
                 engineId: this.deps.engineId() ?? null,
                 hostname: actor === DESKTOP_OWNER ? 'desktop.localhost' : this.deps.hostname() ?? 'engine.invalid',
                 dashboardUrl: actor === DESKTOP_OWNER ? 'https://projects.localhost/' : this.deps.dashboardUrl() ?? null,

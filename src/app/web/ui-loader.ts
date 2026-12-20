@@ -9,6 +9,7 @@ import { APP_BUILD_PROFILE, BUILTIN_STAGING_POLICY, CONFORMANCE_BUILD, uiTrustDe
 import { createPrivateFile, ensurePrivateDirectory, readPrivateFile, writePrivateFile } from '../files.js';
 import { httpsRequest, type TestTlsOptions } from '../net.js';
 import type { ContractResponse } from '../../vendor/app-platform.js';
+import { isEnginePwaPath } from './pwa.js';
 
 /**
  * The contract's protocol and release tooling as this module uses them (the vendored bundle is untyped JavaScript).
@@ -191,6 +192,7 @@ const HASHED_ASSET = /^assets\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+-[A-Za-z0-9_
  * @private App UI loader
  */
 export function isEngineOwnedPath(path: string): boolean {
+    if (isEnginePwaPath(path)) return true;
     const prefixes = [...(api.ENGINE_RESERVED_PATHS as readonly string[]), `${api.ENGINE_API_PREFIX as string}/`, HARNESS_TERMINAL_PATH];
     return prefixes.some((prefix) => {
         const bare = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
