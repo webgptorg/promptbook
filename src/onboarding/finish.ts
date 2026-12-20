@@ -73,7 +73,7 @@ export async function initializeStaged(
     }, {
         projectRoot: built.root,
         prepared: { projectId: draft.engineId, title: draft.title!, projectLanguage: draft.projectLanguage, segments: await uploads.segments(draft.intent ?? '', draft.fileIds ?? []), apiHarnesses, local, localDownload: draft.localModel?.download,
-            selectedHostedHarnesses: draft.selectedHarnesses?.filter(id => id !== LOCAL_MODELS), incompleteHarnesses },
+            deferredHarnesses: draft.deferredHarnesses, selectedHostedHarnesses: draft.selectedHarnesses?.filter(id => id !== LOCAL_MODELS), incompleteHarnesses },
     });
     if (result.outcome !== 'ready' || !result.firstTask) {
         throw new PtbkError(result.unresolved[0] ?? 'The project did not pass its setup checks.', { kind: 'setup' });
@@ -144,7 +144,7 @@ export async function finishOnboarding(input: {
     await ensureKnownProject(target, env);
     await launchDaemon(target, { cli: {}, persistent: input.persistent, env });
     await discardPreparedApiKeys(staging.root);
-    await save({ step: 'done', intent: undefined, projectLanguage: undefined, fileIds: undefined, harnesses: undefined, selectedHarnesses: undefined, localModel: undefined, localModels: undefined, readyLocalModels: undefined, error: undefined });
+    await save({ step: 'done', intent: undefined, projectLanguage: undefined, fileIds: undefined, harnesses: undefined, deferredHarnesses: undefined, selectedHarnesses: undefined, localModel: undefined, localModels: undefined, readyLocalModels: undefined, error: undefined });
     await unregisterPersistence(staging).catch(() => undefined);
     await rm(input.uploads.directory, { force: true, recursive: true }).catch(() => undefined);
     await rm(dirname(built.root), { force: true, recursive: true }).catch(() => undefined);

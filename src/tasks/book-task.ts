@@ -2,7 +2,7 @@ import { parseInterval } from '../common/duration.js';
 import { sha256 } from '../common/fs.js';
 import { formatIsoWithOffset, parseDateTime } from '../common/time.js';
 import { appendCommitment, replaceCommitments, setControlCommitment } from '../book/edit.js';
-import { formatModelRow, modelOfDocument, parseModelRow, type ModelConstraint } from '../book/model.js';
+import { formatModelContent, formatModelRow, modelOfDocument, parseModelRow, type ModelConstraint } from '../book/model.js';
 import { commitmentsOf, parseBook, singleValue, type BookDocument } from '../book/parse.js';
 import { nameKey, nameReference, type Task, type TaskDiagnostic } from './model.js';
 import { parsePriority } from './priority.js';
@@ -223,6 +223,28 @@ function taskModel(document: BookDocument, single: (keyword: string) => string |
     }
     diagnostics.push({ line, message: `${legacy.join(', ')} are former controls; \`MODEL ${row.row}\` replaces them (the project migration converts them).`, severity: 'warning' });
     return { constraint: { rows: [parseModelRow(row.row).row!], explicit: true }, legacy: true };
+}
+
+/**
+ * Router records the original task MODEL alongside its concrete preference. Existing concrete MODELs without
+ * provenance stay binding; changing that MODEL manually invalidates this preference, preserving operator edits.
+ * @private task routing
+ */
+export const ROUTER_MODEL_NOTE = 'ptbk-router-model: ';
+
+/** Recover the original task constraint only from the last Router assignment note matching its current MODEL.
+ * @private task routing
+ */
+export function originalRoutingModel(task: Pick<Task, 'routing' | 'notes'>): ModelConstraint | undefined {
+    const note = task.notes.filter((note) => note.startsWith(ROUTER_MODEL_NOTE)).at(-1);
+    if (!note) return undefined;
+    try {
+        const value = JSON.parse(note.slice(ROUTER_MODEL_NOTE.length)) as { selected?: unknown; requirement?: unknown; explicit?: unknown };
+        if (value.selected !== formatModelContent(task.routing.model) || typeof value.requirement !== 'string' || typeof value.explicit !== 'boolean') return undefined;
+        const parsed = value.requirement.split('\n').map(parseModelRow);
+        if (!parsed.length || parsed.some((row) => !row.row || row.problems.length)) return undefined;
+        return { rows: parsed.map((row) => row.row!), explicit: value.explicit };
+    } catch { return undefined; }
 }
 
 /**

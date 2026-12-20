@@ -223,7 +223,7 @@ export async function prepareCoreAgents(
                 .winners('agent')
                 .filter((entry) => entry.kind === 'agent' && entry.tier !== 4 && entry.normalized !== nameKey(agent.name))
                 .map((entry) => formatAgentReference(entry.name));
-            const input: CoreBookInput = { teammates, ...(agent.name === ROUTER_NAME ? { routerModel: await options.routerModel?.() } : {}) };
+            const input: CoreBookInput = { teammates, ...(agent.name === ROUTER_NAME ? { routerModel: await options.routerModel?.(), routerModelIsPreference: true } : {}) };
             const content = agent.content(input);
             await ensureDirectory(join(root, agentsDirectory, '.core'));
             await writeFile(path, content, { flag: 'wx' });
@@ -232,12 +232,15 @@ export async function prepareCoreAgents(
             continue;
         }
         const known = baselines[agent.file];
-        const input: CoreBookInput = known?.input ?? {
+        const input: CoreBookInput = known ? {
+            ...known.input,
+            ...(agent.name === ROUTER_NAME && known.input.routerModel && current === known.template && known.input.routerModelIsPreference === undefined ? { routerModelIsPreference: true } : {}),
+        } : {
             teammates: catalog.index
                 .winners('agent')
                 .filter((entry) => entry.kind === 'agent' && entry.tier !== 4 && entry.normalized !== nameKey(agent.name))
                 .map((entry) => formatAgentReference(entry.name)),
-            ...(agent.name === ROUTER_NAME ? { routerModel: routerModelOf(current) } : {}),
+            ...(agent.name === ROUTER_NAME ? { routerModel: routerModelOf(current), routerModelIsPreference: false } : {}),
         };
         const template = agent.content(input);
         if (known?.template === template) continue;

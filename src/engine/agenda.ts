@@ -60,9 +60,9 @@ import { functionalCheck } from '../harness/preparation.js';
 import type { HarnessInspection } from '../harness/types.js';
 import { verifyHarness } from '../onboarding/verify-harness.js';
 import { HARNESS_PLUGINS, harnessName } from '../harness/registry.js';
-import { HarnessSessions, type SessionClientLaunch, type SessionEntryView } from '../harness/sessions.js';
+import { HarnessSessions, sessionConnection, type SessionClientLaunch, type SessionEntryView } from '../harness/sessions.js';
 import { isOutstandingReceipt, receiptLine, TaskControlStore, type TaskControlOperation, type TaskControlOrigin, type TaskControlOutcome, type TaskStatusView } from './task-control.js';
-import { readTaskBook } from '../tasks/book-task.js';
+import { originalRoutingModel, readTaskBook } from '../tasks/book-task.js';
 import { discoveryNextAt, discoveryOutcome, discoverySchedule, goalDiscoveryPolicy } from './goal-discovery.js';
 import { BROWSER_HANDOFF_WAIT, WALLET_WAIT, evaluateQueue, isUnfinished, selectCandidates, type EvaluatedTask, type RouteCheck, type SelectedTask } from '../tasks/eligibility.js';
 import { setMarkdownControl } from '../tasks/markdown.js';
@@ -104,9 +104,9 @@ import { applyToolOperation, type ToolOperationOutcome, type ToolOperationReques
 import { inspectBrowserTool, isCurrentRevision, toolInventory, toolRevision, type BrowserReadiness, type ComputerReadiness, type RetainedToolUse } from '../tools/readiness.js';
 import type { TaskChats } from '../chats/task-chats.js';
 import type { ComposedSegment } from '../ui/composer.js';
-import { completeWithDefaults, executionConstraint, hasThinking, resolveRoute, routeWithDefaults, type RouteResolution, type RoutingContext } from './routing.js';
+import { completeWithDefaults, executionConstraint, hasThinking, resolveRoute, routeConcrete, routeRouter, routeWithDefaults, type RouteResolution, type RoutingContext } from './routing.js';
 import { QueueRouting, type RouterProbe } from './queue-routing.js';
-import { describeModel, determinedRow, formatModelContent, formatModelRow, intersectModels, UNCONSTRAINED } from '../book/model.js';
+import { describeModel, determinedRow, formatModelContent, formatModelRow, intersectModels, isImpossible, UNCONSTRAINED } from '../book/model.js';
 import { harnessVariantOf, toolRuntime } from '../tools/model.js';
 import type {
     ActivityView,
@@ -134,6 +134,8 @@ import { describeLocalPlan, discoverLocalSetup, planLocalSetup, prepareLocalSetu
 import { runRuntimeAction } from '../inference/management.js';
 import type { RuntimeAction } from '../inference/types.js';
 import type { BrowserToolRecord, HarnessToolRecord, InferenceRuntimeToolRecord, ToolRecord } from '../tools/model.js';
+import type { HarnessAvailability } from '../harness/types.js';
+import { harnessAvailabilityIdentity } from '../harness/availability.js';
 import { StateStore, isolationBranch, parkedReadiness, type ActiveRecord, type ChatReplyRecheck, type RecheckSchedule, type RecoverySchedule, type ResultRecord, type RoutingSelection } from './state.js';
 import { TaskTrace, sourceRevision } from './task-trace.js';
 import { recordDiagnostic } from './traces.js';
@@ -979,7 +981,9 @@ export class Agenda {
                 // A reply that failed before the restart keeps its scheduled recheck unless its tools changed meanwhile.
                 // Restored without resetting its backoff: an overdue round is one due check now, never a catch-up burst.
                 const saved = rechecks[stored.chat.name];
-                const recheck = saved ? { ...saved, ...restoreProgressiveWait(saved, WAITING_POLICIES.chatReply) } : undefined;
+                const reset = saved?.availability?.recheckAt ? Date.parse(saved.availability.recheckAt) : NaN;
+                const recheck = saved ? { ...saved, ...restoreProgressiveWait(saved, WAITING_POLICIES.chatReply),
+                    ...(Number.isFinite(reset) && reset > Date.now() ? { nextAt: new Date(Math.min(reset, Date.now() + 7 * 86_400_000)).toISOString() } : {}) } : undefined;
                 if (recheck && (recheck.aiToolId || Date.parse(recheck.nextAt) > Date.now() && recheck.conditions === conditions)) {
                     this.armChatRecheck(stored.chat.name, recheck);
                     continue;
@@ -1909,7 +1913,7 @@ export class Agenda {
 
     /** Failed chat replies waiting for their automatic recheck (shared by every client). */
     private chatRecheckViews(): ChatRecheckView[] {
-        return [...this.chatRechecks.values()].filter((entry) => entry.timer || entry.schedule.aiToolId).map((entry) => ({ chat: entry.name, cause: entry.schedule.cause, nextAt: entry.schedule.nextAt, rounds: entry.schedule.rounds, ...(entry.schedule.aiToolId ? { aiToolId: entry.schedule.aiToolId } : {}) }));
+        return [...this.chatRechecks.values()].filter((entry) => entry.timer || entry.schedule.aiToolId).map((entry) => ({ chat: entry.name, cause: entry.schedule.cause, nextAt: entry.schedule.nextAt, rounds: entry.schedule.rounds, ...(entry.schedule.aiToolId ? { aiToolId: entry.schedule.aiToolId } : {}), ...(entry.schedule.availability ? { availability: entry.schedule.availability } : {}) }));
     }
 
     /** Reads definitions, inventory and retained results once for every requested chat, including list views. */
@@ -2255,7 +2259,7 @@ export class Agenda {
                     this.finishUnit(unit);
                 }
                 this.chatBatches.turnSettled();
-                if (failure) await this.chatReplyFailed(name, failure, options.agent);
+                if (failure) await this.chatReplyFailed(name, failure, options.agent, turn?.availability);
                 else await this.clearChatRecheck(name);
                 if (turn?.reply) {
                     const notes = [
@@ -2304,7 +2308,7 @@ export class Agenda {
      * (exponential backoff with spreading, capped; the longest wait for an equivalent failure under unchanged tools)
      * and persisted across restarts. Nobody is asked to retry; writing again or a tool change brings it forward.
      */
-    private async chatReplyFailed(name: string, cause: string, agent?: string): Promise<void> {
+    private async chatReplyFailed(name: string, cause: string, agent?: string, availability?: HarnessAvailability): Promise<void> {
         // A turn interrupted by stopping is replied to after the restart.
         if (this.stopRequested || this.ownedWork.signal.aborted) return;
         const stored = await this.chats.find(name).catch(() => undefined);
@@ -2315,9 +2319,12 @@ export class Agenda {
             return;
         }
         const now = Date.now();
-        const blockedAiTool = this.aiToolNeedingSignIn(cause);
+        const blockedAiTool = availability ? undefined : this.aiToolNeedingSignIn(cause);
+        const reportedReset = availability?.recheckAt ? Date.parse(availability.recheckAt) : NaN;
         const schedule: ChatReplyRecheck = {
             ...nextRecheck(this.chatRechecks.get(nameKey(name))?.schedule, { cause, conditions: this.toolConditions() }, withInitialDelay(WAITING_POLICIES.chatReply, Number(this.options.env.PTBK_CHAT_REPLY_RECHECK_MS) || undefined), now),
+            ...(availability ? { availability } : {}),
+            ...(Number.isFinite(reportedReset) && reportedReset > now ? { nextAt: new Date(Math.min(reportedReset, now + 7 * 86_400_000)).toISOString() } : {}),
             ...(agent ? { agent } : {}),
             ...(owed ? { followUp: true } : {}),
             ...(blockedAiTool ? { aiToolId: blockedAiTool } : {}),
@@ -3631,7 +3638,18 @@ export class Agenda {
                 changed = true;
                 continue;
             }
-            if ((this.resumeAfter.get(record.runId) ?? 0) > Date.now()) continue;
+            const providerDue = record.availabilityWait ? Date.parse(record.availabilityWait.recheckAt) : 0;
+            const due = Math.max(this.resumeAfter.get(record.runId) ?? 0, providerDue || 0);
+            if (due > Date.now()) {
+                // A compatible new route can bring an untouched run forward even during a known reset. Do not
+                // dispatch speculative turns; keep an in-progress session on its own connection.
+                this.resumeAfter.set(record.runId, due);
+                const verifiedOriginal = record.routing.tool && this.pool.inspectionOf(record.routing.tool)?.usable;
+                if (!record.availabilityWait || !this.claimable || (!record.availabilityWait.mayReroute && !verifiedOriginal)) continue;
+                const queue = await this.readQueue();
+                const task = queue.tasks.find(candidate => !candidate.shadowedBy && candidate.key === (record.taskKey || nameKey(record.taskTitle)));
+                if (!task || (await this.resumeRoute(task, record.handover?.agent ?? task.routing.agent ?? record.routing.agent, record)).kind !== 'routable') continue;
+            }
             if (record.phase === 'awaiting-user' && ((record.waitingChat && !(await this.chatReplyOf(record.waitingChat, record.awaitedMessages, undefined, record.answerMessage)).answered) || (this.walletPending(record) || this.browserHandoffPending(record)))) {
                 await this.checkpoint(record);
                 changed = true;
@@ -3793,6 +3811,7 @@ export class Agenda {
             now: Date.now(),
             timeZone: this.timeZone,
             activeKeys,
+            availabilityWaits: new Map(active.flatMap(record => record.availabilityWait && !this.runIsLive(record.runId) ? [[record.taskKey || normalizeAgentName(record.taskTitle), { until: Date.parse(record.availabilityWait.recheckAt), reason: record.availabilityWait.reason }] as const] : [])),
             awaitingUser,
             prerequisites,
             recovery: new Map([...Object.entries(blockers).map(([key, blocker]) => [key, blocker.reason] as const), ...integrations]),
@@ -4372,6 +4391,13 @@ export class Agenda {
      * meanwhile (bounded), but tasks with a known agent can continue.
      */
     private async routerBootstrapProblem(router: string, route: Exclude<RouteResolution, { kind: 'routable' }>): Promise<void> {
+        if (route.kind === 'blocked' && route.availability) {
+            // An exhausted provider is not a broken Router Book and must not spawn redundant Fixer work.
+            const recheckAt = route.availability.recheckAt;
+            this.setBlocker({ kind: 'harness', title: 'Routing waits for a harness', reason: route.reason, recheckAt, automatic: true });
+            if (recheckAt) this.nextKnownTime = Math.min(this.nextKnownTime ?? Infinity, Date.parse(recheckAt));
+            return;
+        }
         const reason = route.kind === 'needs-assignment' ? `${router} has no concrete MODEL, so it would have to route itself (${route.reason})` : `${router} cannot run: ${route.reason}`;
         // Problems in Router's definition chain (often an inherited Book such as Adam) are repaired where they are.
         const definition = await resolveEffectiveAgent(this.catalog, toReference(router));
@@ -4457,7 +4483,30 @@ export class Agenda {
      * refined to a concrete MODEL (no rerouting in the middle of work).
      */
     private async resumeRoute(task: Task, agent: string | undefined, record: ActiveRecord): Promise<RouteResolution> {
-        const route = await resolveRoute({ ...task, routing: { ...task.routing, agent } }, this.routing);
+        const establishedTask = { ...task, routing: { ...task.routing, agent } };
+        if (record.availabilityWait && !record.availabilityWait.mayReroute && agent) {
+            const originalIdentity = record.availabilityWait.connectionIdentity;
+            if (originalIdentity && (!record.routing.tool || harnessAvailabilityIdentity(this.pool.context(record.routing.tool)) !== originalIdentity)) {
+                return { kind: 'blocked', reason: 'Checkpointed work waits for its original harness account and connection; the saved connection is not the same. Other work can use the new connection.' };
+            }
+            const effective = await resolveEffectiveAgent(this.catalog, toReference(agent));
+            const variant = harnessVariantOf(record.routing.harness);
+            if (!variant) return { kind: 'blocked', reason: 'Waiting for the original harness of checkpointed work.' };
+            const original = originalRoutingModel(task) ?? task.routing.model;
+            const established = { rows: [{ harness: variant, ...(record.routing.model ? { model: record.routing.model } : {}), ...(record.routing.thinkingLevel ? { thinking: record.routing.thinkingLevel } : {}), ...(record.routing.runtime ? { runtime: record.routing.runtime } : {}) }], explicit: true };
+            const required = intersectModels(original, established);
+            if (isImpossible(required) || effective.diagnostics.some(diagnostic => diagnostic.severity === 'error')) return { kind: 'blocked', reason: 'Checkpointed work cannot safely change its established execution under the current MODEL.' };
+            const route = ['router', 'manager'].includes(effective.normalized) && record.kind === 'assignment'
+                ? await routeRouter(effective, this.routing, required, task.routing.runners)
+                : await routeWithDefaults(effective, required, this.routing, { tool: record.routing.tool, selectors: task.routing.runners, sources: { agent: 'checkpointed execution' } });
+            if (route.kind === 'routable' && JSON.stringify(sessionConnection(route.selection.localRoute) ?? null) !== JSON.stringify(sessionConnection(record.routing.localRoute) ?? null)) {
+                return { kind: 'blocked', reason: 'Checkpointed work waits for its original local inference binding, which has changed.' };
+            }
+            if (route.kind !== 'routable' || !record.routing.tool || route.selection.tool === record.routing.tool) return route;
+            // Router's alternate may satisfy its MODEL, but this in-progress run must retain its own account/session.
+            return await routeConcrete(route.agent, established.rows[0]!, this.routing, { tool: record.routing.tool });
+        }
+        const route = await resolveRoute(establishedTask, this.routing, { allowPreferenceFallback: !record.availabilityWait || record.availabilityWait.mayReroute });
         if (!agent || (route.kind !== 'needs-assignment' && route.kind !== 'routable')) return route;
         const effective = await resolveEffectiveAgent(this.catalog, toReference(agent));
         // A runtime fallback (including maintenance work) must not select a different model mid-run.
@@ -4465,7 +4514,7 @@ export class Agenda {
         const variant = harnessVariantOf(record.routing.harness);
         if (!variant) return route;
         const established = { rows: [{ harness: variant, ...(record.routing.model ? { model: record.routing.model } : {}), ...(record.routing.thinkingLevel ? { thinking: record.routing.thinkingLevel } : {}), ...(record.routing.runtime ? { runtime: record.routing.runtime } : {}) }], explicit: true };
-        return await routeWithDefaults(effective, intersectModels(task.routing.model, established), this.routing, { sources: { agent: 'established execution of the interrupted work' } });
+        return await routeWithDefaults(effective, intersectModels(originalRoutingModel(task) ?? task.routing.model, established), this.routing, { sources: { agent: 'established execution of the interrupted work' } });
     }
 
     /**
@@ -4765,14 +4814,17 @@ export class Agenda {
                 this.log(`${harnessName(selection.harness)} instance "${outcome.tool}" failed technically (${outcome.reason}); "${item.task.title}" continues with the same-variant fallback "${outcome.fallback}".`, 'warning');
                 break;
             case 'quota': {
-                // An authorized later instance of the same variant serves the retry at once (no wait through this reset).
-                const fallback = this.sameVariantFallback(item, outcome.tool);
-                if (fallback) {
-                    this.log(`${outcome.reason}; continuing with the next ${harnessName(selection.harness)} instance "${fallback.name}" (same-variant fallback).`, 'warning');
-                    break;
+                const record = await this.state.readActive(item.runId);
+                if (record?.availabilityWait?.mayReroute) {
+                    const route = await this.resumeRoute(item.task, selection.agent, record);
+                    if (route.kind === 'routable') {
+                        this.log(`${outcome.reason}; "${item.task.title}" continues on the available compatible harness "${route.selection.tool ?? route.selection.harness}" (${route.selection.harness === selection.harness ? 'same-variant fallback' : 'compatible harness fallback'}).`, 'warning');
+                        break;
+                    }
                 }
-                // A resource wait blocks nothing else: other work continues and this run resumes after the reset.
-                this.log(`${outcome.reason}; "${item.task.title}" resumes in ${formatDuration(outcome.retryAfterMs)}.`, 'warning');
+                // A resource wait never blocks other tasks. In-progress context remains on its original connection;
+                // a new compatible connection can bring an untouched task forward before the reset.
+                this.log(`${outcome.reason}; "${item.task.title}" resumes in ${formatDuration(outcome.retryAfterMs)} if the provider is available.`, 'warning');
                 this.resumeAfter.set(item.runId, Date.now() + outcome.retryAfterMs);
                 break;
             }
@@ -4929,7 +4981,8 @@ export class Agenda {
             route = await this.resumeRoute(task, agent, record);
         }
         if (route.kind !== 'routable') {
-            const retryAt = Date.now() + BLOCKER_RECHECK_MS;
+            const knownRetry = route.kind === 'blocked' && route.availability?.recheckAt ? Date.parse(route.availability.recheckAt) : NaN;
+            const retryAt = Number.isFinite(knownRetry) ? Math.max(Date.now() + 1_000, knownRetry) : Date.now() + BLOCKER_RECHECK_MS;
             const reason = `"${record.taskTitle}" cannot resume: ${route.reason}`;
             this.setBlocker({ kind: 'harness', title: 'Interrupted work cannot resume', reason, action: route.kind === 'blocked' ? route.next : undefined, recheckAt: new Date(retryAt).toISOString() });
             this.logOnce(reason, 'warning');
@@ -5871,6 +5924,7 @@ export class Agenda {
                 });
             },
             onFailure: listener => this.pool.onAuthenticationFailure(listener),
+            temporarilyUnavailable: async (target, availability, diagnostic) => { this.pool.markAvailability(target.tool.name, { diagnostic, availability }, target.context); await this.recheckTools(); },
             verified: async target => { this.pool.authenticated(target.context); await this.recheckTools(); this.resumeAiToolChats(aiToolId(target.plugin.id)); },
             signOut: async target => {
                 const context = prepare(target, 'account');
@@ -5881,13 +5935,14 @@ export class Agenda {
     }
 
     /** Wake waiting work after the owner's real check of this exact account. */
-    public async harnessSignedIn(target: RecoveryTarget): Promise<void> {
+    public async harnessSignedIn(target: RecoveryTarget, availability?: HarnessAvailability): Promise<void> {
         const profile = target.context.tool?.accountProfile;
         if (profile && profile !== target.tool.accountProfile) {
             const result = await this.toolOperation({ operation: { kind: 'modify', name: target.tool.name, changes: { accountProfile: profile } }, via: 'api' }, target.tool);
             if (result.status === 'needs-acknowledgement') throw new PtbkError(result.summary, { kind: 'conflict' });
         }
         this.pool.authenticated(target.context);
+        if (availability) this.pool.markAvailability(target.context.tool?.name ?? target.tool.name, { diagnostic: 'Live verification deferred while the provider is unavailable.', availability }, target.context);
         await this.recheckTools();
         this.resumeAiToolChats(aiToolId(target.plugin.id));
     }

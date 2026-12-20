@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { HarnessContext, HarnessInspection, HarnessPlugin } from '../harness/types.js';
+import type { HarnessAvailability, HarnessContext, HarnessInspection, HarnessPlugin } from '../harness/types.js';
 import { harnessLoginMethods } from '../harness/maintenance.js';
 import { createRedactor } from '../common/redact.js';
 import { stripAnsi } from '../ui/ansi.js';
@@ -28,6 +28,7 @@ export type AiToolsBackend = {
     readonly discard: (context: HarnessContext) => Promise<void>;
     readonly signOut: (target: AiToolTarget) => Promise<void>;
     readonly verified?: (target: AiToolTarget) => Promise<void>;
+    readonly temporarilyUnavailable?: (target: AiToolTarget, availability: HarnessAvailability, diagnostic: string) => Promise<void>;
     readonly onConfigurationChange?: (listener: (pluginId: string) => void) => () => void;
     readonly onFailure?: (listener: (pluginId: string, context: HarnessContext, diagnostic: string) => void) => () => void;
     readonly verify?: typeof verifyHarness;
@@ -37,7 +38,7 @@ export type AiToolsBackend = {
 export function aiToolId(pluginId: string): string { return pluginId === 'openai-codex' ? 'codex' : pluginId === 'gemini' ? 'gemini-cli' : pluginId; }
 
 /** A real check's safe, transient outcome. */
-type Observation = { readonly identity?: string; readonly checkedAt: string; readonly status: string; readonly problem: { readonly code: string; readonly message: string } | null };
+type Observation = { readonly availability?: HarnessAvailability; readonly identity?: string; readonly checkedAt: string; readonly status: string; readonly problem: { readonly code: string; readonly message: string } | null };
 
 /** Only a project-selected, enabled record is active. Host discovery does not express project intent. */
 function isActive(target: AiToolTarget): boolean { return target.configured && target.tool.isEnabled; }
@@ -65,14 +66,14 @@ function safeDiagnostic(text: string, context: HarnessContext, extra: readonly s
 }
 
 /** Classifies real provider failures; only authentication failures stop automatic chat retries. */
-function observation(message: string, context: HarnessContext): Observation {
+function observation(message: string, context: HarnessContext, availability?: HarnessAvailability): Observation {
     const text = safeDiagnostic(message, context);
-    const code = /oauth.*(?:expir|refresh|revok)|session expired|refresh.token/i.test(text) ? 'sign-in-expired'
+    const code = availability ? (availability.kind === 'temporary' ? 'provider-unavailable' : 'quota-exceeded') : /oauth.*(?:expir|refresh|revok)|session expired|refresh.token/i.test(text) ? 'sign-in-expired'
         : /not (?:signed|logged) in|sign.?in required|unauthenticated|authentication required/i.test(text) ? 'not-signed-in'
         : /(?:api.?key|key).*(?:invalid|reject)|invalid.*(?:api.?key|key)/i.test(text) ? 'key-rejected'
         : /quota|billing|credit|rate.limit|usage.limit/i.test(text) ? 'quota-exceeded'
         : /network|timed?.?out|unavailable|ECONN|\b5\d\d\b/i.test(text) ? 'provider-unavailable' : 'check-failed';
-    return { checkedAt: new Date().toISOString(), status: code === 'sign-in-expired' || code === 'not-signed-in' ? 'needs-sign-in' : 'error', problem: { code, message: text } };
+    return { checkedAt: new Date().toISOString(), status: code === 'sign-in-expired' || code === 'not-signed-in' ? 'needs-sign-in' : 'error', problem: { code, message: text }, ...(availability ? { availability } : {}) };
 }
 
 /** Browser maintenance of real harnesses, independent from one-time initialization. @private App AI tools */
@@ -148,15 +149,21 @@ export class ProjectAiTools {
         const base = { id, name: target.plugin.displayName, version: target.inspection.version?.slice(0, AI_VERSION_LENGTH) ?? null, signInMethods: this.methods(target) };
         // Catalog entries are never a request, even if the executable is installed or the OS user is signed out.
         if (!isActive(target)) return { ...base, auth: null, checking: false, checkedAt: null, status: target.configured ? 'disabled' : 'not-configured', problem: null };
+        const availability = !missing && !needs && !unstartable ? target.inspection.availability ??
+            (checked?.availability && (!checked.availability.recheckAt || Date.parse(checked.availability.recheckAt) > Date.now()) ? checked.availability : undefined) : undefined;
+        const pendingVerification = target.inspection.authenticated !== false && !checked;
+        const temporary = availability ? observation(target.inspection.availability ? target.inspection.summary : checked?.problem?.message ?? 'Waiting for the provider.', target.context, availability) : undefined;
         const auth = !missing && !unstartable && !needs && checked?.status !== 'needs-sign-in' && target.tool.authentication !== 'NONE' && target.inspection.authentication !== 'none'
             ? { method: target.tool.authentication === 'API_KEY' ? 'api-key' : 'account', account: null } : null;
         const state = missing ? { status: 'not-installed', problem: { code: 'not-installed', message: 'This tool is not installed on the engine host.' } }
             : unstartable ? { status: 'error', problem: { code: 'check-failed', message: safeDiagnostic(target.inspection.summary, target.context) } }
             : needs ? { status: 'needs-sign-in', problem: { code: /expir|refresh|revok/i.test(target.inspection.summary) ? 'sign-in-expired' : 'not-signed-in', message: safeDiagnostic(target.inspection.summary, target.context) } }
+            : temporary ? { status: temporary.status, problem: temporary.problem }
             : !target.inspection.usable && target.inspection.problem !== 'signed-out' ? { status: 'error', problem: { code: target.inspection.problem === 'error' ? 'provider-unavailable' : 'check-failed', message: safeDiagnostic(target.inspection.summary, target.context) } }
             : checked && !(target.tool.authentication === 'NONE' && checked.status === 'needs-sign-in') ? { status: checked.status, problem: checked.problem }
-            : { status: 'error', problem: { code: 'check-failed', message: target.tool.authentication === 'NONE' && !target.inspection.usable ? safeDiagnostic(target.inspection.summary, target.context) : 'This project has not verified a response from this tool yet.' } };
-        return { ...base, auth, checking: this.checkIdentities.get(id) === identity, checkedAt: checked?.checkedAt ?? null, ...state };
+            : pendingVerification ? { status: 'error', problem: { code: 'check-failed', message: 'A live response has not yet been verified.' } }
+            : { status: 'needs-sign-in', problem: { code: 'not-signed-in', message: 'This project has not verified a response from this tool yet.' } };
+        return { ...base, auth, checking: this.checkIdentities.get(id) === identity, checkedAt: checked?.checkedAt ?? null, ...(availability ? { availability } : {}), ...state };
     }
 
     /** Lists the project's selected tools separately from the available catalog; only selected tools are checked. */
@@ -169,17 +176,29 @@ export class ProjectAiTools {
                 this.initialChecks.delete(id);
                 continue;
             }
-            const identity = toolIdentity(target.tool);
-            if (target.inspection.installed && target.inspection.problem !== 'unstartable' && !this.checks.has(id) && this.initialChecks.get(id) !== identity && this.observations.get(id)?.identity !== identity) {
-                this.initialChecks.set(id, identity);
-                void this.check(id).catch(() => undefined);
-            }
+            this.verifyIfDue(target);
         }
         return { kind: 'ok', data: { items: targets.filter(isActive).map(target => this.view(target)), availableItems: targets.filter(target => !isActive(target)).map(target => this.view(target)) } };
     }
 
     /** One current status. */
-    public async get(id: string): Promise<ContractResponse> { const target = await this.target(id); return target ? { kind: 'ok', data: this.view(target) } : fail('not-found'); }
+    public async get(id: string): Promise<ContractResponse> {
+        const target = await this.target(id);
+        if (!target) return fail('not-found');
+        this.verifyIfDue(target);
+        return { kind: 'ok', data: this.view(target) };
+    }
+
+    /** Inspects a previously deferred configured tool on the next visit after its cooldown; reads during it are free. */
+    private verifyIfDue(target: AiToolTarget): void {
+        const id = aiToolId(target.plugin.id);
+        const checked = this.observations.get(id);
+        const retryAt = checked?.availability?.recheckAt ? Date.parse(checked.availability.recheckAt) : NaN;
+        if (target.configured && target.tool.isEnabled && target.inspection.installed && target.inspection.problem !== 'signed-out' && target.inspection.problem !== 'unstartable' &&
+            !target.inspection.availability && !this.checks.has(id) && (!checked || Number.isFinite(retryAt) && retryAt <= Date.now())) {
+            void this.check(id).catch(() => undefined);
+        }
+    }
 
     /** A real call, coalesced per tool; failed credentials are never accepted based on a key's shape. */
     public async check(id: string, actor?: Actor): Promise<ContractResponse> {
@@ -207,8 +226,9 @@ export class ProjectAiTools {
                 const result = await (this.backend.verify ?? verifyHarness)(target.plugin, context, inspection, AI_CHECK_TIMEOUT_MS);
                 const current = await stillCurrent();
                 if (!current) return;
-                const checked = result.call ? { checkedAt: new Date().toISOString(), status: 'signed-in', problem: null } : observation(result.diagnostic, context);
+                const checked = result.call ? { checkedAt: new Date().toISOString(), status: 'signed-in', problem: null } : observation(result.diagnostic, context, result.availability);
                 this.observations.set(id, { ...checked, ...(target.tool.authentication === 'NONE' && checked.status === 'needs-sign-in' ? { status: 'error', problem: { code: 'check-failed', message: checked.problem!.message } } : {}), identity });
+                if (result.availability) await this.backend.temporarilyUnavailable?.(current, result.availability, result.diagnostic);
                 if (result.call) await this.backend.verified?.(current);
             }).catch(async () => {
                 if (await stillCurrent()) this.observations.set(id, { ...observation('The provider check failed.', context), identity });

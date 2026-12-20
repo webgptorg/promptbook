@@ -26,14 +26,14 @@ export function prepareApiHarness(plugin: HarnessPlugin, value: string): Prepare
     };
 }
 
-/** Loads an already verified, explicitly selected API key under the engine user. @private onboarding */
+/** Loads an explicitly selected API key under the engine user (its live verification may be deferred). @private onboarding */
 export async function readPreparedApiHarness(root: string, plugin: HarnessPlugin): Promise<PreparedApiHarness | undefined> {
     if (!plugin.setupApiKey) return undefined;
     const value = await readPrivateFile(join(root, CREDENTIALS), plugin.id);
     return value === undefined ? undefined : prepareApiHarness(plugin, value);
 }
 
-/** Retains a verified key across reconnects until the project has its own copy. @private onboarding */
+/** Retains an accepted key across reconnects until the project has its own private copy. @private onboarding */
 export async function savePreparedApiKey(root: string, plugin: HarnessPlugin, value: string): Promise<void> {
     const directory = join(root, CREDENTIALS);
     await ensurePrivateDirectory(directory);

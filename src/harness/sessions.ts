@@ -450,10 +450,10 @@ export class HarnessSessions {
     }
 
     /** The turn finished with this adapter outcome. A finished turn does not end its session. */
-    public turnEnded(key: string, result: Pick<HarnessRunResult, 'outcome' | 'diagnostic' | 'usage' | 'costUsd' | 'model'>): void {
+    public turnEnded(key: string, result: Pick<HarnessRunResult, 'outcome' | 'diagnostic' | 'usage' | 'costUsd' | 'model' | 'availability'>): void {
         const current = this.byKey(key);
         if (!current) return;
-        const state: HarnessSessionState = result.outcome === 'completed' ? 'idle' : result.outcome === 'cancelled' ? 'interrupted' : result.outcome === 'quota' || result.outcome === 'authentication' ? 'waiting' : 'failed';
+        const state: HarnessSessionState = result.outcome === 'completed' ? 'idle' : result.outcome === 'cancelled' ? 'interrupted' : result.availability || result.outcome === 'quota' || result.outcome === 'authentication' ? 'waiting' : 'failed';
         const next = this.update(current.handle, { state, detail: result.outcome === 'completed' ? undefined : result.diagnostic, lastOutcome: result.outcome, usage: result.usage, costUsd: result.costUsd, model: result.model ?? current.model }, true);
         if (this.ephemeral.has(key)) this.close(key, result.outcome === 'completed' ? 'Its one turn finished.' : result.diagnostic, next.state === 'failed');
     }
