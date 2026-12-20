@@ -6,6 +6,7 @@ import { initializeProject } from '../cli/commands/init.js';
 import { COMMANDS } from '../cli/registry.js';
 import { PtbkError } from '../common/errors.js';
 import { readTextIfExists, writeFileAtomic } from '../common/fs.js';
+import { nativeSetupTool } from '../engine/harnesses.js';
 import { harnessPlugin } from '../harness/registry.js';
 import type { LocalSetupResult } from '../inference/setup.js';
 import { gitOrThrow } from '../project/git.js';
@@ -14,14 +15,15 @@ import { ensureKnownProject } from '../service/known-projects.js';
 import { launchDaemon } from '../service/launcher.js';
 import { unregisterPersistence } from '../service/persistence.js';
 import { acquireProjectLock } from '../service/records.js';
+import type { ToolDraft } from '../tools/operations.js';
 import { createTerminalProfile } from '../ui/terminal.js';
 import { discardPreparedApiKeys, readPreparedApiHarness, type PreparedApiHarness } from './credentials.js';
 import { ONBOARDING_RECEIPT, onboardingTarget, onboardingTargetExists, publishedByOnboarding, type OnboardingDraft } from './draft.js';
 import { LOCAL_MODELS } from './harness-choices.js';
 import type { OnboardingUploads } from './uploads.js';
 
-/** Creates the complete project in an isolated worktree using the same writer and readiness checks as local init. */
-async function initializeStaged(
+/** Creates the complete project in an isolated worktree using the same writer and readiness checks as local init. @private onboarding */
+export async function initializeStaged(
     staging: Project,
     built: Project,
     draft: OnboardingDraft,
@@ -42,6 +44,16 @@ async function initializeStaged(
         const prepared = plugin && await readPreparedApiHarness(staging.root, plugin);
         if (prepared) apiHarnesses.set(id, prepared);
     }
+    // Preserve the owner's incomplete choices in the initial configuration without retrying setup. A previously
+    // selected API mode keeps its non-secret reference, but only verified ready routes may transfer a key into .env.
+    const incompleteHarnesses = new Map<string, ToolDraft>();
+    for (const id of draft.selectedHarnesses ?? []) {
+        if (draft.harnesses?.includes(id)) continue;
+        const plugin = harnessPlugin(id);
+        if (!plugin) continue;
+        const prepared = await readPreparedApiHarness(staging.root, plugin);
+        incompleteHarnesses.set(id, prepared ? { ...prepared.tool, apiKeyEnv: prepared.credential.name } : nativeSetupTool(plugin, draft.engineId));
+    }
     const result = await initializeProject({
         path: ['init'],
         spec: COMMANDS.find((command) => command.name === 'init')!,
@@ -60,7 +72,8 @@ async function initializeStaged(
         argv: [],
     }, {
         projectRoot: built.root,
-        prepared: { projectId: draft.engineId, title: draft.title!, projectLanguage: draft.projectLanguage, segments: await uploads.segments(draft.intent ?? '', draft.fileIds ?? []), apiHarnesses, deferredHarnesses: draft.deferredHarnesses, local, localDownload: draft.localModel?.download },
+        prepared: { projectId: draft.engineId, title: draft.title!, projectLanguage: draft.projectLanguage, segments: await uploads.segments(draft.intent ?? '', draft.fileIds ?? []), apiHarnesses, local, localDownload: draft.localModel?.download,
+            deferredHarnesses: draft.deferredHarnesses, selectedHostedHarnesses: draft.selectedHarnesses?.filter(id => id !== LOCAL_MODELS), incompleteHarnesses },
     });
     if (result.outcome !== 'ready' || !result.firstTask) {
         throw new PtbkError(result.unresolved[0] ?? 'The project did not pass its setup checks.', { kind: 'setup' });
@@ -131,7 +144,7 @@ export async function finishOnboarding(input: {
     await ensureKnownProject(target, env);
     await launchDaemon(target, { cli: {}, persistent: input.persistent, env });
     await discardPreparedApiKeys(staging.root);
-    await save({ step: 'done', intent: undefined, projectLanguage: undefined, fileIds: undefined, harnesses: undefined, deferredHarnesses: undefined, localModel: undefined, localModels: undefined, readyLocalModels: undefined, error: undefined });
+    await save({ step: 'done', intent: undefined, projectLanguage: undefined, fileIds: undefined, harnesses: undefined, deferredHarnesses: undefined, selectedHarnesses: undefined, localModel: undefined, localModels: undefined, readyLocalModels: undefined, error: undefined });
     await unregisterPersistence(staging).catch(() => undefined);
     await rm(input.uploads.directory, { force: true, recursive: true }).catch(() => undefined);
     await rm(dirname(built.root), { force: true, recursive: true }).catch(() => undefined);

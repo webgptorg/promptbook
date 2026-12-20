@@ -295,7 +295,7 @@ const NEUTRAL_TITLE = 'My project';
  *
  * @private command
  */
-export async function initializeProject(context: CommandContext, options: { projectRoot?: string; fromStart?: boolean; homeOnly?: boolean; embeddedHarness?: ToolDraft & Pick<HarnessToolRecord, 'type' | 'variant'>; prepared?: { readonly projectId?: string; readonly segments: readonly ComposedSegment[]; readonly title: string; readonly projectLanguage?: ProjectLanguage | null; readonly apiHarnesses?: ReadonlyMap<string, PreparedApiHarness>; readonly deferredHarnesses?: Readonly<Record<string, { readonly availability: HarnessAvailability; readonly summary: string }>>; readonly local?: LocalSetupResult; readonly localDownload?: boolean } } = {}): Promise<InitResult> {
+export async function initializeProject(context: CommandContext, options: { projectRoot?: string; fromStart?: boolean; homeOnly?: boolean; embeddedHarness?: ToolDraft & Pick<HarnessToolRecord, 'type' | 'variant'>; prepared?: { readonly projectId?: string; readonly segments: readonly ComposedSegment[]; readonly title: string; readonly projectLanguage?: ProjectLanguage | null; readonly apiHarnesses?: ReadonlyMap<string, PreparedApiHarness>; readonly deferredHarnesses?: Readonly<Record<string, { readonly availability: HarnessAvailability; readonly summary: string }>>; readonly local?: LocalSetupResult; readonly localDownload?: boolean; readonly selectedHostedHarnesses?: readonly string[]; readonly incompleteHarnesses?: ReadonlyMap<string, ToolDraft> } } = {}): Promise<InitResult> {
     const { terminal } = context;
     const { embeddedHarness } = options;
     const apiHarnesses = options.prepared?.apiHarnesses;
@@ -1745,14 +1745,17 @@ export async function initializeProject(context: CommandContext, options: { proj
     if (embeddedHarness && !typedTools.some((tool) => tool.name === embeddedHarness.name)) {
         operations.push({ kind: 'add', tool: embeddedHarness });
     }
-    // Keep existing instances and the authentication explicitly chosen in engine setup.
-    for (const id of selected) {
+    // Keep existing instances and the authentication explicitly chosen in engine setup. Paired onboarding also gives us
+    // the still-selected incomplete hosted routes, for the configuration only, not for another install or real check.
+    for (const id of options.prepared?.selectedHostedHarnesses ?? selected) {
+        const incomplete = options.prepared?.incompleteHarnesses?.get(id);
+        if (!selected.includes(id) && !incomplete) continue;
         const variant = harnessVariantOf(id)!;
         const instances = typedTools.filter((tool): tool is HarnessToolRecord => tool.type === 'HARNESS' && tool.variant === variant);
         if (!instances.length) {
             const prepared = apiHarnesses?.get(id);
-            const name = typedTools.some((tool) => tool.name === id) ? id + (prepared ? '-api' : '-native') : id;
-            operations.push({ kind: 'add', tool: prepared ? { ...prepared.tool, name, apiKeyEnv: prepared.credential.name } : { ...setupTool(harnessPlugin(id)!), name } });
+            const name = typedTools.some((tool) => tool.name === id) ? id + (prepared || incomplete?.authentication === 'API_KEY' ? '-api' : '-native') : id;
+            operations.push({ kind: 'add', tool: prepared ? { ...prepared.tool, name, apiKeyEnv: prepared.credential.name } : { ...(incomplete ?? setupTool(harnessPlugin(id)!)), name } });
         } else if (!instances.some((tool) => tool.isEnabled)) operations.push({ kind: 'enable', name: instances[0]!.name });
     }
     // Local models: the runtime and its credential-free connection prepared and verified in the harness step.
