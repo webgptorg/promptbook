@@ -1,5 +1,7 @@
 - Prevent routing deadlocks: independently resolve compatible execution defaults for Fixer repairs and for named agents when Router is unavailable, let an incomplete Router bootstrap without routing itself, recover old dormant assignment locks without disturbing active or checkpointed runs, and explain/recheck outstanding routing waits. Preserve explicit MODEL constraints and task eligibility.
 
+- Show sign-in requests only for AI tools explicitly enabled for a project. Unselected and disabled adapters remain in the optional add-tools catalog and never request login automatically. Keep explicitly selected but incomplete hosted tools configured during paired onboarding, without keeping any unverified credentials.
+
 - Keep the attended App-paired initializer open until the owner has registered a passkey and reached the authenticated project wizard. Renew the 30-minute setup link and QR code in the same terminal on expiry; leave explicit machine-readable and one-shot commands unchanged.
 
 - Let an operator prioritize the pending engine update in Settings. It takes the next safe maintenance slot after active work finishes and keeps the configured update policy.

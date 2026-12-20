@@ -58,6 +58,8 @@ export type ToolDraft = {
  * @private shared tool management
  */
 export type ToolChanges = {
+    /** Internal credential-maintenance operation: a successful explicit sign-in can enable the record atomically. */
+    readonly enable?: true;
     readonly variant?: string;
     readonly description?: string | null;
     readonly profileSource?: string;
@@ -207,7 +209,7 @@ export function recordFromDraft(draft: ToolDraft): ToolRecord {
  * Applies field changes to a typed record (a variant change keeps the type; incompatible fields are refused).
  */
 function modifiedRecord(record: ToolRecord, changes: ToolChanges, rename?: string): ToolRecord {
-    const draft: Record<string, unknown> = { type: record.type, variant: changes.variant ?? record.variant, name: rename ?? record.name, isEnabled: record.isEnabled };
+    const draft: Record<string, unknown> = { type: record.type, variant: changes.variant ?? record.variant, name: rename ?? record.name, isEnabled: changes.enable === true ? true : record.isEnabled };
     const optional = (key: string, change: unknown, current: unknown): void => {
         const value = change === undefined ? current : change === null ? undefined : change;
         if (value !== undefined) draft[key] = value;
