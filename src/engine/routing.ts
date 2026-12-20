@@ -7,8 +7,8 @@ import { harnessName, harnessPlugin } from '../harness/registry.js';
 import { modelMetadata } from '../harness/models.js';
 import { harnessPluginId, harnessVariantOf, toolRuntime, type HarnessVariant } from '../tools/model.js';
 import type { HarnessAvailability, HarnessInspection, HarnessPlugin } from '../harness/types.js';
-import type { Task } from '../tasks/model.js';
 import { originalRoutingModel } from '../tasks/book-task.js';
+import { hasBlockingDiagnostics, type Task } from '../tasks/model.js';
 import type { HarnessPool } from './harnesses.js';
 import type { RoutingSelection } from './state.js';
 
@@ -232,7 +232,7 @@ export async function routeConcrete(agent: EffectiveAgent, row: ModelRow, contex
 export async function completeWithDefaults(
     constraint: ModelConstraint,
     context: RoutingContext,
-    options: { readonly selectors?: readonly string[]; readonly agentName?: string; readonly includeUnusable?: boolean } = {},
+    options: { readonly selectors?: readonly string[]; readonly agentName?: string; readonly includeUnusable?: boolean; readonly tool?: string; readonly acceptRow?: (row: ModelRow) => Promise<boolean> } = {},
 ): Promise<{ readonly row?: ModelRow; readonly reason?: string; readonly impossible?: boolean; readonly availability?: HarnessAvailability }> {
     if (isImpossible(constraint)) return { reason: 'The agent and task MODEL requirements contradict each other.', impossible: true };
     const reasons: string[] = [];
@@ -244,7 +244,7 @@ export async function completeWithDefaults(
             const plugin = harnessPlugin(id);
             if (!plugin) continue;
             if (row.thinking && !plugin.thinkingLevels.includes(row.thinking)) continue;
-            const instances = context.pool.instancesFor(id, row.runtime);
+            const instances = context.pool.instancesFor(id, row.runtime).filter((instance) => !options.tool || instance.name === options.tool);
             if (!instances.length) continue;
             anyInstance = true;
             // Every usable connection is a candidate with its own catalog (local and hosted connections of one harness
@@ -262,20 +262,21 @@ export async function completeWithDefaults(
             for (const tool of connections) {
                 const defaults = await context.pool.defaults(tool.name);
                 const candidates = row.model ? [row.model] : [...new Set([defaults.model, ...(await context.pool.models(tool.name))].filter((model): model is string => Boolean(model)))];
-                const model = candidates.find((candidate) => {
-                    const metadata = modelMetadata(candidate);
+                for (const model of candidates) {
+                    const metadata = modelMetadata(model);
                     // A hard local restriction accepts only models verified to execute on the engine host.
-                    if (row.runtime === 'local' && context.pool.modelLocality(tool.name, candidate) !== 'local') return false;
-                    return rowAllows({ provider: row.provider, origin: row.origin }, { harness: plugin.variant, model: candidate, runtime: toolRuntime(tool), ...metadata }) && selectorsMatch(options.selectors ?? [], options.agentName ?? '', id, candidate);
-                });
-                if (!model) {
-                    reasons.push(`no ${plugin.displayName} model${toolRuntime(tool) === 'local' ? ` on ${tool.name}` : ''} satisfies ${formatModelRow(row)}`);
-                    continue;
+                    if (row.runtime === 'local' && context.pool.modelLocality(tool.name, model) !== 'local') continue;
+                    if (!rowAllows({ provider: row.provider, origin: row.origin }, { harness: plugin.variant, model, runtime: toolRuntime(tool), ...metadata }) || !selectorsMatch(options.selectors ?? [], options.agentName ?? '', id, model)) continue;
+                    // An explicit model may be rejected by this connection but supported by a later one. Do not
+                    // return a knowingly unsupported combination just because its other fields match.
+                    if (row.model && await context.pool.rejectsModel(tool.name, model, toolRuntime(tool))) continue;
+                    const thinkingLevels = tool.inferenceRuntime ? (defaults.thinkingLevel ? plugin.thinkingLevels : []) : plugin.thinkingLevels;
+                    if (row.thinking && !thinkingLevels.includes(row.thinking)) continue;
+                    const thinking = thinkingLevels.length ? (row.thinking ?? defaults.thinkingLevel) : undefined;
+                    const completed = intersectRows(row, { harness: plugin.variant, model, ...(thinking ? { thinking } : {}), runtime: toolRuntime(tool) });
+                    if (completed && (!options.acceptRow || await options.acceptRow(completed))) return { row: completed };
                 }
-                const thinkingLevels = tool.inferenceRuntime ? (defaults.thinkingLevel ? plugin.thinkingLevels : []) : plugin.thinkingLevels;
-                const thinking = thinkingLevels.length ? (row.thinking ?? defaults.thinkingLevel) : undefined;
-                const completed = intersectRows(row, { harness: plugin.variant, model, ...(thinking ? { thinking } : {}), runtime: toolRuntime(tool) });
-                if (completed) return { row: completed };
+                reasons.push(`no ${plugin.displayName} model${toolRuntime(tool) === 'local' ? ` on ${tool.name}` : ''} satisfies ${formatModelRow(row)}`);
             }
         }
     }
@@ -285,8 +286,8 @@ export async function completeWithDefaults(
 }
 
 /**
- * Routes with deterministic defaults (no Router): used where an operation's own configuration decides, never for
- * ordinary queued Book tasks.
+ * Routes with deterministic defaults (no Router): finite work, independent repair and the degraded routing path
+ * for a known agent. Try compatible alternatives until an actual serving connection is usable.
  *
  * @private routing
  */
@@ -298,13 +299,27 @@ export async function routeWithDefaults(agent: EffectiveAgent, requirement: Mode
         const instance = context.pool.instance(options.tool);
         if (instance) constrained = intersectModels(constraint, { rows: [{ harness: instance.variant, runtime: toolRuntime(instance) }], explicit: true });
     }
-    const completed = await completeWithDefaults(constrained, context, { selectors: options.selectors, agentName: agent.name });
-    if (!completed.row) {
-        if (completed.impossible) return { kind: 'incompatible', reason: completed.reason ?? 'No compatible combination exists.' };
-        if (!context.pool.enabled().length) return { kind: 'blocked', reason: 'No harness tool is enabled for this project.', next: 'Add or enable one: `ptbk tool list`, then `ptbk tool enable <name>` or `ptbk tool add HARNESS …`.' };
-        return { kind: 'blocked', reason: completed.reason ?? 'No usable harness.', ...(completed.availability ? { availability: completed.availability } : {}) };
-    }
-    return await routeConcrete(agent, completed.row, context, { tool: options.tool, sources: { agent: options.sources?.agent, harness: 'plugin default in tools order', model: completed.row.model === requirement.rows[0]?.model ? 'requirement' : 'plugin default', thinkingLevel: 'plugin default', ...options.sources } });
+    if (!context.pool.enabled().length) return { kind: 'blocked', reason: 'No harness tool is enabled for this project.', next: 'Add or enable one: `ptbk tool list`, then `ptbk tool enable <name>` or `ptbk tool add HARNESS …`.' };
+    let selected: Extract<RouteResolution, { kind: 'routable' }> | undefined;
+    let declined: Exclude<RouteResolution, { kind: 'routable' }> | undefined;
+    const completed = await completeWithDefaults(constrained, context, {
+        selectors: options.selectors,
+        agentName: agent.name,
+        tool: options.tool,
+        acceptRow: async (row) => {
+            const route = await routeConcrete(agent, row, context, { tool: options.tool, sources: { agent: options.sources?.agent, harness: 'plugin default in tools order', model: row.model === requirement.rows[0]?.model ? 'requirement' : 'plugin default', thinkingLevel: 'plugin default', ...options.sources } });
+            if (route.kind === 'routable') {
+                selected = route;
+                return true;
+            }
+            // A temporary resource wait is more informative than a different rejected alternative.
+            if (!declined || (declined.kind !== 'blocked' && route.kind === 'blocked')) declined = route;
+            return false;
+        },
+    });
+    if (selected) return selected;
+    if (completed.impossible) return { kind: 'incompatible', reason: completed.reason ?? 'No compatible combination exists.' };
+    return declined ?? { kind: 'blocked', reason: completed.reason ?? 'No usable harness.', ...(completed.availability ? { availability: completed.availability } : {}) };
 }
 
 /**
@@ -341,13 +356,14 @@ export async function routeRouter(agent: EffectiveAgent, context: RoutingContext
 /**
  * Resolves the agent and concrete execution of a task without calling any model.
  *
- * A Book task runs only with a fully determined compatible MODEL (the intersection of its agent's and its own); any
- * unresolved choice is Router's ordinary assignment work. Explicit requirements are never silently replaced:
- * contradictions and combinations no configured tool can serve are `incompatible`, temporary unavailability is a wait.
+ * A Book task runs with a fully determined compatible MODEL (the intersection of its agent's and its own). Router
+ * normally completes unresolved choices. A known agent may use compatible defaults for repair work or when scheduling
+ * explicitly allows degraded routing while Router is unavailable. The Book's constraints remain unchanged.
+ * Contradictions and combinations no configured tool can serve are `incompatible`, temporary unavailability is a wait.
  *
  * @private routing
  */
-export async function resolveRoute(task: Task, context: RoutingContext, options: { readonly allowPreferenceFallback?: boolean } = {}): Promise<RouteResolution> {
+export async function resolveRoute(task: Task, context: RoutingContext, options: { readonly allowDefaultAssignment?: boolean; readonly allowPreferenceFallback?: boolean } = {}): Promise<RouteResolution> {
     const book = task.source.kind === 'book';
     if (book && !task.priority.resolved) return { kind: 'needs-assignment', reason: `TASK PRIORITY "${task.priority.raw}" needs interpretation; Router will resolve it with the routing.` };
     let agentReference = task.routing.agent;
@@ -371,7 +387,12 @@ export async function resolveRoute(task: Task, context: RoutingContext, options:
     if (agentErrors.length) {
         return { kind: 'blocked', reason: agentErrors.map((diagnostic) => `${diagnostic.path ? `${diagnostic.path}: ` : ''}${diagnostic.message}`).join(' '), next: 'Fix the agent definition or the TASK AGENT reference.' };
     }
-    if (book && ['router', 'manager'].includes(agent.normalized) && (/^assignment for\b/i.test(task.origin ?? '') || task.title === 'Routing probe')) return await routeRouter(agent, context, task.routing.model, task.routing.runners);
+    if (book && ['router', 'manager'].includes(agent.normalized) && (/^assignment for\b/i.test(task.origin ?? '') || task.title === 'Routing probe')) {
+        const routed = await routeRouter(agent, context, task.routing.model, task.routing.runners);
+        // A generated Router preference may relax to another compatible harness. A custom partial Router MODEL still
+        // uses the queue's explicit degraded-routing permission to complete only its missing execution dimensions.
+        if (routed.kind !== 'needs-assignment' || !options.allowDefaultAssignment) return routed;
+    }
     const constraint = executionConstraint(agent, task.routing.model);
     if (isImpossible(constraint)) {
         return { kind: 'incompatible', reason: `${agent.name}'s MODEL (${describeModel(agent.model)}) and the task's MODEL (${describeModel(task.routing.model)}) have no combination in common.`, next: 'Change one of the MODEL requirements (Fixer gets a repair task).' };
@@ -379,6 +400,11 @@ export async function resolveRoute(task: Task, context: RoutingContext, options:
     // Markdown sections cannot receive Router's committed refinement: their default agent runs with plugin defaults.
     if (!book) return await routeWithDefaults(agent, task.routing.model, context, { selectors: task.routing.runners, sources: { agent: agentSource } });
     const row = determinedRow(constraint, hasThinking);
+    if (!row && (repair || options.allowDefaultAssignment)) {
+        if (hasBlockingDiagnostics(task)) return { kind: 'blocked', reason: 'The task definition has errors; execution defaults cannot replace an invalid requirement.', next: 'Fix the task definition.' };
+        const source = repair ? 'independent maintenance routing within MODEL requirements' : 'Router unavailable; compatible defaults within MODEL requirements';
+        return await routeWithDefaults(agent, task.routing.model, context, { selectors: task.routing.runners, sources: { agent: agentSource, harness: source, model: source, thinkingLevel: source, runtime: source } });
+    }
     if (!row) {
         const available = await completeWithDefaults(constraint, context, { selectors: task.routing.runners, agentName: agent.name });
         if (!available.row && available.availability) return { kind: 'blocked', reason: available.reason ?? 'Waiting for an eligible harness.', availability: available.availability };
