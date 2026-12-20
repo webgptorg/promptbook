@@ -142,7 +142,7 @@ export type WorkloadView = {
  */
 export type WaitView = {
     /**
-     * `tools`: the running engine waits for a usable browser/harness (not a lifecycle state, technical pause or stop).
+     * `tools`: the running engine waits for a usable harness (not a lifecycle state, technical pause or stop).
      * `agent`: ready tasks wait because each of their agents already holds one started unfinished task.
      */
     readonly kind: 'pacing' | 'error-backoff' | 'quota' | 'schedule' | 'setup' | 'recovery' | 'workspace' | 'user' | 'discovery' | 'idle' | 'paused' | 'persistence' | 'tools' | 'files' | 'agent' | 'settling';
@@ -698,7 +698,7 @@ export type ToolsView = {
     readonly items: readonly ToolView[];
     /** The engine's current or last local models operation (setup, download, service action) with honest progress. */
     readonly localJob?: LocalModelsJobView;
-    /** What new work waits for (no enabled usable browser/harness), with the concrete action; `automatic` when it only waits for known rechecks (no human action). */
+    /** What new work waits for (no enabled usable harness), with the concrete action; `automatic` when it only waits for known rechecks (no human action). */
     readonly waiting?: { readonly reason: string; readonly action: string; readonly automatic?: boolean };
     /** Configuration problems of `tools` (collisions, unknown variants, inline secrets) awaiting repair. */
     readonly problems: readonly string[];

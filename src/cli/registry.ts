@@ -118,7 +118,7 @@ const TOOL_ORDER_OPTIONS: OptionGroup = {
 const TOOL_SAFETY_OPTIONS: OptionGroup = {
     title: 'Confirmations',
     options: [
-        { name: 'yes', type: 'boolean', description: 'Confirm disabling/removing the last enabled browser or harness (the engine keeps running but waits for tools).' },
+        { name: 'yes', type: 'boolean', description: 'Confirm disabling/removing the last enabled browser or harness (the engine keeps running; only harness loss blocks ordinary new work).' },
         { name: 'force', short: 'F', type: 'boolean', description: 'The tool is in use: save the change now while the work that acquired it finishes with its original configuration (not a kill; `ptbk stop --force` stops the whole engine).' },
         JSON_OPTION,
     ],
@@ -148,9 +148,9 @@ Without a terminal (or with --non-interactive), supply decisions with flags: mis
                     { name: 'prepare-only', type: 'boolean', description: 'Start a pending initialization service before choosing a project folder or supplying its brief.' },
                     { name: 'link', type: 'string', valueName: '<url>', description: 'With --prepare-only, pair with the App using its one-time pairing URL.' },
                     { name: 'link-stdin', type: 'boolean', description: 'With --prepare-only, read the pairing URL from standard input.' },
-                    { name: 'setup-link', type: 'boolean', description: 'With pairing, wait for the engine address and print the owner setup link.' },
+                    { name: 'setup-link', type: 'boolean', description: 'With pairing, show the owner setup link; in an attended terminal, renew it until the browser wizard opens.' },
                     { name: 'open', type: 'boolean', negatable: true, negatedOnly: true, description: 'Print the owner setup link and QR without opening a local browser.' },
-                    { name: 'wait', type: 'boolean', negatable: true, negatedOnly: true, description: 'With --setup-link, report readiness without waiting.' },
+                    { name: 'wait', type: 'boolean', negatable: true, negatedOnly: true, description: 'With --setup-link, report readiness without waiting; do not wait for browser setup.' },
                     JSON_OPTION,
                 ],
             },
@@ -433,10 +433,10 @@ Browsers open the engine at its own address (https://<engine ID>.<engine domain>
             {
                 title: 'Owner access',
                 options: [
-                    { name: 'setup-link', type: 'boolean', description: 'Print a fresh one-time owner setup link of the engine’s address (interactive terminal only, or with --json); it waits until the address works.' },
+                    { name: 'setup-link', type: 'boolean', description: 'Print a fresh one-time owner setup link (interactive terminal only, or with --json); with --onboarding, an attended terminal waits until the browser wizard opens.' },
                     { name: 'reset-owner', type: 'boolean', description: 'End every passkey and session of this engine, then print a new setup link (agents and data stay).' },
                     { name: 'open', type: 'boolean', negatable: true, negatedOnly: true, description: 'Print the owner setup link and QR without opening a local browser.' },
-                    { name: 'wait', type: 'boolean', negatable: true, description: 'With --setup-link: wait up to 10 minutes for the address to work (--no-wait says what is missing and exits 3).' },
+                    { name: 'wait', type: 'boolean', negatable: true, description: 'With --setup-link: wait for the address (ordinary projects: up to 10 minutes); --no-wait reports readiness immediately.' },
                     { name: 'yes', type: 'boolean', description: 'With --reset-owner: skip typing the start of the engine ID.' },
                 ],
             },
@@ -551,6 +551,7 @@ Local models: \`ptbk tool setup-local\` prepares a local model runtime (Ollama, 
             { command: 'ptbk tool list', description: 'The ordered inventory with enabled, usable and in-use state.' },
             { command: 'ptbk tool add BROWSER --variant CHROME --name work-browser --profile-source PROJECT --is-headless true', description: 'A second, isolated browser profile.' },
             { command: 'ptbk tool add HARNESS --variant OPENAI_CODEX --name company-api --authentication API_KEY --api-key-env COMPANY_OPENAI_API_KEY', description: 'A paid API fallback after the native Codex subscription.' },
+            { command: 'ptbk tool executable claude-code', description: 'See the executable preference for Claude Code on this Windows account.' },
             { command: 'ptbk tool disable company-api', description: 'Stop selecting it (configuration and key are kept).' },
             { command: 'ptbk tool setup-local', description: 'Add local models (runtime, model and a credential-free connection).' },
         ],
@@ -573,6 +574,29 @@ Local models: \`ptbk tool setup-local\` prepares a local model runtime (Ollama, 
                 optionGroups: [{ title: 'Output', options: [JSON_OPTION] }, PROJECT_OPTIONS, PRESENTATION_OPTIONS],
                 examples: [{ command: 'ptbk tool show project-browser', description: 'Profile source, path and health of the browser.' }],
                 run: lazy(() => import('./commands/tool.js').then((module) => ({ default: module.show }))),
+            },
+            {
+                name: 'executable',
+                category: 'Maintain',
+                summary: 'Inspect or set a Windows harness executable for this OS user.',
+                description: 'With no option, shows the saved preference. --file verifies an absolute Windows executable with --version and saves it for this Windows user. --clear returns to automatic discovery. This command works before project setup.',
+                arguments: [{ name: 'harness', description: 'Harness variant or adapter ID, such as CLAUDE_CODE or claude-code.', required: true }],
+                optionGroups: [
+                    {
+                        title: 'Executable preference',
+                        options: [
+                            { name: 'file', type: 'string', valueName: '<absolute-path>', description: 'Full Windows path to the executable or Windows command shim.' },
+                            { name: 'clear', type: 'boolean', description: 'Return to automatic executable discovery.' },
+                            JSON_OPTION,
+                        ],
+                    },
+                    PRESENTATION_OPTIONS,
+                ],
+                examples: [
+                    { command: 'ptbk tool executable claude-code --file "C:\\Tools\\Claude\\claude.exe"', description: 'Verify and use this Claude Code installation for this Windows user.' },
+                    { command: 'ptbk tool executable claude-code --clear', description: 'Return Claude Code to automatic installation discovery.' },
+                ],
+                run: lazy(() => import('./commands/tool.js').then((module) => ({ default: module.executable }))),
             },
             {
                 name: 'add',
@@ -618,7 +642,7 @@ Local models: \`ptbk tool setup-local\` prepares a local model runtime (Ollama, 
                 description:
                     name === 'enable'
                         ? 'Persists isEnabled: true and commits it; the running engine can use the tool at once, also in the current task. A native harness that is not signed in is offered its sign-in in an interactive terminal; enabling an already enabled tool changes nothing and only checks it again.'
-                        : 'Persists isEnabled: false and commits it. Disabling the last enabled browser or harness needs --yes: the engine keeps running but waits for tools. If active work uses the browser or harness, --force saves the change while that work finishes with it. Computer control disable/remove stops desktop inputs and observation immediately.',
+                        : 'Persists isEnabled: false and commits it. Disabling the last enabled browser or harness needs --yes: the engine keeps running; only harness loss blocks ordinary new work. If active work uses the browser or harness, --force saves the change while that work finishes with it. Computer control disable/remove stops desktop inputs and observation immediately.',
                 arguments: [{ name: 'name', description: 'Tool name.', required: true }],
                 optionGroups: [TOOL_SAFETY_OPTIONS, PROJECT_OPTIONS, PRESENTATION_OPTIONS],
                 examples: [...(name === 'enable' ? [{ command: 'ptbk tool enable codex-company', description: 'Check a native harness again and sign it in when its login is missing.' }] : []), { command: `ptbk tool ${name} company-api`, description: name === 'enable' ? 'Use the API fallback again.' : 'Pause using the API fallback.' }],

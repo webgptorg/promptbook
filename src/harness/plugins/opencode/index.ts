@@ -14,7 +14,7 @@ const PROVIDER_VARIABLES = [
  */
 async function inspect(context: HarnessContext): Promise<HarnessInspection> {
     const { inspection, executablePath } = await baseInspection(plugin, context);
-    if (!executablePath) return inspection;
+    if (!executablePath || inspection.problem === 'unstartable') return inspection;
     if (context.tool?.authentication === 'API_KEY' && context.env.OPENCODE_API_KEY) return withAuthentication(inspection, true, 'api', plugin.loginHint);
     const listing = await probe(context, executablePath, ['auth', 'list']);
     const plain = listing.output.replace(/\x1b\[[0-9;]*m/g, '');
@@ -45,7 +45,7 @@ async function listModels(context: HarnessContext): Promise<string[]> {
  * Builds `opencode run --format json` with automatic permission approval.
  */
 async function buildInvocation(request: HarnessRunRequest): Promise<HarnessInvocation> {
-    const context = { projectRoot: request.projectRoot, env: request.env, signal: request.signal };
+    const context = { projectRoot: request.projectRoot, env: request.env, executablePath: request.executablePath, signal: request.signal };
     const help = await helpText(context, 'opencode', ['run', '--help']);
     const standalone = await standaloneArgs(context, request.authentication === 'api');
     const args = [...standalone, 'run', '--format', 'json', ...(request.resumeSessionId ? ['--session', request.resumeSessionId] : [])];

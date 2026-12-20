@@ -13,6 +13,8 @@ import { redact } from '../common/redact.js';
 import { formatDuration } from '../common/duration.js';
 import { confinePath, ensureDirectory, pathExists, toProjectRelative, writeFileAtomic } from '../common/fs.js';
 import { Mutex } from '../common/mutex.js';
+import { which } from '../common/process.js';
+import { windowsHarnessCandidates } from '../harness/windows-executables.js';
 import { creationTimestamp, parseDateTime, formatIsoWithOffset, formatShortTime } from '../common/time.js';
 import { ENGINE_VERSION, detectInstallation } from '../common/version.js';
 import { appendCommitment } from '../book/edit.js';
@@ -54,10 +56,14 @@ import { VoiceCalls, type VoiceAvailabilityReport, type VoiceMediaInput } from '
 import { migrateLegacyRequests } from '../chats/migration.js';
 import type { Project } from '../project/workspace.js';
 import { checkHarnessVersion, updateHarness } from '../harness/maintenance.js';
+import { functionalCheck } from '../harness/preparation.js';
+import type { HarnessInspection } from '../harness/types.js';
+import { verifyHarness } from '../onboarding/verify-harness.js';
 import { HARNESS_PLUGINS, harnessName } from '../harness/registry.js';
-import { HarnessSessions, type SessionClientLaunch, type SessionEntryView } from '../harness/sessions.js';
+import { HarnessSessions, sessionConnection, type SessionClientLaunch, type SessionEntryView } from '../harness/sessions.js';
 import { isOutstandingReceipt, receiptLine, TaskControlStore, type TaskControlOperation, type TaskControlOrigin, type TaskControlOutcome, type TaskStatusView } from './task-control.js';
-import { readTaskBook } from '../tasks/book-task.js';
+import { originalRoutingModel, readTaskBook } from '../tasks/book-task.js';
+import { discoveryNextAt, discoveryOutcome, discoverySchedule, goalDiscoveryPolicy } from './goal-discovery.js';
 import { BROWSER_HANDOFF_WAIT, WALLET_WAIT, evaluateQueue, isUnfinished, selectCandidates, type EvaluatedTask, type RouteCheck, type SelectedTask } from '../tasks/eligibility.js';
 import { FairDispatch } from '../tasks/fair-dispatch.js';
 import { setMarkdownControl } from '../tasks/markdown.js';
@@ -99,9 +105,10 @@ import { applyToolOperation, type ToolOperationOutcome, type ToolOperationReques
 import { inspectBrowserTool, isCurrentRevision, toolInventory, toolRevision, type BrowserReadiness, type ComputerReadiness, type RetainedToolUse } from '../tools/readiness.js';
 import type { TaskChats } from '../chats/task-chats.js';
 import type { ComposedSegment } from '../ui/composer.js';
-import { completeWithDefaults, resolveRoute, routeWithDefaults, type RouteResolution, type RoutingContext } from './routing.js';
-import { describeModel, formatModelContent, formatModelRow, intersectModels, UNCONSTRAINED } from '../book/model.js';
-import { harnessVariantOf } from '../tools/model.js';
+import { completeWithDefaults, executionConstraint, hasThinking, resolveRoute, routeConcrete, routeRouter, routeWithDefaults, type RouteResolution, type RoutingContext } from './routing.js';
+import { QueueRouting, type RouterProbe } from './queue-routing.js';
+import { describeModel, determinedRow, formatModelContent, formatModelRow, intersectModels, isImpossible, UNCONSTRAINED } from '../book/model.js';
+import { harnessVariantOf, toolRuntime } from '../tools/model.js';
 import type {
     ActivityView,
     AgentView,
@@ -128,6 +135,8 @@ import { describeLocalPlan, discoverLocalSetup, planLocalSetup, prepareLocalSetu
 import { runRuntimeAction } from '../inference/management.js';
 import type { RuntimeAction } from '../inference/types.js';
 import type { BrowserToolRecord, HarnessToolRecord, InferenceRuntimeToolRecord, ToolRecord } from '../tools/model.js';
+import type { HarnessAvailability } from '../harness/types.js';
+import { harnessAvailabilityIdentity } from '../harness/availability.js';
 import { StateStore, isolationBranch, parkedReadiness, type ActiveRecord, type ChatReplyRecheck, type RecheckSchedule, type RecoverySchedule, type ResultRecord, type RoutingSelection } from './state.js';
 import { TaskTrace, sourceRevision } from './task-trace.js';
 import { recordDiagnostic } from './traces.js';
@@ -594,6 +603,8 @@ export class Agenda {
     private wakeTimer?: NodeJS.Timeout;
     private configTimer?: NodeJS.Timeout;
     private nextKnownTime?: number;
+    /** Next goal enquiry from the current scheduler pass, independent of task dates. */
+    private nextDiscoveryAt?: number;
     /** Readiness of the enabled browser tools (inspected without launching them). */
     private browserReadiness = new Map<string, BrowserReadiness>();
     /** The shared tool inventory as of the last refresh. */
@@ -978,7 +989,9 @@ export class Agenda {
                 // A reply that failed before the restart keeps its scheduled recheck unless its tools changed meanwhile.
                 // Restored without resetting its backoff: an overdue round is one due check now, never a catch-up burst.
                 const saved = rechecks[stored.chat.name];
-                const recheck = saved ? { ...saved, ...restoreProgressiveWait(saved, WAITING_POLICIES.chatReply) } : undefined;
+                const reset = saved?.availability?.recheckAt ? Date.parse(saved.availability.recheckAt) : NaN;
+                const recheck = saved ? { ...saved, ...restoreProgressiveWait(saved, WAITING_POLICIES.chatReply),
+                    ...(Number.isFinite(reset) && reset > Date.now() ? { nextAt: new Date(Math.min(reset, Date.now() + 7 * 86_400_000)).toISOString() } : {}) } : undefined;
                 if (recheck && (recheck.aiToolId || Date.parse(recheck.nextAt) > Date.now() && recheck.conditions === conditions)) {
                     this.armChatRecheck(stored.chat.name, recheck);
                     continue;
@@ -1406,6 +1419,7 @@ export class Agenda {
         if (!tool) return unavailable('Its named tool is no longer configured, and no other account may continue this session.');
         if (tool.authentication !== 'NATIVE') return unavailable('This tool uses an API key, which is not handed to a terminal client; no other account or billing path may stand in for it.');
         if (tool.baseUrl) return unavailable('This tool uses a custom endpoint, which the native client would not keep; no other endpoint may stand in for it.');
+        if (process.platform === 'win32' && !this.pool.context(tool.name).executablePath) return unavailable('The harness executable is unavailable on the engine host. Check the tool before entering its session.');
         if (session.work.kind === 'task' && (this.pauseActive || this.shutdown || this.intent)) return unavailable('The engine is not running task work now, and control of a task session would advance that work. It stays inspectable; enter after Resume.');
         return {
             available: true,
@@ -1430,7 +1444,8 @@ export class Agenda {
         const environment = instanceEnvironment(plugin, tool, undefined, this.options.env);
         const account = plugin.accountHomeVariable && tool.accountProfile ? environment[plugin.accountHomeVariable] : undefined;
         this.log(`${request.holder} took ${request.mode} control of the session of ${session.agent}; automatic input to it waits.`);
-        return { ok: true, client: { command: plugin.executable, args, cwd: this.options.project.root, env: account ? { [plugin.accountHomeVariable!]: account } : {}, returnHint: entry.returnHint } };
+        const command = process.platform === 'win32' ? this.pool.context(tool.name).executablePath! : plugin.executable;
+        return { ok: true, client: { command, args, cwd: this.options.project.root, env: account ? { [plugin.accountHomeVariable!]: account } : {}, returnHint: entry.returnHint } };
     }
 
     /** Keeps control while its client is alive; false: control was lost and this client must not write. */
@@ -1908,7 +1923,7 @@ export class Agenda {
 
     /** Failed chat replies waiting for their automatic recheck (shared by every client). */
     private chatRecheckViews(): ChatRecheckView[] {
-        return [...this.chatRechecks.values()].filter((entry) => entry.timer || entry.schedule.aiToolId).map((entry) => ({ chat: entry.name, cause: entry.schedule.cause, nextAt: entry.schedule.nextAt, rounds: entry.schedule.rounds, ...(entry.schedule.aiToolId ? { aiToolId: entry.schedule.aiToolId } : {}) }));
+        return [...this.chatRechecks.values()].filter((entry) => entry.timer || entry.schedule.aiToolId).map((entry) => ({ chat: entry.name, cause: entry.schedule.cause, nextAt: entry.schedule.nextAt, rounds: entry.schedule.rounds, ...(entry.schedule.aiToolId ? { aiToolId: entry.schedule.aiToolId } : {}), ...(entry.schedule.availability ? { availability: entry.schedule.availability } : {}) }));
     }
 
     /** Reads definitions, inventory and retained results once for every requested chat, including list views. */
@@ -2254,7 +2269,7 @@ export class Agenda {
                     this.finishUnit(unit);
                 }
                 this.chatBatches.turnSettled();
-                if (failure) await this.chatReplyFailed(name, failure, options.agent);
+                if (failure) await this.chatReplyFailed(name, failure, options.agent, turn?.availability);
                 else await this.clearChatRecheck(name);
                 if (turn?.reply) {
                     const notes = [
@@ -2303,7 +2318,7 @@ export class Agenda {
      * (exponential backoff with spreading, capped; the longest wait for an equivalent failure under unchanged tools)
      * and persisted across restarts. Nobody is asked to retry; writing again or a tool change brings it forward.
      */
-    private async chatReplyFailed(name: string, cause: string, agent?: string): Promise<void> {
+    private async chatReplyFailed(name: string, cause: string, agent?: string, availability?: HarnessAvailability): Promise<void> {
         // A turn interrupted by stopping is replied to after the restart.
         if (this.stopRequested || this.ownedWork.signal.aborted) return;
         const stored = await this.chats.find(name).catch(() => undefined);
@@ -2314,9 +2329,12 @@ export class Agenda {
             return;
         }
         const now = Date.now();
-        const blockedAiTool = this.aiToolNeedingSignIn(cause);
+        const blockedAiTool = availability ? undefined : this.aiToolNeedingSignIn(cause);
+        const reportedReset = availability?.recheckAt ? Date.parse(availability.recheckAt) : NaN;
         const schedule: ChatReplyRecheck = {
             ...nextRecheck(this.chatRechecks.get(nameKey(name))?.schedule, { cause, conditions: this.toolConditions() }, withInitialDelay(WAITING_POLICIES.chatReply, Number(this.options.env.PTBK_CHAT_REPLY_RECHECK_MS) || undefined), now),
+            ...(availability ? { availability } : {}),
+            ...(Number.isFinite(reportedReset) && reportedReset > now ? { nextAt: new Date(Math.min(reportedReset, now + 7 * 86_400_000)).toISOString() } : {}),
             ...(agent ? { agent } : {}),
             ...(owed ? { followUp: true } : {}),
             ...(blockedAiTool ? { aiToolId: blockedAiTool } : {}),
@@ -3474,11 +3492,16 @@ export class Agenda {
         if (!(await this.checkBeforeWork())) return;
         // Opt-in synchronization before new work: an attempt, never a prerequisite of local progress.
         await this.sync.request('boundary');
-        const evaluated = await this.evaluate();
+        const routing = new QueueRouting(this.routing, this.tasksDirectory, this.timeZone);
+        const evaluated = await this.evaluate(routing);
+        this.idleReason = undefined;
+        this.nextDiscoveryAt = undefined;
         if (await this.scheduleHealthCheck(evaluated)) return;
         if (await this.scheduleRoutingRepairs(evaluated)) return;
-        // While Router cannot run, routing waits (bounded) and its repair or other ready work proceeds.
-        const routerProblem = evaluated.some((item) => item.readiness.kind === 'needs-assignment') ? await this.routerProblem() : undefined;
+        // While Router cannot run, only work requiring its judgment waits. Known agents and Fixer can use
+        // compatible defaults; the queue projection and claim share this decision.
+        const routerProblem = routing.probed || evaluated.some((item) => ['needs-assignment', 'assigning'].includes(item.readiness.kind) || (workKindOf(item.task) === 'assignment' && item.readiness.kind === 'blocked')) || this.hasRouterBlocker()
+            ? await this.routerProblem(await routing.probe()) : undefined;
         const delayed = new Set(evaluated
             .filter(({ task, readiness }) => routerProblem && task.purpose !== 'system' && readiness.kind === 'needs-assignment' && !readiness.ahead)
             .map(({ task }) => task.ref));
@@ -3556,7 +3579,7 @@ export class Agenda {
                     blockedByAgents.push({ agent, holder: reservation.holder });
                     continue;
                 }
-                if (!this.launch({ label: candidate.task.title, key: candidate.task.key }, async (unit) => await this.startTask(candidate, unit))) break;
+                if (!this.launch({ label: candidate.task.title, key: candidate.task.key }, async (unit) => await this.startTask(candidate, unit, Boolean(routerProblem) || routing.allowsFallback(candidate.task)))) break;
                 this.fairDispatch.started(candidate.task.key, aged);
                 if (agentKey) reserved.set(agentKey, { holder: candidate.task.title, prerequisites: new Set() });
                 launched++;
@@ -3571,9 +3594,13 @@ export class Agenda {
             return;
         }
         this.queuedWork = 0;
-        if (!this.executing && !evaluated.some((item) => isUnfinished(item.readiness)) && setting<boolean>(this.settings, 'discovery.isEnabled') && !waitingForTools && this.claimable) {
-            const chosen = await this.discoveryDue();
-            if (chosen && this.launch({ label: `Goal enquiry of ${chosen.name}` }, async (unit) => await this.runDiscovery(chosen, unit))) return;
+        if (!this.executing && !evaluated.some((item) => isUnfinished(item.readiness)) && !waitingForTools && this.claimable) {
+            if (setting<boolean>(this.settings, 'discovery.isEnabled')) {
+                const chosen = await this.discoveryDue();
+                if (chosen && this.launch({ label: `Goal enquiry of ${chosen.name}` }, async (unit) => await this.runDiscovery(chosen, unit))) return;
+            } else {
+                this.idleReason = 'No unfinished work; goal discovery is disabled.';
+            }
         }
         // The engine's self-update is the lowest-priority system task: it claims its maintenance boundary only when this
         // engine has free hands (running, no active task or chat turn, nothing else eligible).
@@ -3590,21 +3617,27 @@ export class Agenda {
         const waiting = evaluated.filter((item) => item.readiness.kind === 'waiting-until').map((item) => (item.readiness as { until: number }).until);
         /** Internal deadlines can become due while evaluation runs; they still require a prompt next iteration. */
         const earliest = (times: readonly number[]): number | undefined => times.filter(Number.isFinite).reduce<number | undefined>((first, until) => (first === undefined || until < first ? until : first), undefined);
-        const nextTime = earliest([...waiting, ...(this.nextKnownTime ? [this.nextKnownTime] : [])].filter((until) => until > Date.now()));
+        const deadlines = [...waiting, ...(this.nextDiscoveryAt !== undefined ? [this.nextDiscoveryAt] : [])];
+        const nextTime = earliest(deadlines.filter((until) => until > Date.now()));
         this.nextKnownTime = nextTime;
         // Internal retries (resumable runs, deferred claims, a failed brief's recheck) also wake the loop, without being
         // presented as scheduled work. Overdue retries must not fall through to the ten-minute idle wait.
-        const wakeAt = earliest([...(nextTime ? [nextTime] : []), ...this.resumeAfter.values(), ...this.claimDeferred.values(), ...this.recoveryDue.values(), ...(this.reportRecheck ? [Date.parse(this.reportRecheck.nextAt)] : []), ...(this.updater.wakeAt() ? [this.updater.wakeAt()!] : [])]);
-        const blocked = evaluated.filter((item) => ['blocked', 'needs-recovery', 'failed'].includes(item.readiness.kind));
+        const wakeAt = earliest([...deadlines, ...this.blockers.filter((blocker) => this.isRouterBlocker(blocker) && blocker.recheckAt).map((blocker) => Date.parse(blocker.recheckAt!)), ...this.resumeAfter.values(), ...this.claimDeferred.values(), ...this.recoveryDue.values(), ...(this.reportRecheck ? [Date.parse(this.reportRecheck.nextAt)] : []), ...(this.updater.wakeAt() ? [this.updater.wakeAt()!] : [])]);
+        const blocked = evaluated.filter((item) => ['blocked', 'needs-recovery', 'failed', 'incompatible', 'needs-assignment', 'assigning'].includes(item.readiness.kind));
+        const unfinished = evaluated.filter((item) => isUnfinished(item.readiness));
         const reason = this.executing
             ? `${this.units.size} unit${this.units.size === 1 ? '' : 's'} working; no other eligible work now.`
-            : nextTime
-              ? `No eligible work now; next scheduled work at ${formatShortTime(nextTime, Date.now(), this.timeZone)}.`
-              : blocked.length
-                ? `No eligible work; ${blocked.length} task(s) blocked (${blocked[0]!.task.title}: ${blocked[0]!.readiness.reason}).`
-                : waitingForTools && !evaluated.some((item) => isUnfinished(item.readiness))
-                  ? `No unfinished work. Waiting for tools: ${waitingForTools.reason}`
-                  : (this.idleReason ?? 'No unfinished work.');
+            : this.nextDiscoveryAt !== undefined && nextTime === this.nextDiscoveryAt && this.idleReason
+              ? this.idleReason
+              : nextTime
+                ? `No eligible work now; next scheduled work at ${formatShortTime(nextTime, Date.now(), this.timeZone)}.`
+                : blocked.length
+                  ? `No eligible work; ${blocked.length} task(s) blocked (${blocked[0]!.task.title}: ${blocked[0]!.readiness.reason}).`
+                  : unfinished.length
+                    ? `No eligible work; ${unfinished.length} unfinished task(s) (${unfinished[0]!.task.title}: ${unfinished[0]!.readiness.reason}).`
+                    : waitingForTools
+                      ? `No unfinished work. Waiting for tools: ${waitingForTools.reason}`
+                      : (this.idleReason ?? 'No unfinished work.');
         this.phase = 'idle';
         await this.wait(wakeAt !== undefined ? Math.min(Math.max(1_000, wakeAt - Date.now()), IDLE_RECHECK_MS) : IDLE_RECHECK_MS, { kind: nextTime ? 'schedule' : 'idle', reason, skippable: false });
     }
@@ -3634,7 +3667,18 @@ export class Agenda {
                 changed = true;
                 continue;
             }
-            if ((this.resumeAfter.get(record.runId) ?? 0) > Date.now()) continue;
+            const providerDue = record.availabilityWait ? Date.parse(record.availabilityWait.recheckAt) : 0;
+            const due = Math.max(this.resumeAfter.get(record.runId) ?? 0, providerDue || 0);
+            if (due > Date.now()) {
+                // A compatible new route can bring an untouched run forward even during a known reset. Do not
+                // dispatch speculative turns; keep an in-progress session on its own connection.
+                this.resumeAfter.set(record.runId, due);
+                const verifiedOriginal = record.routing.tool && this.pool.inspectionOf(record.routing.tool)?.usable;
+                if (!record.availabilityWait || !this.claimable || (!record.availabilityWait.mayReroute && !verifiedOriginal)) continue;
+                const queue = await this.readQueue();
+                const task = queue.tasks.find(candidate => !candidate.shadowedBy && candidate.key === (record.taskKey || nameKey(record.taskTitle)));
+                if (!task || (await this.resumeRoute(task, record.handover?.agent ?? task.routing.agent ?? record.routing.agent, record)).kind !== 'routable') continue;
+            }
             if (record.phase === 'awaiting-user' && ((record.waitingChat && !(await this.chatReplyOf(record.waitingChat, record.awaitedMessages, undefined, record.answerMessage)).answered) || (this.walletPending(record) || this.browserHandoffPending(record)))) {
                 await this.checkpoint(record);
                 changed = true;
@@ -3727,24 +3771,38 @@ export class Agenda {
         return true;
     }
 
-    /**
-     * Why Router cannot take assignment work now (its bootstrap problem is reported and repaired), or undefined when
-     * it can.
-     */
-    private async routerProblem(): Promise<string | undefined> {
-        const router = await routerAgent(this.catalog);
-        if (!router) return 'Router is missing';
-        const route = await this.route(readTaskBook({ source: `TASK Routing probe\nTASK AGENT ${formatAgentReference(router.name)}\n`, path: resolve(this.tasksDirectory, '.routing-probe.book'), relativePath: '.routing-probe.book', order: 0, timeZone: this.timeZone })!);
-        if (route.kind === 'routable') return undefined;
-        await this.routerBootstrapProblem(router.name, route);
-        return route.reason;
+    /** Identifies only Router setup blockers, leaving other independent setup problems alone. */
+    private isRouterBlocker(blocker: BlockerView): boolean {
+        return blocker.kind === 'setup' && /^(Router|Manager) (cannot route|is missing)$/i.test(blocker.title);
+    }
+
+    /** Whether a Router setup blocker needs reevaluation even without queued assignment work. */
+    private hasRouterBlocker(): boolean {
+        return this.blockers.some((blocker) => this.isRouterBlocker(blocker));
+    }
+
+    /** Publish the Router probe's result and schedule a repair only during actual engine work. */
+    private async routerProblem(probe: RouterProbe): Promise<string | undefined> {
+        if (probe.kind === 'missing') {
+            const recheckAt = this.loopWait('router-setup', WAITING_POLICIES.setup, { cause: probe.reason, conditions: `${probe.reason}:${this.toolConditions()}` }).nextAt;
+            this.setBlocker({ kind: 'setup', title: 'Router is missing', reason: probe.reason, action: 'Fixer restores the missing core agent; work with known agents can continue.', recheckAt, automatic: true });
+            if (this.claimable) await this.scheduleRepair({ key: 'router-bootstrap', origin: 'maintenance: router bootstrap', title: projectText(this.settings.projectLanguage, 'repairRouter', { router: 'Router' }), description: 'Router is missing or not usable as a core agent. Restore the required Router Book from the engine template, keeping existing project instructions and explicit MODEL constraints. Do not overwrite or migrate user-owned Books without respecting their policy.', links: [], fingerprint: probe.reason });
+            return probe.reason;
+        }
+        if (probe.route.kind === 'routable') {
+            this.loopWaits.delete('router-setup');
+            if (this.hasRouterBlocker()) this.clearBlocker('setup');
+            return undefined;
+        }
+        if (this.claimable) await this.routerBootstrapProblem(probe.name, probe.route);
+        return probe.route.reason;
     }
 
     /** Explanation of the most recent idle reason (discovery). */
     private idleReason?: string;
 
     /** Evaluates readiness of every task and updates the queue view. */
-    private async evaluate(): Promise<EvaluatedTask[]> {
+    private async evaluate(routing = new QueueRouting(this.routing, this.tasksDirectory, this.timeZone)): Promise<EvaluatedTask[]> {
         const queue = await this.readQueue();
         for (const problem of queue.problems) this.logOnce(problem, 'warning');
         const blockers = await this.state.readBlockers();
@@ -3761,16 +3819,6 @@ export class Agenda {
             const dirty = await captureSnapshot({ project: this.options.project, repositoryRoot: this.repositoryRoot }, new Set());
             for (const path of Object.keys(dirty)) uncommitted.add(resolve(this.options.project.root, path));
         }
-        const assignmentFor = new Map<string, string>();
-        for (const task of queue.tasks) {
-            if (workKindOf(task) === 'assignment' && task.status !== 'done') {
-                const target = originTarget(task);
-                if (target) {
-                    const found = findTask(queue.tasks, target).task;
-                    if (found) assignmentFor.set(found.key, task.title);
-                }
-            }
-        }
         const routingBlocks = new Map(Object.entries(await this.state.readRoutingBlocks()));
         const activations = await this.state.readActivations();
         for (const task of queue.tasks) {
@@ -3778,16 +3826,21 @@ export class Agenda {
         }
         const routeCache = new Map<string, RouteResolution>();
         const route = async (task: Task): Promise<RouteCheck> => {
-            const resolution = await this.route(task);
+            if (routing.isObsoleteAssignment(task)) return { kind: 'routable' };
+            const resolution = await routing.route(task);
             routeCache.set(task.ref, resolution);
             if (resolution.kind === 'routable') return { kind: 'routable' };
             return resolution;
         };
         const active = await this.state.readActiveRecords();
+        const activeKeys = new Set([...active.map((record) => record.taskKey || normalizeAgentName(record.taskTitle)), ...this.claimedKeys]);
+        const protectedKeys = new Set([...activeKeys, ...parkedRecords.map((record) => record.taskKey || nameKey(record.taskTitle))]);
+        const assignmentFor = await routing.assignments(queue.tasks, protectedKeys, uncommitted);
         const evaluated = await evaluateQueue(queue.tasks, {
             now: Date.now(),
             timeZone: this.timeZone,
-            activeKeys: new Set([...active.map((record) => record.taskKey || normalizeAgentName(record.taskTitle)), ...this.claimedKeys]),
+            activeKeys,
+            availabilityWaits: new Map(active.flatMap(record => record.availabilityWait && !this.runIsLive(record.runId) ? [[record.taskKey || normalizeAgentName(record.taskTitle), { until: Date.parse(record.availabilityWait.recheckAt), reason: record.availabilityWait.reason }] as const] : [])),
             awaitingUser,
             prerequisites,
             recovery: new Map([...Object.entries(blockers).map(([key, blocker]) => [key, blocker.reason] as const), ...integrations]),
@@ -4049,8 +4102,8 @@ export class Agenda {
     }
 
     /** Routes a task (no model call). */
-    private async route(task: Task): Promise<RouteResolution> {
-        return await resolveRoute(task, this.routing);
+    private async route(task: Task, allowDefaultAssignment = false): Promise<RouteResolution> {
+        return await resolveRoute(task, this.routing, { allowDefaultAssignment });
     }
 
     /** Uncommitted project paths not owned by ptbk (relative). */
@@ -4160,17 +4213,44 @@ export class Agenda {
     private readonly claimDeferred = new Map<string, number>();
 
     /** Starts the selected task (or its Router prerequisite) inside its unit. */
-    private async startTask(next: SelectedTask, unit: WorkUnit): Promise<void> {
+    private async startTask(next: SelectedTask, unit: WorkUnit, allowDefaultAssignment = false): Promise<void> {
         const task = next.task;
         if (next.readiness.kind === 'needs-assignment') {
             await this.assign(task, next.rank, unit);
             return;
         }
-        const route = await this.route(task);
+        const assignment = workKindOf(task) === 'assignment';
+        const targetRef = assignment ? originTarget(task) : undefined;
+        const target = targetRef ? findTask((await this.readQueue()).tasks, targetRef).task : undefined;
+        // A saved assignment must not mutate a target that started while routing was unavailable.
+        if (target) {
+            const protectedKeys = new Set([...this.claimedKeys, ...(await this.state.readActiveRecords()).map((record) => record.taskKey || nameKey(record.taskTitle)), ...(await this.state.readParked()).map((record) => record.taskKey || nameKey(record.taskTitle))]);
+            if (protectedKeys.has(target.key)) {
+                this.claimDeferred.set(task.key, Date.now() + 5_000);
+                return;
+            }
+            if (QueueRouting.isSimpleAssignment(task) && QueueRouting.targetClosed(target)) {
+                if (!this.claimable) return;
+                if (!this.ownership.tryAcquire(unit.id, task.title, [task.source.path, target.source.path]).ok) {
+                    this.claimDeferred.set(task.key, Date.now() + 5_000);
+                    return;
+                }
+                try {
+                    const queue = await this.readQueue();
+                    const current = findTask(queue.tasks, task.ref).task;
+                    const currentTarget = findTask(queue.tasks, target.ref).task;
+                    if (this.claimable && current?.source.fileHash === task.source.fileHash && QueueRouting.isSimpleAssignment(current) && currentTarget && QueueRouting.targetClosed(currentTarget)) {
+                        await this.completeWithoutModel(task, `Skipped assignment: ${target.ref} is already closed; no routing is needed.`);
+                    }
+                } finally { this.ownership.release(unit.id); }
+                return;
+            }
+        }
+        const route = await this.route(task, allowDefaultAssignment || assignment);
         if (route.kind !== 'routable') return;
         const item = await this.buildWorkItem(task, route, { slot: next.readiness.kind === 'ready' ? next.readiness.slot : undefined });
         if (!item) return;
-        await this.execute(item, unit);
+        await this.execute(item, unit, target ? [target.source.path] : []);
     }
 
     /**
@@ -4315,14 +4395,14 @@ export class Agenda {
                 reservePath: (path) => { reservedPath = path; this.authoredPaths.add(path); },
             });
             const routerTask = readTaskBook({ source: await readFile(created.path, 'utf8'), path: created.path, relativePath: toProjectRelative(this.options.project.root, created.path), order: 0, timeZone: this.timeZone })!;
-            const route = await this.route(routerTask);
+            const route = await this.route(routerTask, true);
             if (route.kind !== 'routable') {
                 const { rm } = await import('node:fs/promises');
                 await rm(created.path, { force: true });
                 await this.routerBootstrapProblem(router.name, route);
                 return;
             }
-            this.clearBlocker('setup');
+            if (this.hasRouterBlocker()) this.clearBlocker('setup');
             this.log(`Routing "${target.title}": ${router.name} prerequisite {${created.name}} (${toProjectRelative(this.options.project.root, created.path)})`);
             // Local evidence of the target (its own versioned trace is written when the target itself executes).
             await (await TaskTrace.open(this.options.project, { name: target.title, source: target.source.relativePath })).event('assignment-requested', { routerTask: created.name, routerSource: toProjectRelative(this.options.project.root, created.path) }, { local: true });
@@ -4336,20 +4416,28 @@ export class Agenda {
 
     /**
      * Router cannot run itself (no concrete MODEL, or no tool serves it): a visible setup problem and one ordinary
-     * Fixer repair task that carries a concrete MODEL from plugin defaults, so the repair never needs the routing it
-     * repairs. Assignment work waits meanwhile (bounded).
+     * Fixer repair task that resolves its own compatible execution independently of Router. Assignment work waits
+     * meanwhile (bounded), but tasks with a known agent can continue.
      */
     private async routerBootstrapProblem(router: string, route: Exclude<RouteResolution, { kind: 'routable' }>): Promise<void> {
+        if (route.kind === 'blocked' && route.availability) {
+            // An exhausted provider is not a broken Router Book and must not spawn redundant Fixer work.
+            const recheckAt = route.availability.recheckAt;
+            this.setBlocker({ kind: 'harness', title: 'Routing waits for a harness', reason: route.reason, recheckAt, automatic: true });
+            if (recheckAt) this.nextKnownTime = Math.min(this.nextKnownTime ?? Infinity, Date.parse(recheckAt));
+            return;
+        }
         const reason = route.kind === 'needs-assignment' ? `${router} has no concrete MODEL, so it would have to route itself (${route.reason})` : `${router} cannot run: ${route.reason}`;
-        const bootstrap = await completeWithDefaults(UNCONSTRAINED, this.routing);
-        const example = bootstrap.row ? `MODEL ${formatModelRow(bootstrap.row)}` : 'a concrete MODEL';
         // Problems in Router's definition chain (often an inherited Book such as Adam) are repaired where they are.
         const definition = await resolveEffectiveAgent(this.catalog, toReference(router));
+        const bootstrap = await completeWithDefaults(definition.model, this.routing);
+        const example = bootstrap.row ? `MODEL ${formatModelRow(bootstrap.row)}` : 'a concrete compatible MODEL';
         const broken = [...new Set(definition.diagnostics.filter((diagnostic) => diagnostic.severity === 'error' && diagnostic.path).map((diagnostic) => diagnostic.path))];
         const books = broken.join(', ');
         const action = broken.length ? `Fix the problems in ${books} (${router} inherits them); Fixer repairs them automatically.` : `Give agents/.core/${router.toLowerCase()}.book ${example}; Fixer repairs it automatically.`;
         // Fixer repairs it through the common repair path; it is inspectable, not a question for the operator.
-        this.setBlocker({ kind: 'setup', title: `${router} cannot route`, reason, action, recheckAt: new Date(Date.now() + BLOCKER_RECHECK_MS).toISOString(), automatic: true });
+        const recheckAt = this.loopWait('router-setup', WAITING_POLICIES.setup, { cause: reason, conditions: `${reason}:${this.toolConditions()}` }).nextAt;
+        this.setBlocker({ kind: 'setup', title: `${router} cannot route`, reason, action, recheckAt, automatic: true });
         this.logOnce(`${reason}. Routing waits for repair (no Router chain is created).`, 'warning');
         await this.scheduleRepair({
             key: `router-bootstrap`,
@@ -4362,7 +4450,6 @@ export class Agenda {
                     : `Edit only the MODEL of ${router}'s Book (agents/.core/${router.toLowerCase()}.book), keeping its customized instructions, for example \`${example}\`. If the user explicitly restricted the execution, keep that restriction and consult your team as your instructions direct.`,
             ].join('\n\n'),
             links: [],
-            model: bootstrap.row,
             fingerprint: reason,
         });
     }
@@ -4425,13 +4512,38 @@ export class Agenda {
      * refined to a concrete MODEL (no rerouting in the middle of work).
      */
     private async resumeRoute(task: Task, agent: string | undefined, record: ActiveRecord): Promise<RouteResolution> {
-        const route = await resolveRoute({ ...task, routing: { ...task.routing, agent } }, this.routing);
-        if (route.kind !== 'needs-assignment' || !agent) return route;
+        const establishedTask = { ...task, routing: { ...task.routing, agent } };
+        if (record.availabilityWait && !record.availabilityWait.mayReroute && agent) {
+            const originalIdentity = record.availabilityWait.connectionIdentity;
+            if (originalIdentity && (!record.routing.tool || harnessAvailabilityIdentity(this.pool.context(record.routing.tool)) !== originalIdentity)) {
+                return { kind: 'blocked', reason: 'Checkpointed work waits for its original harness account and connection; the saved connection is not the same. Other work can use the new connection.' };
+            }
+            const effective = await resolveEffectiveAgent(this.catalog, toReference(agent));
+            const variant = harnessVariantOf(record.routing.harness);
+            if (!variant) return { kind: 'blocked', reason: 'Waiting for the original harness of checkpointed work.' };
+            const original = originalRoutingModel(task) ?? task.routing.model;
+            const established = { rows: [{ harness: variant, ...(record.routing.model ? { model: record.routing.model } : {}), ...(record.routing.thinkingLevel ? { thinking: record.routing.thinkingLevel } : {}), ...(record.routing.runtime ? { runtime: record.routing.runtime } : {}) }], explicit: true };
+            const required = intersectModels(original, established);
+            if (isImpossible(required) || effective.diagnostics.some(diagnostic => diagnostic.severity === 'error')) return { kind: 'blocked', reason: 'Checkpointed work cannot safely change its established execution under the current MODEL.' };
+            const route = ['router', 'manager'].includes(effective.normalized) && record.kind === 'assignment'
+                ? await routeRouter(effective, this.routing, required, task.routing.runners)
+                : await routeWithDefaults(effective, required, this.routing, { tool: record.routing.tool, selectors: task.routing.runners, sources: { agent: 'checkpointed execution' } });
+            if (route.kind === 'routable' && JSON.stringify(sessionConnection(route.selection.localRoute) ?? null) !== JSON.stringify(sessionConnection(record.routing.localRoute) ?? null)) {
+                return { kind: 'blocked', reason: 'Checkpointed work waits for its original local inference binding, which has changed.' };
+            }
+            if (route.kind !== 'routable' || !record.routing.tool || route.selection.tool === record.routing.tool) return route;
+            // Router's alternate may satisfy its MODEL, but this in-progress run must retain its own account/session.
+            return await routeConcrete(route.agent, established.rows[0]!, this.routing, { tool: record.routing.tool });
+        }
+        const route = await resolveRoute(establishedTask, this.routing, { allowPreferenceFallback: !record.availabilityWait || record.availabilityWait.mayReroute });
+        if (!agent || (route.kind !== 'needs-assignment' && route.kind !== 'routable')) return route;
         const effective = await resolveEffectiveAgent(this.catalog, toReference(agent));
+        // A runtime fallback (including maintenance work) must not select a different model mid-run.
+        if (route.kind === 'routable' && determinedRow(executionConstraint(effective, task.routing.model), hasThinking)) return route;
         const variant = harnessVariantOf(record.routing.harness);
         if (!variant) return route;
         const established = { rows: [{ harness: variant, ...(record.routing.model ? { model: record.routing.model } : {}), ...(record.routing.thinkingLevel ? { thinking: record.routing.thinkingLevel } : {}), ...(record.routing.runtime ? { runtime: record.routing.runtime } : {}) }], explicit: true };
-        return await routeWithDefaults(effective, intersectModels(task.routing.model, established), this.routing, { sources: { agent: 'established execution of the interrupted work' } });
+        return await routeWithDefaults(effective, intersectModels(originalRoutingModel(task) ?? task.routing.model, established), this.routing, { sources: { agent: 'established execution of the interrupted work' } });
     }
 
     /**
@@ -4439,6 +4551,8 @@ export class Agenda {
      * none runs.
      */
     private async discoveryDue(): Promise<AgentDefinition | undefined> {
+        this.nextDiscoveryAt = undefined;
+        this.idleReason = undefined;
         const candidates = this.catalog.ordinary().filter((definition) => definition.document.commitments.some((commitment) => commitment.keyword === 'GOAL' && commitment.body.trim()));
         if (!candidates.length) {
             this.idleReason = 'No unfinished work, and no ordinary agent has a GOAL for goal discovery. Add tasks or goals.';
@@ -4450,17 +4564,35 @@ export class Agenda {
         }
         const discovery = await this.state.readDiscovery();
         const now = Date.now();
-        const due = candidates
-            .map((definition) => ({ definition, entry: discovery.agents[definition.normalized] }))
-            .filter(({ entry }) => !entry?.cooldownUntil || Date.parse(entry.cooldownUntil) <= now)
-            .sort((a, b) => (a.entry ? Date.parse(a.entry.lastAt) : 0) - (b.entry ? Date.parse(b.entry.lastAt) : 0));
+        const policy = goalDiscoveryPolicy(setting<number>(this.settings, 'discovery.cooldown'));
+        const agents = { ...discovery.agents };
+        let changed = false;
+        const opportunities = candidates.map((definition) => {
+            const entry = agents[definition.normalized];
+            const conditions = this.discoveryConditions(definition);
+            const schedule = discoverySchedule(entry, conditions, policy, now);
+            if (entry && schedule && (schedule !== entry.schedule || entry.cooldownUntil !== schedule.nextAt)) {
+                agents[definition.normalized] = { ...entry, cooldownUntil: schedule.nextAt, schedule };
+                changed = true;
+            }
+            return { definition, entry, nextAt: schedule ? discoveryNextAt(schedule, conditions) : now };
+        });
+        // Persist migration/clock reconciliation once, so a restart or backward clock cannot keep postponing it.
+        if (changed) await this.state.writeDiscovery({ agents });
+        const due = opportunities.filter(({ nextAt }) => nextAt <= now).sort((a, b) => (a.entry ? Date.parse(a.entry.lastAt) : 0) - (b.entry ? Date.parse(b.entry.lastAt) : 0));
         if (!due.length) {
-            const nextAt = Math.min(...candidates.map((definition) => Date.parse(discovery.agents[definition.normalized]?.cooldownUntil ?? new Date(now).toISOString())));
+            const nextAt = Math.min(...opportunities.map((entry) => entry.nextAt));
             this.idleReason = `No unfinished work; next goal enquiry at ${formatShortTime(nextAt, now, this.timeZone)}.`;
-            this.nextKnownTime = nextAt;
+            this.nextDiscoveryAt = nextAt;
             return undefined;
         }
         return due[0]!.definition;
+    }
+
+    /** Fingerprint of the agent's own instructions, goals and tool readiness; enquiry results and UI refreshes cannot reset it. */
+    private discoveryConditions(definition: AgentDefinition | undefined): string {
+        const commitments = definition?.document.commitments.map(({ keyword, body }) => [keyword, body]);
+        return createHash('sha256').update(JSON.stringify({ commitments, tools: this.toolConditions(), initialMs: setting<number>(this.settings, 'discovery.cooldown') })).digest('hex').slice(0, 16);
     }
 
     /** Creates and executes one goal enquiry of the chosen agent inside its unit. */
@@ -4491,24 +4623,34 @@ export class Agenda {
         }
         const item = await this.buildWorkItem(task, route, { createdPaths });
         if (!item) return;
-        const outcome = await this.execute(item, unit);
-        // Not claimed (pause/stop accepted meanwhile) or interrupted by a force stop: no enquiry outcome to record.
-        if ((outcome.kind === 'interrupted' || outcome.kind === 'deferred') && !this.claimable) return;
-        const tasksRelative = toProjectRelative(this.options.project.root, this.tasksDirectory);
-        const created = outcome.kind === 'completed' ? outcome.changedPaths.filter((changed) => changed !== task.source.relativePath && changed.startsWith(`${tasksRelative}/`) && /\.(book|md)$/i.test(changed)) : [];
-        const work = created.filter((changed) => !/learn-/.test(changed));
-        await this.recordDiscovery(chosen.normalized, outcome.kind === 'completed' ? (work.length ? 'work' : 'no-work') : 'failed');
-        this.log(work.length ? `${chosen.name} recorded ${work.length} new task(s).` : `${chosen.name} found no new work; next enquiry after the cooldown.`);
+        await this.execute(item, unit);
     }
 
-    /** Persists a goal-enquiry outcome and cooldown. */
-    private async recordDiscovery(key: string, outcome: 'work' | 'no-work' | 'failed'): Promise<void> {
-        const state = await this.state.readDiscovery();
-        const cooldown = setting<number>(this.settings, 'discovery.cooldown');
-        const at = Date.now();
-        await this.state.writeDiscovery({
-            agents: { ...state.agents, [key]: { lastAt: new Date(at).toISOString(), outcome, cooldownUntil: outcome === 'work' ? undefined : new Date(at + cooldown).toISOString() } },
+    /** Serializes outcome updates even if old queued enquiry Books run independently. */
+    private readonly discoveryLock = new Mutex();
+
+    /** Persists one enquiry outcome for its responsible agent; the schedule survives a restart. */
+    private async recordDiscovery(key: string, outcome: 'work' | 'no-work' | 'failed', conditions = this.discoveryConditions(this.catalog.ordinary().find((definition) => definition.normalized === key))): Promise<void> {
+        await this.discoveryLock.run(async () => {
+            const state = await this.state.readDiscovery();
+            const policy = goalDiscoveryPolicy(setting<number>(this.settings, 'discovery.cooldown'));
+            const entry = discoveryOutcome(state.agents[key], outcome, conditions, policy, Date.now());
+            await this.state.writeDiscovery({ agents: { ...state.agents, [key]: entry } });
         });
+    }
+
+    /** Count useful new task definitions, so editing an archive or a completed Book cannot reset idle backoff. */
+    private async discoveredWork(enquiry: Task, changedPaths: readonly string[]): Promise<readonly Task[]> {
+        const { root } = this.options.project;
+        const paths = new Set(changedPaths.filter((path) => {
+            const directory = dirname(resolve(root, path));
+            return path !== enquiry.source.relativePath && /\.(book|md)$/i.test(path) && (directory === this.tasksDirectory || directory === resolve(root, 'prompts'));
+        }));
+        if (!paths.size) return [];
+        const catalog = await AgentCatalog.load(root, setting<string>(this.settings, 'paths.agents'), setting<string>(this.settings, 'paths.tasks'));
+        const queue = await readTaskQueue({ root, tasksDirectory: this.tasksDirectory, timeZone: this.timeZone, index: catalog.index });
+        return queue.tasks.filter((task) => paths.has(task.source.relativePath) && workKindOf(task) === 'task' &&
+            !task.placeholder && !task.shadowedBy && task.status === 'todo' && !task.diagnostics.some((diagnostic) => diagnostic.severity === 'error'));
     }
 
     /** Completes a task without a model call (e.g. learning for a CLOSED agent), with its own commit. */
@@ -4518,7 +4660,9 @@ export class Agenda {
         const source = await readFile(task.source.path, 'utf8');
         await writeFile(task.source.path, stampBookCompletion(appendCommitment(source, 'TASK NOTE', note), Date.now(), this.timeZone));
         await (await TaskTrace.open(this.options.project, { name: task.title, source: task.source.relativePath })).event('completed-without-model', { note });
-        const commit = this.commitMode ? await this.commitAuthoring([task.source.path, ...(await this.traceFiles(task.source.relativePath))], task.title, { 'Task-Name': task.title }) : undefined;
+        const paths = [task.source.path, ...(await this.traceFiles(task.source.relativePath))];
+        const commit = this.commitMode ? await this.commitAuthoring(paths, task.title, { 'Task-Name': task.title }) : undefined;
+        if (!this.commitMode) await this.state.addOwnedUncommitted(Object.fromEntries(paths.map((path) => [toProjectRelative(this.options.project.root, path), null])));
         this.log(`${task.title}: ${note}${commit ? ` (${commit.slice(0, 8)})` : ''}`);
     }
 
@@ -4577,6 +4721,8 @@ export class Agenda {
     /** Executes claimed work inside its unit (the service owns it until its outcome is handled). */
     private async executeClaimed(item: WorkItem & { readonly runId: string }, unit: WorkUnit): Promise<ExecutionOutcome> {
         const selection = item.route.selection;
+        const discoveryAgent = item.kind === 'discovery' ? normalizeAgentName(parseReferenceValue(item.task.routing.agent ?? selection.agent)?.name ?? item.task.routing.agent ?? selection.agent) : undefined;
+        const enquiryConditions = discoveryAgent ? this.discoveryConditions(this.catalog.ordinary().find((definition) => definition.normalized === discoveryAgent)) : undefined;
         const targetRef = item.kind === 'assignment' ? originTarget(item.task) : undefined;
         if (item.kind === 'task' || item.kind === 'intent' || item.kind === 'maintenance') unit.browserWork = {
             taskId: item.task.key, task: item.task.title, runId: item.runId, chatId: item.resume?.originChat ?? chatOriginOf(item.task.origin), agent: selection.agent,
@@ -4697,14 +4843,17 @@ export class Agenda {
                 this.log(`${harnessName(selection.harness)} instance "${outcome.tool}" failed technically (${outcome.reason}); "${item.task.title}" continues with the same-variant fallback "${outcome.fallback}".`, 'warning');
                 break;
             case 'quota': {
-                // An authorized later instance of the same variant serves the retry at once (no wait through this reset).
-                const fallback = this.sameVariantFallback(item, outcome.tool);
-                if (fallback) {
-                    this.log(`${outcome.reason}; continuing with the next ${harnessName(selection.harness)} instance "${fallback.name}" (same-variant fallback).`, 'warning');
-                    break;
+                const record = await this.state.readActive(item.runId);
+                if (record?.availabilityWait?.mayReroute) {
+                    const route = await this.resumeRoute(item.task, selection.agent, record);
+                    if (route.kind === 'routable') {
+                        this.log(`${outcome.reason}; "${item.task.title}" continues on the available compatible harness "${route.selection.tool ?? route.selection.harness}" (${route.selection.harness === selection.harness ? 'same-variant fallback' : 'compatible harness fallback'}).`, 'warning');
+                        break;
+                    }
                 }
-                // A resource wait blocks nothing else: other work continues and this run resumes after the reset.
-                this.log(`${outcome.reason}; "${item.task.title}" resumes in ${formatDuration(outcome.retryAfterMs)}.`, 'warning');
+                // A resource wait never blocks other tasks. In-progress context remains on its original connection;
+                // a new compatible connection can bring an untouched task forward before the reset.
+                this.log(`${outcome.reason}; "${item.task.title}" resumes in ${formatDuration(outcome.retryAfterMs)} if the provider is available.`, 'warning');
                 this.resumeAfter.set(item.runId, Date.now() + outcome.retryAfterMs);
                 break;
             }
@@ -4720,6 +4869,20 @@ export class Agenda {
                 break;
             case 'deferred':
                 break;
+        }
+        // A routed enquiry may have been queued, parked or resumed outside runDiscovery. Only actual terminal
+        // outcomes progress its wait. Resource waits and interrupted claims retain the existing checkpoint.
+        if (discoveryAgent && (outcome.kind === 'completed' || outcome.kind === 'failed')) {
+            const work = outcome.kind === 'completed' ? await this.discoveredWork(item.task, outcome.changedPaths).catch((error: unknown) => {
+                // A concurrent edit/read failure cannot justify an immediate fresh enquiry. The normal scheduler
+                // still reads and executes any actual work on its next pass.
+                this.log(`Could not inspect the enquiry's new tasks: ${errorMessage(error)}`, 'warning');
+                return [];
+            }) : [];
+            const result = outcome.kind === 'completed' ? (work.length ? 'work' : 'no-work') : 'failed';
+            await this.recordDiscovery(discoveryAgent, result, enquiryConditions);
+            if (result === 'work') this.log(`${item.task.routing.agent ?? selection.agent} recorded ${work.length} new task(s).`);
+            else if (result === 'no-work') this.log(`${item.task.routing.agent ?? selection.agent} found no new work; another goal enquiry is scheduled.`);
         }
         return outcome;
     }
@@ -4847,7 +5010,8 @@ export class Agenda {
             route = await this.resumeRoute(task, agent, record);
         }
         if (route.kind !== 'routable') {
-            const retryAt = Date.now() + BLOCKER_RECHECK_MS;
+            const knownRetry = route.kind === 'blocked' && route.availability?.recheckAt ? Date.parse(route.availability.recheckAt) : NaN;
+            const retryAt = Number.isFinite(knownRetry) ? Math.max(Date.now() + 1_000, knownRetry) : Date.now() + BLOCKER_RECHECK_MS;
             const reason = `"${record.taskTitle}" cannot resume: ${route.reason}`;
             this.setBlocker({ kind: 'harness', title: 'Interrupted work cannot resume', reason, action: route.kind === 'blocked' ? route.next : undefined, recheckAt: new Date(retryAt).toISOString() });
             this.logOnce(reason, 'warning');
@@ -5694,10 +5858,10 @@ export class Agenda {
             const profile = profilePrefix + randomUUID();
             const variable = 'PTBK_TOOL_' + shortHash(target.tool.name, 16).toUpperCase() + '_API_KEY';
             const tool: HarnessToolRecord = method === 'account'
-                ? { ...target.tool, authentication: 'NATIVE', apiKey: undefined, accountProfile: profile }
-                : { ...target.tool, authentication: 'API_KEY', apiKey: '${{ env.' + variable + ' }}', accountProfile: undefined };
+                ? { ...target.tool, isEnabled: true, authentication: 'NATIVE', apiKey: undefined, accountProfile: profile }
+                : { ...target.tool, isEnabled: true, authentication: 'API_KEY', apiKey: '${{ env.' + variable + ' }}', accountProfile: undefined };
             const env = instanceEnvironment(target.plugin, tool, key ? { name: variable, value: key, source: '.env' } : undefined, this.options.env);
-            return { projectRoot: this.options.project.root, tool, env };
+            return { projectRoot: this.options.project.root, tool, env, executablePath: target.context.executablePath };
         };
         const discard: AiToolsBackend['discard'] = async context => {
             const profile = context.tool?.accountProfile;
@@ -5706,7 +5870,7 @@ export class Agenda {
         };
         const saveCredentials = async (target: AiToolTarget, context: import('../harness/types.js').HarnessContext, key?: string, verified = true): Promise<void> => {
             const tool = context.tool!;
-            const changes = { authentication: tool.authentication, accountProfile: tool.accountProfile ?? null,
+            const changes = { ...(verified ? { enable: true as const } : {}), authentication: tool.authentication, accountProfile: tool.accountProfile ?? null,
                 apiKeyEnv: tool.authentication === 'API_KEY' ? parseEnvironmentReference(tool.apiKey)! : null };
             const operation: ToolOperationRequest['operation'] = target.configured
                 ? { kind: 'modify', name: target.tool.name, changes }
@@ -5722,21 +5886,74 @@ export class Agenda {
         return {
             targets: async () => {
                 const records = this.pool.allInstances();
-                const plugins = [...HARNESS_PLUGINS].sort((a, b) => {
-                    const at = records.findIndex(tool => tool.variant === a.variant); const bt = records.findIndex(tool => tool.variant === b.variant);
-                    return (at < 0 ? Infinity : at) - (bt < 0 ? Infinity : bt);
+                // The v1 App identifies adapter variants, not individual records. Prefer enabled hosted credentials over
+                // a local connection of the same variant; a disabled record must never shadow an enabled one.
+                const selected = HARNESS_PLUGINS.map(plugin => {
+                    const matching = records.filter(tool => tool.variant === plugin.variant);
+                    const enabled = matching.filter(tool => tool.isEnabled);
+                    const record = enabled.find(tool => tool.authentication !== 'NONE' && !tool.inferenceRuntime)
+                        ?? enabled[0] ?? matching.find(tool => tool.authentication !== 'NONE' && !tool.inferenceRuntime) ?? matching[0];
+                    return { plugin, record };
+                });
+                selected.sort((a, b) => {
+                    const order = (record: HarnessToolRecord | undefined): number => record ? records.indexOf(record) : Infinity;
+                    return order(a.record) - order(b.record);
                 });
                 const targets: AiToolTarget[] = [];
-                for (const plugin of plugins) {
-                    const record = records.find(tool => tool.variant === plugin.variant);
-                    const tool = record ?? nativeSetupTool(plugin, shortHash(this.options.project.root, 24));
+                for (const { plugin, record } of selected) {
+                    const active = record?.isEnabled === true;
+                    const initial = nativeSetupTool(plugin, shortHash(this.options.project.root, 24));
+                    let name = initial.name;
+                    for (let suffix = 2; !record && this.settings.tools.some(tool => tool.name === name); suffix++) name = `${initial.name}-${suffix}`;
+                    const tool = record ?? { ...initial, name };
                     const context = record ? this.pool.context(record.name) : { projectRoot: this.options.project.root, tool, env: this.pool.environment(tool) };
-                    const inspection = (record && this.pool.inspectionOf(record.name)) || await plugin.inspect(context);
-                    targets.push({ plugin, tool, context, inspection, configured: Boolean(record) });
+                    if (active && !this.pool.inspectionOf(tool.name)) await this.pool.refresh([tool.name]);
+                    let inspection = active ? this.pool.inspectionOf(tool.name) : undefined;
+                    if (!inspection) {
+                        // Catalog availability is a PATH lookup, never an auth probe or an inference call for an
+                        // adapter the owner chose not to use. Its credentials (including shared host logins) are irrelevant.
+                        const executablePath = process.platform === 'win32' ? (await windowsHarnessCandidates(plugin, context.env).next()).value : await which(plugin.executable, context.env);
+                        inspection = { id: plugin.id, displayName: plugin.displayName, installed: Boolean(executablePath), executablePath,
+                            authenticated: 'unknown', authentication: 'unknown', usable: false, models: [], thinkingLevels: plugin.thinkingLevels,
+                            capabilities: plugin.capabilities, summary: active ? 'Not inspected yet.' : 'Not enabled for this project.', checkedAt: Date.now() } satisfies HarnessInspection;
+                    }
+                    // A catalog candidate has not been launch-verified; explicit sign-in can resolve the runnable path.
+                    const executablePath = active && inspection.problem !== 'unstartable' ? inspection.executablePath : undefined;
+                    targets.push({ plugin, tool, context: { ...context, executablePath }, inspection, configured: Boolean(record) });
                 }
                 return targets;
             }, prepare, commit: (target, context, key) => saveCredentials(target, context, key), discard,
+            verify: async (plugin, context, inspection, timeoutMs) => {
+                const tool = context.tool;
+                if (!tool || tool.authentication !== 'NONE') return await verifyHarness(plugin, context, inspection, timeoutMs);
+                // A credential-free connection must never run the hosted default check. For a managed runtime, resolve
+                // the same real local model and transport used by the scheduler; otherwise retain its explicit endpoint.
+                if (!inspection.usable || toolRuntime(tool) === 'official') return { diagnostic: inspection.usable ? 'No credential-free endpoint is configured.' : inspection.summary };
+                if (!tool.inferenceRuntime) {
+                    const call = { plugin, inspection, env: context.env, signal: context.signal, baseUrl: tool.baseUrl, timeoutMs };
+                    const result = await functionalCheck(call);
+                    return result.ok ? { call } : { diagnostic: result.summary };
+                }
+                const defaults = await this.pool.defaults(tool.name);
+                const localRoute = defaults.model && this.pool.localRoute(tool, defaults.model);
+                if (!localRoute) return { diagnostic: 'No usable local model route is available.' };
+                const call = { plugin, inspection, env: context.env, signal: context.signal, ...defaults, localRoute, timeoutMs };
+                const result = await functionalCheck(call);
+                return result.ok ? { call } : { diagnostic: result.summary };
+            },
+            onConfigurationChange: listener => {
+                // Config edits may originate in the Console, CLI or Git, not only this App. Emit the same event for
+                // each affected adapter so a long-lived Home page drops obsolete requests without another login/check.
+                const fingerprint = () => new Map(HARNESS_PLUGINS.map(plugin => [plugin.id, JSON.stringify((this.pool?.allInstances() ?? []).filter(tool => tool.variant === plugin.variant))]));
+                let before = fingerprint();
+                return this.onChange(() => {
+                    const after = fingerprint();
+                    for (const [id, value] of after) if (value !== before.get(id)) listener(id);
+                    before = after;
+                });
+            },
             onFailure: listener => this.pool.onAuthenticationFailure(listener),
+            temporarilyUnavailable: async (target, availability, diagnostic) => { this.pool.markAvailability(target.tool.name, { diagnostic, availability }, target.context); await this.recheckTools(); },
             verified: async target => { this.pool.authenticated(target.context); await this.recheckTools(); this.resumeAiToolChats(aiToolId(target.plugin.id)); },
             signOut: async target => {
                 const context = prepare(target, 'account');
@@ -5747,13 +5964,14 @@ export class Agenda {
     }
 
     /** Wake waiting work after the owner's real check of this exact account. */
-    public async harnessSignedIn(target: RecoveryTarget): Promise<void> {
+    public async harnessSignedIn(target: RecoveryTarget, availability?: HarnessAvailability): Promise<void> {
         const profile = target.context.tool?.accountProfile;
         if (profile && profile !== target.tool.accountProfile) {
             const result = await this.toolOperation({ operation: { kind: 'modify', name: target.tool.name, changes: { accountProfile: profile } }, via: 'api' }, target.tool);
             if (result.status === 'needs-acknowledgement') throw new PtbkError(result.summary, { kind: 'conflict' });
         }
         this.pool.authenticated(target.context);
+        if (availability) this.pool.markAvailability(target.context.tool?.name ?? target.tool.name, { diagnostic: 'Live verification deferred while the provider is unavailable.', availability }, target.context);
         await this.recheckTools();
         this.resumeAiToolChats(aiToolId(target.plugin.id));
     }

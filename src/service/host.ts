@@ -442,7 +442,7 @@ export class ServiceHost {
         const directory = appDirectory(this.options.project.runtime.app, env);
         const loader = this.uiLoader!;
         const enginePageSha256 = createHash('sha256').update(engineHomePage.toString()).digest('hex');
-        const recovery = new ProjectHarnessRecovery(() => this.agenda.harnessNeedingSignIn(), target => this.agenda.harnessSignedIn(target));
+        const recovery = new ProjectHarnessRecovery(() => this.agenda.harnessNeedingSignIn(), (target, availability) => this.agenda.harnessSignedIn(target, availability));
         this.recovery = recovery;
         const aiTools = new ProjectAiTools(this.agenda.aiToolsBackend());
         this.aiTools = aiTools;
@@ -496,6 +496,7 @@ export class ServiceHost {
             web: {
                 walletLive, browserLive,
                 api: appApi,
+                pwaProjectName: () => api.projectDisplayName(),
                 documents: async (request, actor) => {
                     const desktop = await computerDocument(request);
                     if (desktop) return actor.role === 'owner' ? desktop : new Response('Only the engine owner can access its desktop.', { status: 403, headers: { 'cache-control': 'no-store' } });

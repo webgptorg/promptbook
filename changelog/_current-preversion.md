@@ -1,4 +1,18 @@
+- Install a paired project from the browser as a fullscreen web app with its actual project display name and opaque, maskable Promptbook launcher icons. Project names stay behind the existing passkey session.
+
+- Keep configured AI harnesses through temporary provider failures and exhausted limits, finish setup without waiting, use compatible available alternatives, and show retry deadlines instead of requesting sign-in. Preserve explicit MODEL requirements and resumable work.
+
+- Prevent routing deadlocks: independently resolve compatible execution defaults for Fixer repairs and for named agents when Router is unavailable, let an incomplete Router bootstrap without routing itself, recover old dormant assignment locks without disturbing active or checkpointed runs, and explain/recheck outstanding routing waits. Preserve explicit MODEL constraints and task eligibility.
+
+- Show sign-in requests only for AI tools explicitly enabled for a project. Unselected and disabled adapters remain in the optional add-tools catalog and never request login automatically. Keep explicitly selected but incomplete hosted tools configured during paired onboarding, without keeping any unverified credentials.
+
+- Recheck an idle agent's goals after one minute, then two, four, eight and progressively up to 24 hours. Save each agent's schedule across restarts, carry existing projects onto the new cadence, and restart the progression after useful work or relevant goal/tool changes. Keep the existing empty-backlog and pause rules and automatically execute useful tasks through the normal scheduler.
+
+- Keep the attended App-paired initializer open until the owner has registered a passkey and reached the authenticated project wizard. Renew the 30-minute setup link and QR code in the same terminal on expiry; leave explicit machine-readable and one-shot commands unchanged.
+
 - Let an operator prioritize the pending engine update in Settings. It takes the next safe maintenance slot after active work finishes and keeps the configured update policy.
+
+- Share one versioned Windows CLI store and launcher selection across native setup, App pairing, PowerShell, Git Bash and desktop startup. The two shell launchers use the same verified Node and CLI, and existing project installation pins stay intact.
 
 - Add explicit Ctrl/Cmd+C and Ctrl/Cmd+V text transfer for the App remote browser and native desktop viewer. Negotiate live channel v3, preserve v1/v2 navigation/input compatibility, and keep transfer contents out of logs, session state and the agent's tools.
 
@@ -16,10 +30,14 @@
 
 # Unreleased
 
+- On Windows, verify harness launchers before login or inference and try a working copy when a stale launcher fails. Reuse verified managed installs across shells and let an operator select a machine-local executable with `ptbk tool executable`.
+
 - Record the 0.119.0-101 release-video access recovery: the saved ElevenLabs owner login and provider alternatives did not restore access to the required narration voice; publication remains blocked.
 - Check for task continuations before idle harness maintenance when a Wallet request, chat reply, browser handoff or prerequisite task clears the wait. Retry routing immediately when refreshing the tools restores a usable route.
 
 - Show what Chatter's brief means for the project: results, material delays, next steps and concrete requests for the owner. Routine Promptbook repairs and diagnostics stay in the detailed views.
+
+- Let setup and ordinary tasks continue when the last or only project browser is missing, disabled or unavailable. Show browser-specific limitations and recovery actions without falsely placing the entire running engine in a tools wait. Harness/model and account restrictions remain in force.
 
 - Keep the Windows title-bar icon in sync with theme changes in dedicated live-browser windows.
 

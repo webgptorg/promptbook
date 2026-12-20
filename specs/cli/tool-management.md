@@ -14,6 +14,7 @@ Use `ptbk tool` as a project-scoped command family, with discoverable scoped hel
 | --- | --- |
 | `ptbk tool list` | Ordered inventory, names, types/variants, enabled/usability/in-use state; read-only. |
 | `ptbk tool show <name>` | Non-secret configuration and actual diagnostics for one instance; read-only. |
+| `ptbk tool executable <harness> [--file <absolute-path> \| --clear]` | Inspect, verify and set, or clear a Windows executable preference for this OS user. No project required. |
 | `ptbk tool add <type> --variant <variant> --name <name>` | Create a typed named instance, with applicable variant-specific options. |
 | `ptbk tool modify <name>` | Update supplied fields, leaving unspecified fields intact; explicit rename preserves known references. |
 | `ptbk tool enable <name>` | Persist `isEnabled: true`. |
@@ -41,13 +42,15 @@ Advanced local setup accepts a runtime `--endpoint` on an `INFERENCE_RUNTIME` re
 
 Browser runtime restart/kill/test-GitHub-tab actions are defined separately in [browser controls](browser.md). They affect the actual shared profile pool, not configuration removal, and show their all-connected-engine scope.
 
+On Windows, `ptbk tool executable claude-code --file 'C:\Tools\Claude\claude.exe'` can select an existing installation even when the engine's PATH does not include it. Promptbook runs the exact file with `--version` before storing the preference under the current Windows user. It works before project setup and applies to subsequent harness checks. Use `--clear` to return to automatic discovery or run without either flag to see the saved preference.
+
 ## Saved operations and confirmations
 
 Every successful state-changing management operation persists and commits its own non-secret changes immediately, including add, modify, reorder, enable, disable and remove. Read-only/no-op/cancelled actions create no commit. A commit failure is pending/failed persistence, not success. These explicit saved-management commands do not have a temporary-settings mode or an uncommitted fallback; diagnose `--no-commit` before writes. Init can batch the same domain operations into its existing setup transaction and follows that workflow's explicitly selected persistence policy.
 
 Enable and disable are primary actions in all interfaces. Permanent removal is visibly secondary and destructive to configuration, not to profile contents, native account stores or environment history. Do not add routine confirmations to every safe change.
 
-Disabling/removing the **last enabled browser or harness instance** requires a specific confirmation explaining that the engine can remain running but cannot effectively start ordinary new work until another browser/harness is enabled or added. Recompute counts when applying the operation. An interactive management view asks; a noninteractive CLI reports the warning and requires explicit `--yes` acceptance. This confirmation is separate from acknowledging in-use work. It must not technically stop or pause the service, and it must not be auto-undone by Fixer.
+Disabling/removing the **last enabled browser or harness instance** requires a specific confirmation explaining the actual consequence. Losing the last harness prevents ordinary new work; losing the last browser affects browser-dependent work but leaves other work eligible. Recompute counts when applying the operation. An interactive management view asks; a noninteractive CLI reports the warning and requires explicit `--yes` acceptance. This confirmation is separate from acknowledging in-use work. It must not technically stop or pause the service, and it must not be auto-undone by Fixer.
 
 Apply the equivalent warning when disabling/removing a runtime reference would make the last otherwise usable harness unavailable. Show affected dependent connections and check the actual remaining eligible routes, rather than treating INFERENCE_RUNTIME as a mandatory baseline type for hosted-only projects. Removing the last optional runtime with a working hosted route does not claim the whole engine loses its harness. Reference removal never cascades into deleting dependent harness configuration, models or a shared service.
 

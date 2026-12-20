@@ -18,7 +18,7 @@ import { readConcealed } from '../../ui/secret.js';
 import { CANCELLED, composeRich, confirm, inputLine, selectMany, selectOne, wasInterrupted } from '../../ui/prompts.js';
 import { printJson, readStdin } from '../common.js';
 import { flag, option, type CommandContext } from '../context.js';
-import { automaticOwnerSetup, ownerAccess } from './connect.js';
+import { attendedOnboarding, automaticOwnerSetup, ownerAccess, waitForPairedOnboarding } from './connect.js';
 
 /** The write endpoint is private IPC and accepts exactly the same validated response as the App API. */
 async function submit(client: ControlClient, reply: OnboardingReply): Promise<void> {
@@ -275,15 +275,16 @@ export async function prepareOnboarding(context: CommandContext): Promise<number
             return EXIT.incomplete;
         }
     }
-    if (wantOwner) return await ownerAccess(context, project, json || !context.terminal.interactive);
+    if (wantOwner) return attendedOnboarding(context) ? await waitForPairedOnboarding(context, project) : await ownerAccess(context, project, json || !context.terminal.interactive);
     if (!json && uiTrustDescription(context.env)) context.terminal.write(uiTrustDescription(context.env)! + '\n');
     if (json) printJson({ engineId: draft.engineId, outcome: result?.outcome ?? 'pending', app: result && 'app' in result ? result.app : undefined, persistence });
     else context.terminal.write('Pending initialization ' + draft.engineId + ' is running.\n' +
         (result ? 'Connected to the App before project setup.\n' +
-            'To request a new owner setup link from this terminal, run:\n' +
-            'ptbk connect --onboarding ' + draft.engineId + ' --setup-link\n' : '') +
+            (attendedOnboarding(context) ? '' : 'To request a new owner setup link from this terminal, run:\n' +
+            'ptbk connect --onboarding ' + draft.engineId + ' --setup-link\n') : '') +
         (result ? 'To continue in this terminal instead: ' : 'Continue locally: ') + 'ptbk onboarding --id ' + draft.engineId + '\n' +
         'You can close this terminal; the engine keeps running and saves your setup.\n');
+    if (result && attendedOnboarding(context)) return await waitForPairedOnboarding(context, project);
     if (result) await automaticOwnerSetup(context, project);
     return EXIT.success;
 }

@@ -58,6 +58,8 @@ export type ToolDraft = {
  * @private shared tool management
  */
 export type ToolChanges = {
+    /** Internal credential-maintenance operation: a successful explicit sign-in can enable the record atomically. */
+    readonly enable?: true;
     readonly variant?: string;
     readonly description?: string | null;
     readonly profileSource?: string;
@@ -96,7 +98,7 @@ export type ToolOperation =
 export type ToolAcknowledgements = {
     /** In use: save now while the work that acquired the tool finishes with its original context (never a kill). */
     readonly force?: boolean;
-    /** Leaves no enabled tool of the type: the engine keeps running but cannot start ordinary new work. */
+    /** Leaves no enabled tool of the protected type: the engine keeps running, without ordinary work if no harness or without browser-dependent work if no browser. */
     readonly confirmLastOfType?: boolean;
 };
 
@@ -207,7 +209,7 @@ export function recordFromDraft(draft: ToolDraft): ToolRecord {
  * Applies field changes to a typed record (a variant change keeps the type; incompatible fields are refused).
  */
 function modifiedRecord(record: ToolRecord, changes: ToolChanges, rename?: string): ToolRecord {
-    const draft: Record<string, unknown> = { type: record.type, variant: changes.variant ?? record.variant, name: rename ?? record.name, isEnabled: record.isEnabled };
+    const draft: Record<string, unknown> = { type: record.type, variant: changes.variant ?? record.variant, name: rename ?? record.name, isEnabled: changes.enable === true ? true : record.isEnabled };
     const optional = (key: string, change: unknown, current: unknown): void => {
         const value = change === undefined ? current : change === null ? undefined : change;
         if (value !== undefined) draft[key] = value;
@@ -388,7 +390,7 @@ function requirements(plan: Plan, operation: ToolOperation, tools: readonly Tool
             ],
         });
     }
-    // Baseline types are browsers and harnesses; a harness counts only while its runtime reference (if any) resolves.
+    // Confirm loss of the last browser or harness (their consequences differ); a harness counts only while its runtime resolves.
     // Runtimes and computer control are optional: losing one matters only when it takes the last usable harness.
     const parsedAfter = parseTools(plan.tools).tools;
     const baselineType = plan.type === 'INFERENCE_RUNTIME' ? 'HARNESS' : plan.type;
@@ -402,7 +404,9 @@ function requirements(plan: Plan, operation: ToolOperation, tools: readonly Tool
             message:
                 plan.type === 'INFERENCE_RUNTIME'
                     ? `Without the local model runtime "${plan.name}", no enabled harness remains usable (${dependents.join(', ')} depend on it). The engine keeps running, but cannot start ordinary new work until another harness is enabled or added. The runtime software and its models stay installed.`
-                    : `"${plan.name}" is the last enabled ${label}. The engine keeps running, but cannot start ordinary new work until another ${label} is enabled or added.`,
+                    : baselineType === 'BROWSER'
+                      ? `"${plan.name}" is the last enabled browser. The engine keeps running; only new work that requires a browser is affected until another browser is enabled or added.`
+                      : `"${plan.name}" is the last enabled ${label}. The engine keeps running, but cannot start ordinary new work until another ${label} is enabled or added.`,
             alternatives: [`${command} --yes    # confirm`],
         });
     }

@@ -8,8 +8,9 @@ import { HarnessPool } from '../../engine/harnesses.js';
 import { loginLocation } from '../../harness/maintenance.js';
 import { harnessPlugin } from '../../harness/registry.js';
 import type { HarnessContext } from '../../harness/types.js';
+import { clearWindowsHarnessExecutable, registeredWindowsHarnessExecutable, registerWindowsHarnessExecutable } from '../../harness/windows-executables.js';
 import { persistentServiceEnvironment } from '../../service/records.js';
-import { harnessPluginId, type HarnessToolRecord } from '../../tools/model.js';
+import { harnessPluginId, harnessVariantOf, type HarnessToolRecord } from '../../tools/model.js';
 import { attendHarnessSignIn, serviceProblemOf } from '../../ui/harness-sign-in.js';
 import type { ServiceSnapshot, ToolsView, ToolView } from '../../engine/snapshot.js';
 import { lookupService } from '../../service/control.js';
@@ -207,6 +208,33 @@ export async function show(context: CommandContext): Promise<number> {
           ];
     for (const old of draining) lines.push(`Draining     an old ${old.type} ${old.variant} configuration of this name (revision ${old.revision ?? '?'}) is kept only by ${old.owner ? `"${old.owner}"` : 'current work'}; it is separate from the saved tool.`);
     context.terminal.write(`${lines.join('\n')}\n`);
+    return EXIT.success;
+}
+
+/**
+ * Inspects or changes the Windows executable preference of one harness for this OS user, without a project.
+ *
+ * @private command
+ */
+export async function executable(context: CommandContext): Promise<number> {
+    if (process.platform !== 'win32') throw new PtbkError('A user-local harness executable preference is supported on Windows.', { kind: 'unsupported' });
+    const name = context.positionals[0] ?? '';
+    const variant = harnessVariantOf(name);
+    const plugin = variant && harnessPlugin(harnessPluginId(variant));
+    if (!plugin) throw usageError(`Unknown harness variant "${name}". Use a variant such as CLAUDE_CODE or OPENCODE.`, 'tool executable');
+
+    const file = option<string>(context, 'file');
+    const clear = flag(context, 'clear') === true;
+    if (file !== undefined && clear) throw usageError('Choose either --file or --clear.', 'tool executable');
+
+    const harnessContext = { projectRoot: context.cwd, env: persistentServiceEnvironment(context.env) };
+    if (clear) await clearWindowsHarnessExecutable(plugin, harnessContext);
+    const binding = file === undefined ? undefined : await registerWindowsHarnessExecutable(plugin, harnessContext, file);
+    const path = binding?.path ?? (clear ? undefined : await registeredWindowsHarnessExecutable(plugin, harnessContext.env));
+    if (flag(context, 'json')) printJson({ harness: plugin.id, path: path ?? null, ...(binding?.version ? { version: binding.version } : {}) });
+    else if (binding) context.terminal.write(`${plugin.displayName}: verified ${binding.path}${binding.version ? ` (${binding.version})` : ''}. Saved for this Windows user.\n`);
+    else if (clear) context.terminal.write(`${plugin.displayName}: executable preference cleared. Promptbook will discover installations at the next check.\n`);
+    else context.terminal.write(`${plugin.displayName}: ${path ?? 'no executable preference set'}\n`);
     return EXIT.success;
 }
 

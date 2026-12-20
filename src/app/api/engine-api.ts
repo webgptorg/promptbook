@@ -28,6 +28,8 @@ import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
 import { MEMBER_PROFILE_ROUTES } from '../../vendor/member-profile.js';
 import { PROJECT_BRIEF_ROUTES } from '../../vendor/project-brief.js';
 import { BROWSER_HANDOFF_ROUTES } from '../../vendor/browser-handoff.js';
+import { HARNESS_AVAILABILITY_RESPONSES } from '../../vendor/harness-availability.js';
+import { AI_TOOL_ROUTES } from '../../vendor/ai-tools.js';
 import { ENGINE_UPDATE_PRIORITY_CAPABILITY, ENGINE_UPDATE_PRIORITY_ROUTES, engineUpdateNotPending } from '../../vendor/engine-update-priority.js';
 import type { AccessStore, Actor, MemberProfileChange, Permission, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
 import { EngineApiState, textDigest, type AgentVisibility } from './state.js';
@@ -385,7 +387,9 @@ export class EngineApi {
 
     /** Serves one `/api/v1/...` request of a signed-in member. */
     public async handle(request: Request, actor: Actor, access: AccessStore): Promise<Response> {
-        const transport: ContractTransport = (route, parsed, signal) => this.dispatch(route, parsed, signal, actor, access);
+        // AI tools keep their v1 paths and HTTP response kinds, but use newer strict request/response schemas.
+        // Select the focused contract at dispatch, after the base HTTP matcher and the existing body bounds.
+        const transport: ContractTransport = (route, parsed, signal) => this.dispatch(AI_TOOL_ROUTES.find(candidate => candidate.id === route.id) ?? route, parsed, signal, actor, access);
         const handler = createEngineApiHttpHandler(transport);
         const routePath = new URL(request.url).pathname;
         const additionalRoute = [...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES].find(route =>
@@ -501,7 +505,11 @@ export class EngineApi {
             if (action) await access.recordAudit(action, actor, route.id === 'dismissBrowserHelpRequest' ? 'browser-help-request' : 'browser-session', String((outcome.data as { id: string }).id));
         }
         if (outcome.kind === 'ok') {
-            const success = Object.values(route.responses)[0];
+            // The newer focused AI-tools contract already includes both the selected/catalog split and temporary
+            // availability. Older base chat routes still need the availability-only response overlay.
+            const success = AI_TOOL_ROUTES.some(candidate => candidate.id === route.id)
+                ? Object.values(route.responses)[0]
+                : HARNESS_AVAILABILITY_RESPONSES[route.id] ?? Object.values(route.responses)[0];
             if (success?.kind === 'json') {
                 const checked = success.schema.safeParse(outcome.data);
                 if (!checked.success) {
@@ -709,7 +717,7 @@ export class EngineApi {
                 agentId: card.agent ? this.authorRef(card.agent).key : null, commit: card.state === 'completed' && card.commit && /^[0-9a-f]{7,64}$/.test(card.commit) ? card.commit : null,
                 reopened: card.reopened ?? false, startedAt: iso(card.startedAt, '') || null,
                 endedAt: ['completed', 'failed', 'cancelled', 'retired'].includes(card.state) && card.endedAt ? iso(card.endedAt, '') || null : null })),
-            recheck: detail?.recheck ? { cause: detail.recheck.cause.trim().slice(0, 500) || 'The reply failed.', nextAt: iso(detail.recheck.nextAt, times.updatedAt), rounds: Math.max(1, Math.floor(detail.recheck.rounds)), aiToolId: detail.recheck.aiToolId ?? null } : null,
+            recheck: detail?.recheck ? { cause: detail.recheck.cause.trim().slice(0, 500) || 'The reply failed.', nextAt: iso(detail.recheck.nextAt, times.updatedAt), rounds: Math.max(1, Math.floor(detail.recheck.rounds)), aiToolId: detail.recheck.aiToolId ?? null, ...(detail.recheck.availability ? { availability: detail.recheck.availability } : {}) } : null,
         };
     }
 
@@ -1061,11 +1069,21 @@ export class EngineApi {
         return { id: session.id, memberId: session.memberId, current: session.id === actor.sessionId, client: session.client, passkeyId: session.passkeyId, createdAt: session.createdAt, lastSeenAt: session.lastSeenAt, expiresAt: session.expiresAt };
     }
 
+    /** The project name shared by the API, settings and web app installation metadata. */
+    private projectName(state: EngineApiState): string {
+        return (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? projectSetupCopy.name)).slice(0, 128) || 'Promptbook project';
+    }
+
+    /** Reads the same current display name as GET /engine, including a rename in App Settings. */
+    public async projectDisplayName(): Promise<string> {
+        return this.projectName(await this.state());
+    }
+
     /** The engine settings the API exposes. */
     private settings(state: EngineApiState, access: AccessStore): Record<string, unknown> {
         const { policy, pinnedVersion } = engineUpdateStatus(this.deps.agenda?.engineUpdate);
         return {
-            name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? projectSetupCopy.name)).slice(0, 128) || 'Promptbook project',
+            name: this.projectName(state),
             defaultAgentVisibility: state.settings.defaultAgentVisibility ?? 'private',
             updatePolicy: { policy, pinnedVersion },
             dashboardRemovals: access.dashboardRemovals,
@@ -1145,7 +1163,15 @@ export class EngineApi {
             await access.recordAudit('updates.engine-prioritize', actor, undefined, undefined, accepted ? 'success' : 'failed', problem?.code);
             return problem ? { kind: 'problem', problem } : ok(null);
         },
-        getOnboarding: async ({ actor }) => ok(this.deps.onboarding?.state() ?? (!this.deps.aiTools && actor.role === 'owner' ? this.deps.recovery?.state() : undefined) ?? completedOnboarding),
+        getOnboarding: async ({ actor, access }) => {
+            const onboarding = this.deps.onboarding;
+            // A local CLI status read or a newly registered owner on the gateway's success page is not
+            // this milestone: the signed UI (or fallback wizard) must actually request its setup state.
+            if (onboarding && actor.role === 'owner' && access.passkeys(actor.memberId).length > 0) {
+                await onboarding.noteBrowserSetup(actor.memberId);
+            }
+            return ok(onboarding?.state() ?? (!this.deps.aiTools && actor.role === 'owner' ? this.deps.recovery?.state() : undefined) ?? completedOnboarding);
+        },
         answerOnboarding: async ({ body, actor }) => {
             if (this.deps.recovery && actor.role !== 'owner') return fail('forbidden');
             const session = this.deps.onboarding ?? this.deps.recovery;
@@ -1252,7 +1278,7 @@ export class EngineApi {
         revokeMyOtherSessions: async ({ actor, access }) => ok({ revoked: await access.revokeSessions((session) => session.memberId === actor.memberId && session.id !== actor.sessionId) }),
         getEngine: async ({ state, actor }) =>
             ok({
-                name: (state.settings.name ?? (this.deps.agenda?.snapshot().project.name ?? projectSetupCopy.name)).slice(0, 128) || 'Promptbook project',
+                name: this.projectName(state),
                 engineId: this.deps.engineId() ?? null,
                 hostname: actor === DESKTOP_OWNER ? 'desktop.localhost' : this.deps.hostname() ?? 'engine.invalid',
                 dashboardUrl: actor === DESKTOP_OWNER ? 'https://projects.localhost/' : this.deps.dashboardUrl() ?? null,

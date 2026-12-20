@@ -94,6 +94,8 @@ export type AppWebHandlers = {
     readonly api: (request: Request, actor: Actor, access: AccessStore) => Promise<Response>;
     /** Every other document or file for a signed-in member (the UI bundle or the plain engine page). */
     readonly documents: (request: Request, actor: Actor) => Promise<Response>;
+    /** The completed project’s current display name for authenticated web app installation. */
+    readonly pwaProjectName?: () => Promise<string>;
     /** Audit entries of gateway events. */
     readonly audit?: (event: import('./web/gateway.js').GatewayAuditEvent) => void;
     /** `dev-ca` only in the conformance build. */
@@ -465,6 +467,7 @@ export class AppConnection {
             memberKey: registration.memberKey ? decodeBase64Url(registration.memberKey) : undefined,
             api: (request, actor) => web.api(request, actor, access),
             documents: web.documents,
+            pwaProjectName: web.pwaProjectName,
             walletLive: web.walletLive,
             browserLive: web.browserLive,
             audit: web.audit,

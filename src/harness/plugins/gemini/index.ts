@@ -29,7 +29,7 @@ const API_TYPES = new Set(['gemini-api-key', 'vertex-ai', 'USE_GEMINI', 'USE_VER
  */
 async function inspect(context: HarnessContext): Promise<HarnessInspection> {
     const { inspection, executablePath } = await baseInspection(plugin, context);
-    if (!executablePath) return inspection;
+    if (!executablePath || inspection.problem === 'unstartable') return inspection;
     if (context.tool?.authentication === 'API_KEY' && context.env.GEMINI_API_KEY) return withAuthentication(inspection, true, 'api', plugin.loginHint);
     const configHome = join(context.env.GEMINI_CLI_HOME || contextHome(context.env), '.gemini');
     const settings = await readJsonIfExists<{ security?: { auth?: { selectedType?: string } }; selectedAuthType?: string }>(join(configHome, 'settings.json')).catch(() => undefined);

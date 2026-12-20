@@ -16,8 +16,9 @@ import { loadSettings } from '../dist/project/config.js';
 import { harnessLoginMethods } from '../dist/harness/maintenance.js';
 import { harnessPlugin } from '../dist/harness/registry.js';
 import { readOnboarding, saveOnboarding } from '../dist/onboarding/draft.js';
+import { initializeStaged } from '../dist/onboarding/finish.js';
 import { OnboardingSession } from '../dist/onboarding/session.js';
-import { readPreparedApiHarness } from '../dist/onboarding/credentials.js';
+import { readPreparedApiHarness, savePreparedApiKey } from '../dist/onboarding/credentials.js';
 import { OnboardingUploads } from '../dist/onboarding/uploads.js';
 import { api } from '../dist/vendor/app-platform.js';
 import { projectAt } from '../dist/project/workspace.js';
@@ -69,10 +70,17 @@ test('an additional harness failure remains visible with the real completed chec
     const inspect = plugin.inspect;
     plugin.inspect = async () => { throw new Error('PRIVATE_PROVIDER_DIAGNOSTIC'); };
     t.after(() => { plugin.inspect = inspect; });
+    const apiPlugin = harnessPlugin('qwen-code');
+    const inspectApi = apiPlugin.inspect;
+    apiPlugin.inspect = plugin.inspect;
+    t.after(() => { apiPlugin.inspect = inspectApi; });
+    // A formerly verified key in the private draft no longer passes preparation. The explicit billing mode remains,
+    // but that unsuccessful route must not get a credential copied into the final project.
+    await savePreparedApiKey(project.root, apiPlugin, 'fixture-stale-key');
     const session = new OnboardingSession(project, draft, new OnboardingUploads(join(project.root, 'uploads')), fixture.env, async () => assert.fail('not confirmed'));
     t.after(() => session.stop());
     await session.answer(answer(session.state(), { kind: 'text', text: '', fileIds: [] }));
-    await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['openai-codex', 'claude-code'] }));
+    await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['claude-code', 'openai-codex', 'qwen-code'] }));
     await waitFor(() => session.state().prompt?.title === 'Project name');
     const state = session.state();
     assert.equal(state.activity.find(item => item.id === 'openai-codex-check').status, 'done');
@@ -88,14 +96,77 @@ test('an additional harness failure remains visible with the real completed chec
     assert.match(review.prompt.question, /first task/);
     assert.equal(review.prompt.confirmLabel, 'Create and start project');
     assert.equal(review.prompt.declineLabel, 'Edit folder');
-    assert.deepEqual(review.prompt.details.map(item => item.label), ['Project', 'Folder', 'AI tools']);
+    assert.deepEqual(review.prompt.details.map(item => item.label), ['Project', 'Folder', 'AI tools', 'AI tools needing setup']);
     assert.equal(review.prompt.details[0].text, 'Browser project');
     assert.equal(review.prompt.details[1].text, 'browser-project');
-    assert.equal(review.prompt.details[2].text, 'OpenAI Codex', 'a tool that never passed is not sent to project creation');
+    assert.equal(review.prompt.details[2].text, 'OpenAI Codex', 'only verified routes are used for project creation checks');
+    assert.equal(review.prompt.details[3].text, 'Claude Code, Qwen Code');
     assert.equal(review.activity.find(item => item.id === failed.id).status, 'failed');
     api.ENGINE_API_ROUTES.getOnboarding.responses[200].schema.parse(review);
-    const restored = new OnboardingSession(project, await readOnboarding(project), session.uploads, fixture.env, async () => assert.fail('not confirmed'));
+    const saved = await readOnboarding(project);
+    assert.deepEqual(saved.harnesses, ['openai-codex']);
+    assert.deepEqual(saved.selectedHarnesses, ['claude-code', 'openai-codex', 'qwen-code']);
+    const restored = new OnboardingSession(project, saved, session.uploads, fixture.env, async () => assert.fail('not confirmed'));
     assert.deepEqual(restored.state(), review);
+
+    // A real staged-project write: do not retry failed preparation and do not infer unselected installed tools.
+    const built = projectAt(join(project.root, 'workspace', 'browser-project'));
+    await initializeStaged(project, built, { ...saved, step: 'create' }, session.uploads, fixture.env);
+    const config = JSON.parse(await readFile(built.configPath, 'utf8'));
+    const tools = config.tools.filter(tool => tool.type === 'HARNESS');
+    assert.deepEqual(tools.map(tool => [tool.name, tool.authentication, tool.isEnabled]), [
+        ['claude-code', 'NATIVE', true], ['openai-codex', 'NATIVE', true], ['qwen-code', 'API_KEY', true],
+    ]);
+    assert.equal(tools[0].accountProfile, 'project-' + saved.engineId);
+    assert.equal(tools[2].apiKey, '${{ env.' + apiPlugin.setupApiKey.reference + ' }}');
+    assert.doesNotMatch(JSON.stringify(config), /fixture-stale-key/);
+    assert.doesNotMatch(await readFile(join(built.root, '.env'), 'utf8').catch(error => { if (error.code !== 'ENOENT') throw error; return ''; }), /fixture-stale-key/);
+    assert.deepEqual(JSON.parse(await git(built.root, ['show', 'HEAD:ptbk.json'])), config);
+    assert.match(await readFile(join(built.root, 'agents', '.core', 'router.book'), 'utf8'), /^MODEL harness=OPENAI_CODEX /m);
+
+    // Reopening the picker after a successful route check must keep the owner's incomplete choices checked.
+    for (let count = 0; count < 3; count++) await restored.answer({ promptId: restored.state().prompt.id, action: 'back' });
+    assert.deepEqual(restored.state().prompt.initial, ['claude-code', 'openai-codex', 'qwen-code']);
+    await restored.answer(answer(restored.state(), { kind: 'choice', choiceIds: ['openai-codex'] }));
+    await waitFor(() => restored.state().prompt?.title === 'Project name');
+    assert.deepEqual((await readOnboarding(project)).selectedHarnesses, ['openai-codex']);
+    await restored.stop();
+});
+
+test('temporary provider restrictions settle onboarding without a sign-in or skip and survive draft restoration', async t => {
+    for (const [error, kind] of [
+        ['Usage limit reached; try again in 2 hours', 'quota'],
+        ['HTTP status 503: service unavailable', 'temporary'],
+        ['insufficient_quota', 'budget'],
+    ]) {
+        const { home, project, draft } = await pending(t);
+        const fixture = await fakeHarness(t, home);
+        const env = { ...fixture.env, FAKE_CODEX_CHECK_ERROR: error };
+        const uploads = new OnboardingUploads(join(project.root, 'uploads'));
+        const confirmed = Promise.withResolvers();
+        let session = new OnboardingSession(project, draft, uploads, env, async final => { confirmed.resolve(final); });
+        t.after(() => session.stop());
+        await session.answer(answer(session.state(), { kind: 'text', text: 'Create a project', fileIds: [] }));
+        await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['openai-codex'] }));
+        await waitFor(() => session.state().prompt?.title === 'Project name');
+        assert.equal(session.signInOptions(), undefined, 'no login is requested for a temporary restriction');
+        const activity = session.state().activity.find(item => item.id === 'openai-codex-check');
+        assert.equal(activity.status, 'done');
+        assert.equal(activity.availability.kind, kind);
+        assert.match(activity.detail, /live verification deferred/i);
+        let saved = await readOnboarding(project);
+        assert.deepEqual(saved.harnesses, ['openai-codex']);
+        assert.equal(saved.deferredHarnesses['openai-codex'].availability.kind, kind);
+        await session.stop();
+        session = new OnboardingSession(project, saved, uploads, env, async final => { confirmed.resolve(final); });
+        assert.equal(session.state().activity.find(item => item.id === 'openai-codex-check').availability.kind, kind);
+        await session.answer(answer(session.state(), { kind: 'text', text: 'Deferred project', fileIds: [] }));
+        await session.answer(answer(session.state(), { kind: 'text', text: 'deferred-project', fileIds: [] }));
+        await session.answer(answer(session.state(), { kind: 'confirm', confirmed: true }));
+        saved = await confirmed.promise;
+        assert.deepEqual(saved.harnesses, ['openai-codex']);
+        assert.equal(saved.deferredHarnesses['openai-codex'].availability.kind, kind);
+    }
 });
 
 test('Codex can finish while the first tool is still being checked; skipping its key prompt preserves Codex', { skip: process.platform === 'win32' }, async (t) => {
@@ -132,6 +203,7 @@ test('Codex can finish while the first tool is still being checked; skipping its
     await waitFor(() => session.state().prompt?.title === 'Project name');
     const saved = await readOnboarding(project);
     assert.deepEqual(saved.harnesses, ['openai-codex']);
+    assert.deepEqual(saved.selectedHarnesses, ['openai-codex']);
     assert.deepEqual(saved.activity.map(({ id, status }) => [id, status]).sort(), [
         ['openai-codex-check', 'done'], ['qwen-code-check', 'skipped'],
     ]);
@@ -582,7 +654,7 @@ esac
 });
 
 /** Produces the native adapter outputs and refuses any credential, endpoint or model other than the test choice. */
-async function fakeApiHarness(t, home, id) {
+async function fakeApiHarness(t, home, id, providerError = false) {
     const bin = join(home, 'provider-bin');
     await mkdir(bin);
     const variant = harnessPlugin(id);
@@ -604,6 +676,7 @@ esac
 test "$${variant.apiKeyVariable}" = '${key}' || exit 1
 ${scope} || exit 1
 case "$*" in *'--model ${setup.model}'*) ;; *) exit 1 ;; esac
+${providerError ? "echo 'HTTP status 503: service unavailable' >&2; exit 1" : ''}
 if test '${id}' = 'opencode'; then
     echo '{"type":"text","part":{"text":"PONG"}}'
 else
@@ -675,6 +748,24 @@ test('the three API-key forms reject stale and invalid keys and keep accepted ke
             assert.equal((await submitKey(secret.prompt.id, key)).status, 409);
         });
     }
+});
+
+test('new onboarding key stays private and verification is deferred on a temporary provider outage', { skip: process.platform === 'win32' }, async (t) => {
+    const { home, project, draft } = await pending(t);
+    const { env, key, variant } = await fakeApiHarness(t, home, 'qwen-code', true);
+    const session = new OnboardingSession(project, draft, new OnboardingUploads(join(project.root, 'uploads')), env, async () => assert.fail('not confirmed'));
+    t.after(() => session.stop());
+    await session.answer(answer(session.state(), { kind: 'text', text: '', fileIds: [] }));
+    await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['qwen-code'] }));
+    const options = await waitFor(() => session.signInOptions());
+    await session.useApiKey(options.promptId, key);
+    await waitFor(() => session.state().prompt?.title === 'Project name');
+    const saved = await readOnboarding(project);
+    assert.deepEqual(saved.harnesses, ['qwen-code']);
+    assert.equal(saved.deferredHarnesses['qwen-code'].availability.kind, 'temporary');
+    assert(!JSON.stringify(saved).includes(key));
+    assert(!JSON.stringify(session.state()).includes(key));
+    assert.equal((await readPreparedApiHarness(project.root, variant)).credential.value, key);
 });
 
 test('a selected API key survives engine restart and reaches the ignored .env and the matching Router endpoint', { skip: process.platform === 'win32', timeout: 90_000 }, async (t) => {
@@ -765,4 +856,52 @@ esac
     await session.answer(answer(session.state(), { kind: 'confirm', confirmed: true }));
     await waitFor(() => session.state().prompt?.title === 'Project name', { timeoutMs: 20000, intervalMs: 40 });
     assert.doesNotMatch(JSON.stringify(await readOnboarding(project)), /ABCD-1234/);
+});
+
+test('browser setup milestone requires the current owner passkey and an authenticated wizard read, including after restart and reset', async (t) => {
+    const { project, draft } = await pending(t);
+    const uploads = new OnboardingUploads(join(project.root, 'uploads'));
+    const newSession = (saved) => new OnboardingSession(project, saved, uploads, {}, async () => assert.fail('not confirmed'));
+    let session = newSession(draft);
+    const access = await AccessStore.open(project.runtime.app);
+    const hostname = 'engine.example.test';
+    const credential = (id) => ({ credentialId: id, name: 'Passkey', publicKey: 'AA', counter: 0, transports: [], attachment: null, backedUp: false, rpId: hostname });
+    const client = { ip: '127.0.0.1', userAgent: 'test' };
+    const registerOwner = async (id) => {
+        const { secret } = await access.createSetupSecret();
+        const { member, passkey } = await access.completeSetup(secret, credential(id), client);
+        return (await access.signIn(member.id, passkey.id, client)).token;
+    };
+    const gateway = () => {
+        const engine = new EngineApi({ onboarding: session, projectRoot: project.root, stateDirectory: project.runtime.app,
+            engineId: () => draft.engineId, hostname: () => hostname, dashboardUrl: () => null, security: () => undefined, ui: () => ({}) });
+        return new Gateway({ access, api: (request, actor) => engine.handle(request, actor, access), documents: async () => new Response('wizard') });
+    };
+    const read = (path, token) => gateway().handle(new Request('https://' + hostname + path, { headers: {
+        host: hostname, ...(token ? { cookie: SESSION_COOKIE_NAME + '=' + token } : {}), 'user-agent': client.userAgent,
+    } }), { hostname, clientIp: client.ip });
+
+    assert.equal(session.ownerSetupProgress(access), 'waiting-for-passkey');
+    assert.equal((await read('/api/v1/onboarding')).status, 401);
+    const first = await registerOwner('owner-first');
+    assert.equal(session.ownerSetupProgress(access), 'waiting-for-browser', 'WebAuthn enrollment alone is not enough');
+    assert.equal((await read('/', first)).status, 200);
+    assert.equal(session.ownerSetupProgress(access), 'waiting-for-browser', 'an HTML shell alone is not enough');
+    assert.equal((await read('/api/v1/onboarding', first)).status, 200);
+    assert.equal(session.ownerSetupProgress(access), 'ready');
+    const saved = await readOnboarding(project);
+    assert.equal(saved.step, 'intent', 'does not submit or skip the About your project prompt');
+    assert.equal(saved.promptId, draft.promptId);
+    session = newSession(saved);
+    assert.equal(session.ownerSetupProgress(access), 'ready', 'persisted receipt survives worker restart');
+
+    await access.resetOwner();
+    assert.equal(session.ownerSetupProgress(access), 'waiting-for-passkey');
+    const replacement = await registerOwner('owner-replacement');
+    assert.equal(session.ownerSetupProgress(access), 'waiting-for-browser', 'the old owner receipt cannot count for the new owner');
+    assert.equal((await read('/api/v1/onboarding', first)).status, 401);
+    assert.equal(session.ownerSetupProgress(access), 'waiting-for-browser');
+    assert.equal((await read('/api/v1/onboarding', replacement)).status, 200);
+    assert.equal(session.ownerSetupProgress(access), 'ready');
+    assert.notEqual((await readOnboarding(project)).browserSetupOwnerId, saved.browserSetupOwnerId);
 });

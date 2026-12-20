@@ -11,6 +11,7 @@ import { IpcError } from '../../common/ipc.js';
 import type { AppConnectionView } from '../../engine/snapshot.js';
 import { onboardingTarget, readOnboarding } from '../../onboarding/draft.js';
 import { onboardingClient, pendingOnboarding } from '../../onboarding/local.js';
+import type { OwnerSetupProgress } from '../../onboarding/session.js';
 import type { Project } from '../../project/workspace.js';
 import { lookupService } from '../../service/control.js';
 import { appDetailLines, appPlainLines, appState } from '../../ui/app-connection.js';
@@ -19,7 +20,7 @@ import { renderPanel, type PanelTone } from '../../ui/panels.js';
 import { CANCELLED, inputLine } from '../../ui/prompts.js';
 import { printJson, selectedProject } from '../common.js';
 import { flag, option, type CommandContext } from '../context.js';
-import { showOwnerSetup } from '../owner-setup.js';
+import { showOwnerSetup, waitForOwnerSetup } from '../owner-setup.js';
 
 /**
  * What a running engine did with a changed link.
@@ -104,7 +105,10 @@ export default async function connect(context: CommandContext): Promise<number> 
     const project = draft?.step === 'done' && draft.folder ? onboardingTarget(selected, draft.folder) : selected;
     const json = flag(context, 'json') === true;
     const pending = draft && draft.step !== 'done' ? await onboardingClient(project, context.env) : undefined;
-    if (flag(context, 'setup-link') === true || flag(context, 'reset-owner') === true) return await ownerAccess(context, project, json);
+    if (flag(context, 'setup-link') === true || flag(context, 'reset-owner') === true) {
+        if (pending && flag(context, 'reset-owner') !== true && attendedOnboarding(context)) return await waitForPairedOnboarding(context, project);
+        return await ownerAccess(context, project, json);
+    }
     const given = option<string>(context, 'link');
     if (given !== undefined && !given.trim()) throw usageError('--link needs the link code from the Promptbook App.', 'connect', 'Run `ptbk connect --link <code>` with the code shown in the App.');
     const link = (given ?? context.env.PTBK_LINK_CODE)?.trim();
@@ -127,8 +131,10 @@ export default async function connect(context: CommandContext): Promise<number> 
         if (json) printJson(result);
         else if (result.outcome === 'refused') context.terminal.write(result.message + '\n');
         else renderView(context, result.app, { title: 'Paired with Promptbook App', tone: 'success' });
-        if (result.outcome !== 'refused') await automaticOwnerSetup(context, project);
-        return result.outcome === 'refused' ? EXIT.incomplete : EXIT.success;
+        if (result.outcome === 'refused') return EXIT.incomplete;
+        if (attendedOnboarding(context)) return await waitForPairedOnboarding(context, project);
+        await automaticOwnerSetup(context, project);
+        return EXIT.success;
     }
     const service = await lookupService(project);
     if (service.state === 'running' && service.engine.compatible) {
@@ -310,6 +316,44 @@ export async function ownerAccess(context: CommandContext, project: Project, jso
         return EXIT.incomplete;
     }
     await showOwnerSetup(context, outcome, reset);
+    return EXIT.success;
+}
+
+/** Only a human at a terminal waits for the browser; explicit machine/one-shot invocations retain their contract. */
+export function attendedOnboarding(context: CommandContext): boolean {
+    return context.terminal.interactive && flag(context, 'json') !== true && flag(context, 'wait') !== false;
+}
+
+/** Waits for the pending engine's owner and browser wizard without controlling or stopping its daemon. */
+export async function waitForPairedOnboarding(context: CommandContext, project: Project): Promise<number> {
+    const lookup = await lookupService(project);
+    if (lookup.state !== 'running' || !lookup.engine.compatible) {
+        throw new PtbkError('The initialization service is not running or needs to be restarted.', { kind: 'incomplete' });
+    }
+    const app = await lookup.client.request<AppConnectionView | undefined>('app-status');
+    if (app?.state === 'unlinked') {
+        throw new PtbkError('Pair this initialization with the Promptbook App before opening browser setup.', {
+            kind: 'incomplete', next: [`ptbk connect --onboarding ${project.name} --link <url>`],
+        });
+    }
+    const progress = async (): Promise<OwnerSetupProgress> => {
+        // A very fast owner can complete the entire wizard before the next poll and the pending service exits.
+        const receipt = await readOnboarding(project);
+        if (receipt?.step === 'done' && receipt.browserSetupOwnerId) return 'ready';
+        try {
+            return await lookup.client.request<OwnerSetupProgress>('onboarding-owner-status');
+        } catch (error) {
+            const saved = await readOnboarding(project);
+            if (saved?.step === 'done' && saved.browserSetupOwnerId) return 'ready';
+            if (error instanceof PtbkError && error.message === 'Unknown initialization control method.') {
+                throw new PtbkError('Restart the saved initialization service to use automatic setup-link renewal.', {
+                    kind: 'incomplete', next: [`ptbk onboarding --id ${project.name} --stop`, `ptbk connect --onboarding ${project.name} --setup-link`],
+                });
+            }
+            throw error;
+        }
+    };
+    await waitForOwnerSetup(context, { progress, issue: () => lookup.client.request<SetupLinkOutcome>('app-setup-link') });
     return EXIT.success;
 }
 

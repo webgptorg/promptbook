@@ -36,6 +36,18 @@ export type LocalRoute = {
 };
 
 /**
+ * A configured connection that cannot serve inference now. This is separate from authentication and installation.
+ * @private harness availability
+ */
+export type HarnessAvailability = {
+    readonly kind: 'quota' | 'temporary' | 'budget';
+    /** Next automatic recheck (UTC ISO), not a promise that the provider will serve the next request. */
+    readonly recheckAt?: string;
+    /** Configured instance, where one is known. */
+    readonly toolName?: string;
+};
+
+/**
  * Observed readiness of one globally installed harness (never obtained through a model call).
  *
  * @private harness plugin contract
@@ -71,6 +83,8 @@ export type HarnessInspection = {
     readonly nextAction?: string;
     /** Unusable only until this time (epoch ms) after an observed quota/rate limit; the engine rechecks by itself. */
     readonly recheckAt?: number;
+    /** Structured reason for temporarily withholding an otherwise configured connection. */
+    readonly availability?: HarnessAvailability;
     /** Observation time. */
     readonly checkedAt: number;
 };
@@ -137,6 +151,8 @@ export type HarnessContext = {
      * ambient API keys for a native instance.
      */
     readonly env: NodeJS.ProcessEnv;
+    /** A verified absolute command for subsequent operations on this installation. */
+    readonly executablePath?: string;
     /** The named instance being inspected or maintained (absent for catalog-level probes). */
     readonly tool?: HarnessToolRecord;
     /** Cancellation. */
@@ -165,6 +181,8 @@ export type HarnessLoginMethod = {
     readonly id: string;
     /** Short choice label. */
     readonly label: string;
+    /** Windows executable selected when building the sign-in options. */
+    readonly executablePath?: string;
     /** Arguments after the executable. */
     readonly args: readonly string[];
     /** Completable without a browser on this machine (the owner signs in on another device). */
@@ -234,6 +252,8 @@ export type HarnessRunRequest = {
     readonly mcp?: McpServerLaunch;
     /** Process environment. */
     readonly env: NodeJS.ProcessEnv;
+    /** Exact executable used by the run, including adapter help probes. */
+    readonly executablePath?: string;
     /** Hard timeout. */
     readonly timeoutMs?: number;
     /** Cancellation. */

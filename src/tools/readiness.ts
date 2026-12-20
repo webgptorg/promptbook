@@ -1,4 +1,6 @@
+import { errorMessage } from '../common/errors.js';
 import { pathExists } from '../common/fs.js';
+import { createRedactor } from '../common/redact.js';
 import { shortHash } from '../common/ids.js';
 import { browserProfileDirectory, findBrowserExecutable, profileOwner } from '../browser/browser.js';
 import { setting, type EffectiveSettings } from '../project/config.js';
@@ -35,7 +37,7 @@ export function inspectComputerPlatform(platform: NodeJS.Platform = process.plat
  *
  * @private tool readiness
  */
-export type BrowserReadiness = { readonly usable: boolean; readonly summary: string; readonly nextAction?: string; readonly executable?: string; readonly profilePath: string };
+export type BrowserReadiness = { readonly usable: boolean; readonly summary: string; readonly nextAction?: string; readonly executable?: string; readonly profilePath?: string };
 
 /**
  * Checks a browser tool without launching it: executable, and an explicitly selected existing profile.
@@ -43,16 +45,28 @@ export type BrowserReadiness = { readonly usable: boolean; readonly summary: str
  * @private tool readiness
  */
 export async function inspectBrowserTool(project: Project, tool: BrowserToolRecord, env: NodeJS.ProcessEnv): Promise<BrowserReadiness> {
-    const profilePath = browserProfileDirectory(project, tool, env);
-    const executable = await findBrowserExecutable(tool, env);
-    if (!executable) {
-        return { usable: false, profilePath, summary: `No ${tool.variant === 'CHROME' ? 'Chrome-compatible' : tool.variant} browser executable was found.`, nextAction: `Install Google Chrome (or Chromium/Edge), or set it: ptbk tool modify ${tool.name} --executable <path>` };
+    let profilePath: string | undefined;
+    try {
+        profilePath = browserProfileDirectory(project, tool, env);
+        const executable = await findBrowserExecutable(tool, env);
+        if (!executable) {
+            return { usable: false, profilePath, summary: `No ${tool.variant === 'CHROME' ? 'Chrome-compatible' : tool.variant} browser executable was found.`, nextAction: `Install Google Chrome (or Chromium/Edge), or set it: ptbk tool modify ${tool.name} --executable <path>` };
+        }
+        if ((tool.profile.source === 'USER_EXISTING' || tool.profile.source === 'CUSTOM') && !(await pathExists(profilePath))) {
+            return { usable: false, executable, profilePath, summary: `The selected profile ${profilePath} does not exist.`, nextAction: `Choose another profile: ptbk tool modify ${tool.name} --profile-source MANAGED_GLOBAL` };
+        }
+        const owner = await profileOwner(profilePath);
+        return { usable: true, executable, profilePath, summary: `Ready (${describeProfileSource(tool.profile.source, tool.profile.path)}${owner ? `; profile currently open in browser PID ${owner}` : ''}, ${tool.isHeadless ? 'headless' : 'visible window'}).` };
+    } catch (error) {
+        // A failing optional capability inspection must not prevent the harness inventory, init or scheduling.
+        const reason = createRedactor([], env)(errorMessage(error));
+        return {
+            usable: false,
+            ...(profilePath ? { profilePath } : {}),
+            summary: `Browser readiness check failed: ${reason}`,
+            nextAction: `Check this browser's executable and profile configuration: ptbk tool show ${tool.name}`,
+        };
     }
-    if ((tool.profile.source === 'USER_EXISTING' || tool.profile.source === 'CUSTOM') && !(await pathExists(profilePath))) {
-        return { usable: false, executable, profilePath, summary: `The selected profile ${profilePath} does not exist.`, nextAction: `Choose another profile: ptbk tool modify ${tool.name} --profile-source MANAGED_GLOBAL` };
-    }
-    const owner = await profileOwner(profilePath);
-    return { usable: true, executable, profilePath, summary: `Ready (${describeProfileSource(tool.profile.source, tool.profile.path)}${owner ? `; profile currently open in browser PID ${owner}` : ''}, ${tool.isHeadless ? 'headless' : 'visible window'}).` };
 }
 
 /**
@@ -62,9 +76,12 @@ export async function inspectBrowserTool(project: Project, tool: BrowserToolReco
  */
 export function toolFields(project: Project, tool: ToolRecord, env: NodeJS.ProcessEnv, pool?: HarnessPool, settings?: EffectiveSettings): Record<string, string> {
     if (tool.type === 'BROWSER') {
+        // Leave an unresolved path unknown in the inventory; the readiness summary records the failure.
+        let profilePath: string | undefined;
+        try { profilePath = browserProfileDirectory(project, tool, env); } catch { /* Optional display field. */ }
         return {
             profile: `${tool.profile.source}${tool.profile.path ? ` ${tool.profile.path}` : ''}`,
-            profilePath: browserProfileDirectory(project, tool, env),
+            ...(profilePath ? { profilePath } : {}),
             isHeadless: String(tool.isHeadless),
             ...(tool.executable ? { executable: tool.executable } : {}),
         };
@@ -81,6 +98,7 @@ export function toolFields(project: Project, tool: ToolRecord, env: NodeJS.Proce
         };
     }
     const credential = pool?.credential(tool);
+    const inspection = process.platform === 'win32' ? pool?.inspectionOf(tool.name) : undefined;
     return {
         authentication: tool.authentication,
         ...(tool.apiKey ? { apiKey: `${tool.apiKey}${tool.authentication === 'API_KEY' ? (credential ? ` (${describeCredentialSource(credential)})` : '') : ` (inactive metadata: ${tool.authentication} authentication)`}` } : {}),
@@ -89,6 +107,8 @@ export function toolFields(project: Project, tool: ToolRecord, env: NodeJS.Proce
         // The saved choice itself (absent: the default), so management forms preserve an explicit one.
         ...(tool.baseUrl ? { baseUrl: tool.baseUrl } : {}),
         ...(tool.inferenceRuntime ? { inferenceRuntime: tool.inferenceRuntime } : {}),
+        ...(inspection?.executablePath ? { resolvedExecutable: inspection.executablePath } : {}),
+        ...(inspection?.version ? { installedVersion: inspection.version } : {}),
     };
 }
 
@@ -186,7 +206,7 @@ export function nativeSignInAction(tool: Pick<HarnessToolRecord, 'name' | 'accou
 
 /**
  * Builds the shared ordered tool inventory with the baseline readiness of new work: at least one enabled usable
- * browser and harness. Missing resources are a running engine's wait, never a stop.
+ * harness. Browser and desktop availability remain visible per tool, without blocking unrelated work.
  *
  * @private tool readiness
  */
@@ -208,7 +228,7 @@ export function toolInventory(input: ToolInventoryInput): ToolsView {
             recheckAt = inspection?.usable ? undefined : inspection?.recheckAt;
             nextAction = inspection?.usable
                 ? undefined
-                : tool.authentication === 'NATIVE' && inspection?.installed && inspection.authenticated === false
+                : tool.authentication === 'NATIVE' && inspection?.problem === 'signed-out'
                   ? nativeSignInAction(tool, inspection.nextAction)
                   : inspection?.nextAction;
         } else if (tool.type === 'INFERENCE_RUNTIME') {
@@ -306,36 +326,23 @@ function runtimeDetail(name: string, variant: 'OLLAMA' | 'LM_STUDIO', settings: 
 }
 
 /**
- * What new work waits for, when no enabled usable browser or harness exists.
+ * Baseline wait for new work: only harness availability gates ordinary scheduling. A browser is a
+ * task-specific capability, not a prerequisite for the agent to execute other work.
  *
  * @private tool readiness
  */
 export function baselineWait(items: readonly ToolView[]): ToolsView['waiting'] {
-    const missing: string[] = [];
-    const actions: string[] = [];
-    // Only a wait for known rechecks (every enabled tool of a missing type is rate limited) resolves without a person.
-    let automatic = true;
-    for (const type of ['HARNESS', 'BROWSER'] as const) {
-        const ofType = items.filter((item) => item.type === type && !item.retained);
-        if (ofType.some((item) => item.state === 'usable')) continue;
-        if (ofType.some((item) => item.state === 'unknown')) continue;
-        const label = type === 'HARNESS' ? 'harness' : 'browser';
-        const enabled = ofType.filter((item) => item.isEnabled);
-        if (!enabled.length || enabled.some((item) => !item.recheckAt)) automatic = false;
-        if (!ofType.length) {
-            missing.push(`no ${label} tool is configured`);
-            actions.push(type === 'HARNESS' ? 'ptbk tool add HARNESS --variant OPENAI_CODEX --name openai-codex' : 'ptbk tool add BROWSER --variant CHROME --name project-browser');
-        } else if (!enabled.length) {
-            missing.push(`every ${label} tool is disabled (${ofType.map((item) => item.name).join(', ')})`);
-            actions.push(`ptbk tool enable ${ofType[0]!.name}`);
-        } else {
-            missing.push(`no enabled ${label} is usable (${enabled.map((item) => `${item.name}: ${item.summary}`).join('; ')})`);
-            const action = enabled.find((item) => item.nextAction)?.nextAction;
-            if (action) actions.push(action);
-        }
-    }
-    if (!missing.length) return undefined;
-    return { reason: `${missing.join('; ')}.`.replace(/^./, (letter) => letter.toUpperCase()), action: actions.join(' · ') || 'ptbk tool list', ...(automatic ? { automatic: true } : {}) };
+    const harnesses = items.filter((item) => item.type === 'HARNESS' && !item.retained);
+    const enabled = harnesses.filter((item) => item.isEnabled);
+    if (enabled.some((item) => item.state === 'usable' || item.state === 'unknown')) return undefined;
+    if (!harnesses.length) return { reason: 'No harness tool is configured.', action: 'ptbk tool add HARNESS --variant OPENAI_CODEX --name openai-codex' };
+    if (!enabled.length) return { reason: `Every harness tool is disabled (${harnesses.map((item) => item.name).join(', ')}).`, action: `ptbk tool enable ${harnesses[0]!.name}` };
+    // Only a wait for known rechecks (every enabled harness is rate limited) resolves without a person.
+    return {
+        reason: `No enabled harness is usable (${enabled.map((item) => `${item.name}: ${item.summary}`).join('; ')}).`,
+        action: enabled.find((item) => item.nextAction)?.nextAction ?? 'ptbk tool list',
+        ...(enabled.every((item) => item.recheckAt) ? { automatic: true } : {}),
+    };
 }
 
 /**

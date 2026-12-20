@@ -174,7 +174,7 @@ export const LEGACY_ROUTER_NAME = 'Manager';
  *
  * @private initialization defaults
  */
-export function routerBook(model?: string): string {
+export function routerBook(model?: string, preferred = false): string {
     return `AGENT Router
 NOTE Chooses the responsible agent and the concrete execution (harness, model, thinking level and endpoint) when a task or chat does not determine them yet.
 PERSONA You are the Router of this project's agents. You route work; you do not implement it.
@@ -183,7 +183,8 @@ RULE Respect every explicit requirement of the task and of its agent; complete m
 RULE Prefer an appropriate, economical configuration; reserve the most capable models and highest thinking levels for work that needs them.
 RULE When routing shows that a task's content or system purpose relative to this project differs from its recorded TASK PURPOSE, report the refinement; it is appended to the task, and it never changes your routing choice, the task's priority or its permissions.
 ${model ? `MODEL ${model}
-` : ''}`;
+${preferred ? `NOTE ptbk-generated-router-model: ${model}
+` : ''}` : ''}`;
 }
 
 /**
@@ -357,6 +358,8 @@ export type CoreBookInput = {
     readonly teammates: readonly string[];
     /** Router's concrete bootstrap MODEL content. */
     readonly routerModel?: string;
+    /** True for the engine-generated preference, not an operator's hard MODEL. */
+    readonly routerModelIsPreference?: boolean;
 };
 
 /**
@@ -383,7 +386,7 @@ export const CORE_AGENTS: ReadonlyArray<{
         // Accept an unchanged clone without metadata, but don't infer that older, edited sources use this baseline.
         exactPrevious: [() => ADAM_BOOK_BEFORE_PROJECT_LANGUAGE],
     },
-    { file: '.core/router.book', name: ROUTER_NAME, aliases: [LEGACY_ROUTER_NAME], content: (input) => routerBook(input.routerModel), previous: [(input) => routerPreviousBooks(input.routerModel)[0]!] },
+    { file: '.core/router.book', name: ROUTER_NAME, aliases: [LEGACY_ROUTER_NAME], content: (input) => routerBook(input.routerModel, input.routerModelIsPreference), previous: [(input) => routerPreviousBooks(input.routerModel)[0]!] },
     { file: '.core/tasker.book', name: 'Tasker', content: () => TASKER_BOOK, previous: TASKER_PREVIOUS_BOOKS.map((book) => () => book) },
     { file: '.core/teacher.book', name: 'Teacher', content: () => TEACHER_BOOK },
     { file: '.core/fixer.book', name: 'Fixer', content: () => FIXER_BOOK, previous: FIXER_PREVIOUS_BOOKS.map((book) => () => book) },
