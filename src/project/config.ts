@@ -125,7 +125,7 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
         application: 'live',
     },
     { key: 'discovery.isEnabled', type: 'boolean', default: true, description: 'Goal discovery when the backlog is empty.', application: 'live' },
-    { key: 'discovery.cooldown', type: 'duration', default: 6 * 3_600_000, description: 'Wait after a no-work enquiry.', application: 'live' },
+    { key: 'discovery.cooldown', type: 'duration', default: 60_000, description: 'Initial wait after a no-work goal enquiry; doubles up to one day (minimum one minute).', application: 'live' },
     { key: 'learning.isEnabled', type: 'boolean', default: true, description: 'Teacher follow-ups for open agents.', application: 'next-task' },
     { key: 'team.timeout', type: 'duration', default: 300_000, description: 'Consultation timeout.', application: 'next-task' },
     { key: 'team.maxDepth', type: 'integer', default: 4, description: 'Maximal consultation depth.', application: 'next-task' },
