@@ -5,7 +5,7 @@ const { readFile, access, mkdtemp, writeFile, rm, stat } = require('node:fs/prom
 const { createHash, randomUUID } = require('node:crypto');
 const { join, resolve, basename, delimiter, isAbsolute } = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { terminalArguments, terminalSize } = require('./model.cjs');
+const { managedWindowsRuntime, terminalArguments, terminalSize } = require('./model.cjs');
 const { createPromptServer } = require('./prompt-server.cjs');
 const { DesktopUpdates } = require('./updates.cjs');
 const { PROJECT_ORIGIN, PROJECTS_ORIGIN, loadAppBundle } = require('./app-protocol.cjs');
@@ -48,8 +48,12 @@ function bundledRuntime() {
 /** Resolves the release's standalone Node/CLI; Electron never acts as the engine runtime. */
 async function resolveRuntime() {
     const override = process.env.PTBK_DESKTOP_RUNTIME;
+    const managed = process.platform === 'win32' && !override && process.env.LOCALAPPDATA
+        ? await managedWindowsRuntime(process.env.LOCALAPPDATA, process.env) : undefined;
     let config;
-    if (isMac && app.isPackaged && !override) {
+    if (managed) {
+        config = managed;
+    } else if (isMac && app.isPackaged && !override) {
         config = bundledRuntime();
     } else if (isMac && !override) {
         config = { installation: resolve(__dirname, '../..'), nodePath: process.env.PTBK_DESKTOP_NODE || 'node' };
@@ -66,14 +70,14 @@ async function resolveRuntime() {
     if (manifest.name !== 'ptbk') throw new Error('The desktop runtime does not identify an installed ptbk package.');
     if (isMac && app.isPackaged && !override && manifest.version !== app.getVersion()) throw new Error('The bundled CLI version does not match the desktop application.');
     await access(join(config.installation, 'bin', 'ptbk.js'));
-    return { ...config, version: manifest.version, bin: join(config.installation, 'bin', 'ptbk.js') };
+    return { ...config, managed: Boolean(managed), version: manifest.version, bin: join(config.installation, 'bin', 'ptbk.js') };
 }
 
 /** Starts a read/control adapter using the actual system Node, with a private parent/child IPC channel. */
 async function startBridge() {
     runtime = await resolveRuntime();
     bridge = fork(app.isPackaged ? join(process.resourcesPath, 'bridge.mjs') : join(__dirname, 'bridge.mjs'), [runtime.installation], {
-        execPath: runtime.nodePath, execArgv: [], env: isMac ? { ...process.env, ...runtime.env } : process.env,
+        execPath: runtime.nodePath, execArgv: [], env: isMac || runtime.managed ? { ...process.env, ...runtime.env } : process.env,
         stdio: ['ignore', 'ignore', 'pipe', 'ipc'], windowsHide: true,
     });
     let diagnostic = '';

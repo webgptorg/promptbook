@@ -4,7 +4,7 @@ import { open, readFile, rm } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { PtbkError } from '../common/errors.js';
 import { ensureDirectory, readJsonIfExists, writeJsonAtomic } from '../common/fs.js';
-import { isProcessAlive } from '../common/process.js';
+import { environmentValue, isProcessAlive, normalizeSearchEnvironment, searchPath } from '../common/process.js';
 import { ENGINE_ROOT, ENGINE_VERSION } from '../common/version.js';
 import type { Project } from '../project/workspace.js';
 
@@ -187,9 +187,11 @@ const PRESERVED_VARIABLES = [
     'XDG_RUNTIME_DIR',
     'CODEX_HOME',
     'CLAUDE_CONFIG_DIR',
+    'CLAUDE_CODE_GIT_BASH_PATH',
     'CLAUDE_SECURESTORAGE_CONFIG_DIR',
     'NVM_DIR',
     'NVM_BIN',
+    'NVM_SYMLINK',
     'VOLTA_HOME',
     'FNM_DIR',
     'PNPM_HOME',
@@ -218,12 +220,17 @@ const PRESERVED_VARIABLES = [
 export function discoveryEnvironment(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
     const result: Record<string, string> = {};
     // Preserve explicit empty selectors too: Claude's secure-storage override uses '' to select the default store.
-    for (const name of PRESERVED_VARIABLES) if (env[name] !== undefined) result[name] = env[name]!;
-    const pathKey = process.platform === 'win32' && result.Path && !result.PATH ? 'Path' : 'PATH';
-    const entries = (result[pathKey] ?? '').split(delimiter).filter(Boolean);
+    const source = normalizeSearchEnvironment(env);
+    for (const name of PRESERVED_VARIABLES) {
+        if (process.platform === 'win32' && name === 'Path') continue;
+        const value = environmentValue(source, name);
+        if (value !== undefined) result[name] = value;
+    }
+    const entries = searchPath(result);
     const nodeBin = dirname(process.execPath);
     if (!entries.includes(nodeBin)) entries.push(nodeBin);
-    result[pathKey] = entries.join(delimiter);
+    if (process.platform !== 'win32' && !result.PATH && result.Path) result.Path = entries.join(delimiter);
+    else result.PATH = entries.join(delimiter);
     return result;
 }
 
@@ -233,12 +240,17 @@ export function discoveryEnvironment(env: NodeJS.ProcessEnv = process.env): Reco
  * @private service records
  */
 export function restoreDiscoveryEnvironment(saved: Readonly<Record<string, string>> | undefined, nodePath: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-    const env: NodeJS.ProcessEnv = { ...base, ...(saved ?? {}) };
-    const pathKey = process.platform === 'win32' && env.Path && !env.PATH ? 'Path' : 'PATH';
-    const entries = (env[pathKey] ?? '').split(delimiter).filter(Boolean);
-    for (const required of [dirname(nodePath)]) if (!entries.includes(required)) entries.push(required);
-    for (const fallback of (base[pathKey] ?? '').split(delimiter).filter(Boolean)) if (!entries.includes(fallback)) entries.push(fallback);
-    env[pathKey] = entries.join(delimiter);
+    const fallbackEnv = normalizeSearchEnvironment(base);
+    const savedEnv = normalizeSearchEnvironment(saved ?? {});
+    const env: NodeJS.ProcessEnv = { ...fallbackEnv, ...savedEnv };
+    const entries = searchPath(env);
+    for (const directory of [dirname(nodePath), ...searchPath(fallbackEnv)]) {
+        const matches = process.platform === 'win32'
+            ? entries.some((entry) => entry.toLowerCase() === directory.toLowerCase())
+            : entries.includes(directory);
+        if (!matches) entries.push(directory);
+    }
+    env.PATH = entries.join(delimiter);
     return env;
 }
 

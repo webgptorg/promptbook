@@ -83,7 +83,7 @@ export function classifyFailure(text: string): 'quota' | 'authentication' | unde
  * @private harness execution
  */
 export async function runHarness(plugin: HarnessPlugin, request: HarnessRunRequest, executable: string): Promise<HarnessRunResult> {
-    const invocation = await plugin.buildInvocation(request);
+    const invocation = await plugin.buildInvocation({ ...request, executablePath: executable });
     const state: ParserState = { pendingText: '' };
     const messages: string[] = [];
     const errors: string[] = [];

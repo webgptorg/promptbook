@@ -14,12 +14,36 @@ const DEFAULT_MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 const KILL_GRACE_MS = 5000;
 
 /**
+ * Reads one environment variable with the host's variable-name rules.
+ * @private shared process helper
+ */
+export function environmentValue(env: NodeJS.ProcessEnv, name: string): string | undefined {
+    if (env[name] !== undefined || process.platform !== 'win32') return env[name];
+    const key = Object.keys(env).find((candidate) => candidate.toUpperCase() === name.toUpperCase());
+    return key === undefined ? undefined : env[key];
+}
+
+/**
+ * Uses one effective PATH and PATHEXT for Windows resolution and the native child process.
+ * @private shared process helper
+ */
+export function normalizeSearchEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+    if (process.platform !== 'win32') return env;
+    const normalized = { ...env };
+    for (const name of ['PATH', 'PATHEXT']) {
+        for (const key of Object.keys(normalized)) if (key.toUpperCase() === name) delete normalized[key];
+        const value = environmentValue(env, name);
+        if (value !== undefined) normalized[name] = value;
+    }
+    return normalized;
+}
+
+/**
  * Returns the executable search directories of an environment.
- *
  * @private shared process helper
  */
 export function searchPath(env: NodeJS.ProcessEnv = process.env): string[] {
-    const value = env.PATH ?? env.Path ?? env.path ?? '';
+    const value = environmentValue(env, 'PATH') ?? env.Path ?? env.path ?? '';
     return value.split(delimiter).filter(Boolean);
 }
 
@@ -39,23 +63,31 @@ async function isExecutableFile(path: string): Promise<boolean> {
 }
 
 /**
- * Resolves a command name to an absolute executable path using `PATH` (and `PATHEXT` on Windows).
- *
+ * Yields executable files in PATH/PATHEXT order. Windows launchability is established by the caller when needed.
+ * @private shared process helper
+ */
+export async function* executableMatches(command: string, env: NodeJS.ProcessEnv = process.env): AsyncGenerator<string> {
+    const windows = process.platform === 'win32';
+    const explicit = isAbsolute(command) || command.includes('/') || command.includes('\\');
+    const extensions = windows && !(explicit && extname(command))
+        ? ['', ...(environmentValue(env, 'PATHEXT') ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean).map((extension) => extension.toLowerCase())]
+        : [''];
+    const candidates = explicit ? [resolve(command)] : searchPath(env).map((directory) => join(directory, command));
+    for (const candidate of candidates) {
+        for (const extension of extensions) {
+            if (windows && extension === '' && !extname(candidate)) continue;
+            const path = candidate + extension;
+            if (await isExecutableFile(path)) yield path;
+        }
+    }
+}
+
+/**
+ * Resolves the first executable on PATH (and PATHEXT on Windows).
  * @private shared process helper
  */
 export async function which(command: string, env: NodeJS.ProcessEnv = process.env): Promise<string | undefined> {
-    const extensions =
-        process.platform === 'win32'
-            ? ['', ...(env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean).map((extension) => extension.toLowerCase())]
-            : [''];
-    const candidates = isAbsolute(command) || command.includes('/') || command.includes('\\') ? [resolve(command)] : searchPath(env).map((directory) => join(directory, command));
-    for (const candidate of candidates) {
-        for (const extension of extensions) {
-            if (process.platform === 'win32' && extension === '' && !extname(candidate)) continue;
-            const path = candidate + extension;
-            if (await isExecutableFile(path)) return path;
-        }
-    }
+    for await (const path of executableMatches(command, env)) return path;
     return undefined;
 }
 
@@ -85,7 +117,7 @@ export async function resolveInvocation(
     if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(file)) {
         const doubleEscape = /node_modules[\\/]\.bin[\\/][^\\/]+\.cmd$/i.test(file);
         const line = [escapeCmdArgument(file, false), ...args.map((argument) => escapeCmdArgument(argument, doubleEscape))].join(' ');
-        return { file: env.ComSpec || env.COMSPEC || 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], windowsVerbatimArguments: true };
+        return { file: environmentValue(env, 'ComSpec') || 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], windowsVerbatimArguments: true };
     }
     return { file, args: [...args], windowsVerbatimArguments: false };
 }
@@ -358,7 +390,7 @@ export function terminateProcessTree(child: ChildProcess, force = false): void {
  */
 export async function runProcess(command: string, args: readonly string[], options: RunProcessOptions): Promise<ProcessResult> {
     const started = Date.now();
-    const env = options.env ?? process.env;
+    const env = normalizeSearchEnvironment(options.env ?? process.env);
     const invocation = await resolveInvocation(command, args, env);
     if (!invocation) {
         return {

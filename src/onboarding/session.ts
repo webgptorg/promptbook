@@ -1,7 +1,8 @@
+import type { AccessStore } from '../app/web/access.js';
 import { randomUUID } from 'node:crypto';
 import { errorMessage, PtbkError } from '../common/errors.js';
 import { hostUnlock } from '../wallet/host-unlock.js';
-import { verifyHarness, type Verification } from './verify-harness.js';
+import { verifyHarness, windowsHarnessDetail, type Verification } from './verify-harness.js';
 import { recordHarnessAvailability } from '../harness/availability.js';
 import { kebabIdentifier } from '../common/naming.js';
 import { instanceEnvironment, nativeSetupTool } from '../engine/harnesses.js';
@@ -34,7 +35,7 @@ type Recovery = { readonly plugin: HarnessPlugin; readonly abort: AbortControlle
 type HarnessCheck =
     | { readonly call: PreparatoryCall }
     | { readonly availability: HarnessAvailability; readonly diagnostic: string }
-    | { readonly diagnostic: string; readonly canSignIn: boolean; readonly usedApiKey?: boolean };
+    | { readonly diagnostic: string; readonly canSignIn: boolean; readonly usedApiKey?: boolean; readonly executablePath?: string };
 
 /** The wire action used on device-code and API-key prompts, which have no decline button. */
 const SKIP_HARNESS = 'skip-harness';
@@ -49,6 +50,9 @@ function withActivity(current: readonly OnboardingActivity[] = [], entry: Onboar
     const activity = current.some(item => item.id === entry.id) ? current.map(item => item.id === entry.id ? entry : item) : [...current, entry];
     return activity.slice(-16);
 }
+
+/** Private control milestone for the attended paired initializer; no credentials or browser data. @private onboarding */
+export type OwnerSetupProgress = 'waiting-for-passkey' | 'waiting-for-browser' | 'ready';
 
 /** What the operator sees over the local control socket, including a completed project's location. @private onboarding */
 export type OnboardingView = {
@@ -243,6 +247,23 @@ export class OnboardingSession {
     /** Records a retry receipt after the registry has accepted a pairing URL. */
     public async notePairing(linkDigest: string): Promise<void> {
         await this.exclusive(() => this.save({ linkDigest }));
+    }
+
+    /** The current owner's browser entry, not just enrollment. A receipt for an earlier owner never counts. */
+    public ownerSetupProgress(access: AccessStore | undefined): OwnerSetupProgress {
+        if (!access?.hasOwner) return 'waiting-for-passkey';
+        return access.members().some(member => member.role === 'owner' && member.id === this.draft.browserSetupOwnerId
+            && access.passkeys(member.id).length > 0) ? 'ready' : 'waiting-for-browser';
+    }
+
+    /** Records the authenticated browser's entry into setup, without changing its prompt or answers. */
+    public async noteBrowserSetup(ownerId: string): Promise<void> {
+        if (this.draft.browserSetupOwnerId === ownerId) return;
+        await this.exclusive(async () => {
+            if (this.draft.browserSetupOwnerId !== ownerId && this.draft.step !== 'done') {
+                await this.save({ browserSetupOwnerId: ownerId });
+            }
+        });
     }
 
     /** Defers presentation without discarding the draft or starting an agenda. */
@@ -756,8 +777,8 @@ export class OnboardingSession {
                 await this.noteDeferredHarness(signal, plugin, checked.availability, checked.diagnostic);
                 return { availability: checked.availability, diagnostic: checked.diagnostic };
             }
-            if (!checked.call) return { canSignIn: true, diagnostic: checked.diagnostic, usedApiKey: Boolean(api) };
-            await this.noteActivity(signal, id + '-check', checking, 'done');
+            if (!checked.call) return { canSignIn: true, diagnostic: checked.diagnostic, usedApiKey: Boolean(api), executablePath: inspection.executablePath };
+            await this.noteActivity(signal, id + '-check', checking, 'done', windowsHarnessDetail(inspection) ?? null);
             return { call: checked.call };
         } catch {
             signal.throwIfAborted();
@@ -769,7 +790,7 @@ export class OnboardingSession {
 
     /** Handles one unresolved sign-in. Its signal can end just this tool, including a running native device flow. */
     private async recoverHarness(plugin: HarnessPlugin, checked: Extract<HarnessCheck, { canSignIn: boolean }>, signal: AbortSignal): Promise<Verification | undefined> {
-        const native = harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal);
+        const native = { ...harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal), executablePath: checked.executablePath };
         const methods = await harnessLoginMethods(plugin, native, 'remote');
         signal.throwIfAborted();
         const challenge = methods.find((method) => method.deviceChallenge || method.returnChallenge);
@@ -877,7 +898,7 @@ export class OnboardingSession {
                     continue;
                 }
                 if (check?.call) {
-                    await this.noteActivity(signal, plugin.id + '-check', 'Check ' + plugin.displayName, 'done');
+                    await this.noteActivity(signal, plugin.id + '-check', 'Check ' + plugin.displayName, 'done', windowsHarnessDetail(check.call.inspection) ?? null);
                     ready.add(plugin.id);
                     calls.set(plugin.id, check.call);
                     continue;

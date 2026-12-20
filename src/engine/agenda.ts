@@ -1402,6 +1402,7 @@ export class Agenda {
         if (!tool) return unavailable('Its named tool is no longer configured, and no other account may continue this session.');
         if (tool.authentication !== 'NATIVE') return unavailable('This tool uses an API key, which is not handed to a terminal client; no other account or billing path may stand in for it.');
         if (tool.baseUrl) return unavailable('This tool uses a custom endpoint, which the native client would not keep; no other endpoint may stand in for it.');
+        if (process.platform === 'win32' && !this.pool.context(tool.name).executablePath) return unavailable('The harness executable is unavailable on the engine host. Check the tool before entering its session.');
         if (session.work.kind === 'task' && (this.pauseActive || this.shutdown || this.intent)) return unavailable('The engine is not running task work now, and control of a task session would advance that work. It stays inspectable; enter after Resume.');
         return {
             available: true,
@@ -1426,7 +1427,8 @@ export class Agenda {
         const environment = instanceEnvironment(plugin, tool, undefined, this.options.env);
         const account = plugin.accountHomeVariable && tool.accountProfile ? environment[plugin.accountHomeVariable] : undefined;
         this.log(`${request.holder} took ${request.mode} control of the session of ${session.agent}; automatic input to it waits.`);
-        return { ok: true, client: { command: plugin.executable, args, cwd: this.options.project.root, env: account ? { [plugin.accountHomeVariable!]: account } : {}, returnHint: entry.returnHint } };
+        const command = process.platform === 'win32' ? this.pool.context(tool.name).executablePath! : plugin.executable;
+        return { ok: true, client: { command, args, cwd: this.options.project.root, env: account ? { [plugin.accountHomeVariable!]: account } : {}, returnHint: entry.returnHint } };
     }
 
     /** Keeps control while its client is alive; false: control was lost and this client must not write. */
@@ -5721,7 +5723,7 @@ export class Agenda {
                 ? { ...target.tool, authentication: 'NATIVE', apiKey: undefined, accountProfile: profile }
                 : { ...target.tool, authentication: 'API_KEY', apiKey: '${{ env.' + variable + ' }}', accountProfile: undefined };
             const env = instanceEnvironment(target.plugin, tool, key ? { name: variable, value: key, source: '.env' } : undefined, this.options.env);
-            return { projectRoot: this.options.project.root, tool, env };
+            return { projectRoot: this.options.project.root, tool, env, executablePath: target.context.executablePath };
         };
         const discard: AiToolsBackend['discard'] = async context => {
             const profile = context.tool?.accountProfile;
@@ -5756,7 +5758,8 @@ export class Agenda {
                     const tool = record ?? nativeSetupTool(plugin, shortHash(this.options.project.root, 24));
                     const context = record ? this.pool.context(record.name) : { projectRoot: this.options.project.root, tool, env: this.pool.environment(tool) };
                     const inspection = (record && this.pool.inspectionOf(record.name)) || await plugin.inspect(context);
-                    targets.push({ plugin, tool, context, inspection, configured: Boolean(record) });
+                    const executablePath = inspection.problem === 'unstartable' ? undefined : inspection.executablePath;
+                    targets.push({ plugin, tool, context: { ...context, executablePath }, inspection, configured: Boolean(record) });
                 }
                 return targets;
             }, prepare, commit: (target, context, key) => saveCredentials(target, context, key), discard,

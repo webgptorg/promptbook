@@ -48,3 +48,26 @@ test('configured unavailable tool does not launch a paid initial check or ask to
     assert.equal(view.availability.recheckAt, recheckAt);
     assert.equal(view.checking, false);
 });
+
+test('an unstartable tool takes precedence over stale provider availability and is never checked or offered sign-in', async t => {
+    const recheckAt = new Date(Date.now() + 3600000).toISOString();
+    const tool = { name: 'codex', variant: 'OPENAI_CODEX', isEnabled: true, authentication: 'NATIVE' };
+    const plugin = { id: 'openai-codex', displayName: 'OpenAI Codex', accountHomeVariable: 'CODEX_HOME' };
+    const inspection = { installed: true, authentication: 'account', authenticated: true, usable: false, summary: 'Limit', availability: { kind: 'quota', recheckAt } };
+    let attemptedChecks = 0;
+    const tools = new ProjectAiTools({ targets: async () => [{ tool, plugin, inspection, configured: true, context: { projectRoot: '.', env: {}, tool } }], verify: async () => { attemptedChecks++; throw new Error('check unexpectedly invoked'); } });
+    t.after(() => tools.stop());
+    assert.equal((await tools.list()).data.items[0].availability.kind, 'quota');
+    inspection.problem = 'unstartable';
+    inspection.summary = 'The installed Windows executable could not be launched.';
+    for (const view of [(await tools.list()).data.items[0], (await tools.get('codex')).data, (await tools.check('codex')).data]) {
+        assert.equal(view.status, 'error');
+        assert.equal(view.problem.code, 'check-failed');
+        assert.match(view.problem.message, /could not be launched/);
+        assert.equal(view.availability, undefined);
+        assert.deepEqual(view.signInMethods, []);
+        assert.equal(view.checking, false);
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(attemptedChecks, 0);
+});

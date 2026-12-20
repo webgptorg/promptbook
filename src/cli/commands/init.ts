@@ -1127,12 +1127,14 @@ export async function initializeProject(context: CommandContext, options: { proj
         }
         const plugin = harnessPlugin(id)!;
         const tool = setupTool(plugin);
+        // Use the service-verified executable with the attended invocation's existing environment.
         const env = instanceEnvironment(plugin, tool, apiHarnesses?.get(id)?.credential, context.env);
         const api = tool.authentication === 'API_KEY' ? plugin.setupApiKey : undefined;
-        const catalog = !api?.model && plugin.modelCatalog === 'complete' && plugin.listModels ? await plugin.listModels({ projectRoot: await nearestExisting(state.root), env, tool }).catch(() => []) : [];
+        const inspection = state.inspections.get(id)!;
+        const catalog = !api?.model && plugin.modelCatalog === 'complete' && plugin.listModels ? await plugin.listModels({ projectRoot: await nearestExisting(state.root), env, tool, executablePath: inspection.executablePath }).catch(() => []) : [];
         const row = pluginDefaultRow(plugin, catalog);
         const checked = state.checks.get(id);
-        return { plugin, inspection: state.inspections.get(id)!, env, model: checked?.ok ? checked.model : api?.model ?? row.model, ...(tool.authentication === 'NATIVE' ? { modelCandidates: catalog } : {}), thinkingLevel: api?.thinkingLevel ?? row.thinking, baseUrl: tool.baseUrl };
+        return { plugin, inspection, env, model: checked?.ok ? checked.model : api?.model ?? row.model, ...(tool.authentication === 'NATIVE' ? { modelCandidates: catalog } : {}), thinkingLevel: api?.thinkingLevel ?? row.thinking, baseUrl: tool.baseUrl };
     };
 
     /**
@@ -1382,7 +1384,8 @@ export async function initializeProject(context: CommandContext, options: { proj
             const context2 = { projectRoot, env: instanceEnvironment(plugin, tool, credential, context.env), tool };
             // The same instance as the background service will see it after detachment or reboot.
             const service = { projectRoot, env: instanceEnvironment(plugin, tool, credential, persistentServiceEnvironment(context.env)), tool };
-            let inspection = await plugin.inspect(context2);
+            const setupContext = process.platform === 'win32' ? service : context2;
+            let inspection = await plugin.inspect(setupContext);
             if (!inspection.installed) {
                 let install = flag(context, 'install-harnesses') === true;
                 if (interactive && flag(context, 'install-harnesses') === undefined) {
@@ -1394,7 +1397,7 @@ export async function initializeProject(context: CommandContext, options: { proj
                     const result = await installHarness(plugin, context2, (line) => terminal.pretty && terminal.write(style.muted(`    ${line}\n`)));
                     say(`${result.outcome === 'installed' ? style.success(marks.ok) : style.error(marks.fail)} ${result.diagnostic}`);
                     if (result.outcome === 'installed') changed.push(`Installed ${plugin.displayName} globally`);
-                    inspection = await plugin.inspect(context2);
+                    inspection = await plugin.inspect(setupContext);
                 }
             }
             // A sign-in only this terminal can see (or an executable the service cannot find) is not readiness.
@@ -1405,7 +1408,7 @@ export async function initializeProject(context: CommandContext, options: { proj
             if (interactive && tool.authentication === 'NATIVE' && !deferred && !serviceTemporary) {
                 const signIn = await attendHarnessSignIn(terminal, {
                     plugin,
-                    context: context2,
+                    context: setupContext,
                     service,
                     place,
                     inspection,
@@ -1480,8 +1483,9 @@ export async function initializeProject(context: CommandContext, options: { proj
             // bound to the executable and service context that will actually run the project.
             const tool = setupTool(item.plugin);
             const credential = apiHarnesses?.get(item.plugin.id)?.credential;
-            const inspection = await item.plugin.inspect({ projectRoot, env: instanceEnvironment(item.plugin, tool, credential, context.env), tool });
-            const problem = await serviceProblemOf(item.plugin, inspection, { projectRoot, env: instanceEnvironment(item.plugin, tool, credential, persistentServiceEnvironment(context.env)), tool });
+            const service = { projectRoot, env: instanceEnvironment(item.plugin, tool, credential, persistentServiceEnvironment(context.env)), tool };
+            const inspection = await item.plugin.inspect(process.platform === 'win32' ? service : { projectRoot, env: instanceEnvironment(item.plugin, tool, credential, context.env), tool });
+            const problem = await serviceProblemOf(item.plugin, inspection, service);
             state.inspections.set(item.plugin.id, problem ? { ...inspection, usable: false, summary: problem.summary, problem: 'error', nextAction: problem.nextAction } : inspection);
         }
         for (const item of outdated.filter((candidate) => !toUpdate.includes(candidate))) alreadyReady.push(`${item.plugin.displayName} kept at ${item.current}`);
@@ -1608,7 +1612,8 @@ export async function initializeProject(context: CommandContext, options: { proj
         const api = prepared ? plugin.setupApiKey : undefined;
         const tool = setupTool(plugin);
         const env = instanceEnvironment(plugin, tool, prepared?.credential, context.env);
-        const catalog = !api?.model && plugin.modelCatalog === 'complete' && plugin.listModels ? await plugin.listModels({ projectRoot: root, env, tool }).catch(() => []) : [];
+        const executablePath = state.inspections.get(plugin.id)?.executablePath;
+        const catalog = !api?.model && plugin.modelCatalog === 'complete' && plugin.listModels ? await plugin.listModels({ projectRoot: root, env, tool, executablePath }).catch(() => []) : [];
         const row = pluginDefaultRow(plugin, catalog, prepared ? toolRuntime(prepared.tool) : 'official');
         const checked = state.checks.get(plugin.id);
         return formatModelRow({ ...row, model: checked?.ok ? checked.model ?? row.model : api?.model ?? row.model, thinking: api?.thinkingLevel ?? row.thinking });

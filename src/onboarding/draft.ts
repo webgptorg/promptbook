@@ -25,6 +25,8 @@ export type OnboardingDraft = {
     readonly version: 1;
     readonly engineId: string;
     readonly linkDigest?: string;
+    /** Owner member who reached the authenticated project wizard. Never a passkey, token or session secret. */
+    readonly browserSetupOwnerId?: string;
     readonly step: DraftStep;
     readonly promptId: string;
     readonly deferred: boolean;

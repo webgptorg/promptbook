@@ -627,7 +627,7 @@ export async function runHarnessInSession(sessions: HarnessSessions | undefined,
     if (!sessions) return await runHarness(plugin, request, executable);
     const connection = sessionConnection(request.localRoute);
     sessions.open({ ...descriptor, plugin, ...(connection ? { connection } : {}) });
-    const capabilities = await plugin.sessions?.capabilities({ projectRoot: request.projectRoot, env: request.env, ...(request.signal ? { signal: request.signal } : {}) }).catch(() => undefined);
+    const capabilities = await plugin.sessions?.capabilities({ projectRoot: request.projectRoot, env: request.env, executablePath: executable, signal: request.signal }).catch(() => undefined);
     if (capabilities) sessions.capabilities(descriptor.key, capabilities);
     const resumeSessionId = options.continueSession ? sessions.continuable(descriptor.key, descriptor.tool, connection) : undefined;
     sessions.turnStarted(descriptor.key, options.detail);

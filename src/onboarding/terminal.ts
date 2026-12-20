@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { IPty } from '@lydell/node-pty';
 import { PtbkError } from '../common/errors.js';
-import { resolveInvocation } from '../common/process.js';
+import { normalizeSearchEnvironment, resolveInvocation } from '../common/process.js';
 import type { HarnessContext, HarnessLoginMethod, HarnessPlugin } from '../harness/types.js';
+import { harnessLoginExecutable } from '../harness/windows-executables.js';
 
 /** Engine-owned browser route and static asset prefix. @private onboarding */
 export const HARNESS_TERMINAL_PATH = '/_ptbk/harness-terminal';
@@ -110,9 +111,10 @@ export class HarnessLoginTerminal {
         const terminal: Attachment = { owner, id, expires: now + LIFETIME_MS, lastContact: now, output: '', offset: 0, done: false };
         this.active = terminal;
         try {
-            const env: NodeJS.ProcessEnv = { ...this.context.env, ...this.method.env, TERM: 'xterm-256color' };
+            const env = normalizeSearchEnvironment({ ...this.context.env, ...this.method.env, TERM: 'xterm-256color' });
             if (process.platform !== 'win32' && (owner.startsWith('web:') || (!env.BROWSER && !env.DISPLAY && !env.WAYLAND_DISPLAY))) env.BROWSER = 'false';
-            const invocation = await resolveInvocation(this.plugin.executable, this.method.args, env);
+            const executable = this.method.executablePath ?? this.context.executablePath ?? await harnessLoginExecutable(this.plugin, this.context);
+            const invocation = executable && await resolveInvocation(executable, this.method.args, env);
             if (!invocation) throw new Error('Executable missing');
             const pty = await import('@lydell/node-pty');
             // Some providers open their full CLI for sign-in. Keep the working directory away from the draft and files.

@@ -269,9 +269,23 @@ if [[ -n "$pairing_url" ]]; then
     fi
     printf '\nStarting a pending initialization as %s. The owner setup link is printed to this session.\n' "$engine_user"
     status=0
-    printf '%s\n' "$pairing_url" | runuser --login "$engine_user" --command \
-        'cd ~ && PTBK_LOGIN_LOCATION=remote exec ptbk init --prepare-only --link-stdin --setup-link --non-interactive --json' >&3 2>&4 || status=$?
-    unset pairing_url
+    if [[ "$attended_terminal" == true && -t 3 ]]; then
+        # The pairing URL arrives on stdin, so that first invocation cannot be attended. Capture only the
+        # pairing receipt (no setup secret), then attach the same terminal to the paired draft's waiting CLI.
+        paired="$(printf '%s\n' "$pairing_url" | runuser --login "$engine_user" --command \
+            'cd ~ && PTBK_LOGIN_LOCATION=remote exec ptbk init --prepare-only --link-stdin --non-interactive --json' 2>&4)" || status=$?
+        unset pairing_url
+        if (( status != 0 )); then printf '%s\n' "$paired" >&3; exit "$status"; fi
+        engine_id="$(printf '%s\n' "$paired" | node -e 'const r = JSON.parse(require("node:fs").readFileSync(0, "utf8")); if (r.outcome === "already-initialized") process.exit(0); if (typeof r.engineId !== "string" || !/^[a-z2-7]{26}$/.test(r.engineId)) process.exit(1); process.stdout.write(r.engineId);')" || fail 'The initialization did not return a valid engine ID.'
+        if [[ -z "$engine_id" ]]; then printf '%s\n' "$paired" >&3; exit 0; fi
+        # The setup link and any renewals belong only to the invoking terminal, not the installer log.
+        runuser --pty --login --shell /bin/bash "$engine_user" --command \
+            "cd ~ && PTBK_LOGIN_LOCATION=remote exec ptbk connect --onboarding $engine_id --setup-link" </dev/tty >&3 2>&4 || status=$?
+    else
+        printf '%s\n' "$pairing_url" | runuser --login "$engine_user" --command \
+            'cd ~ && PTBK_LOGIN_LOCATION=remote exec ptbk init --prepare-only --link-stdin --setup-link --non-interactive --json' >&3 2>&4 || status=$?
+        unset pairing_url
+    fi
     exit "$status"
 fi
 
