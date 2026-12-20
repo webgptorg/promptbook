@@ -365,6 +365,17 @@ async function main() {
             const fields = Object.fromEntries(choice[2].split(/\s+/).map((token) => token.split('=')));
             done(`${choice[1]} fits this task.`, { routing: { agent: choice[1], harness: fields.harness, model: fields.model, thinking: fields.thinking ?? null, runtime: fields.runtime }, priority: 3 });
         }
+    } else if (prompt.includes('## Goal enquiry') && process.env.FAKE_CODEX_DISCOVERY_WORK === '1') {
+        // A deterministic, authorized enquiry creates one ordinary task; a later enquiry finds it already recorded.
+        const tasksDirectory = /top level of `([^`]+)\/`/.exec(prompt)?.[1] ?? 'tasks';
+        const file = join(process.cwd(), tasksDirectory, 'goal-follow-up.book');
+        if (!existsSync(file)) {
+            writeFileSync(file, `TASK Discovered project review — ${stamp}\nGOAL Review the project and record findings.\nTASK AGENT @Developer\nMODEL harness=OPENAI_CODEX model=fake-model-1 thinking=medium runtime=official\n`);
+            print({ type: 'item.completed', item: { id: 'item_discovery', type: 'file_change', changes: [{ path: file, kind: 'add' }] } });
+            done('Recorded one useful project review task.');
+        } else {
+            done('Nothing to change.');
+        }
     } else if (prompt.includes('## Learning work') || prompt.includes('## Goal enquiry')) {
         done('Nothing to change.');
     } else if (prompt.includes('NEEDS_FIXER') && agent !== 'Fixer') {

@@ -47,6 +47,8 @@ export type WaitingPolicy = {
 export const WAITING_POLICIES = {
     /** Responsible-agent relevance checks of outstanding human attention: about a minute first, up to a week. */
     attention: { initialMs: MINUTE_MS, maxMs: 7 * DAY_MS, multiplier: 2 },
+    /** Goal enquiries without useful work: exact doubling from one minute, at most one day. */
+    goalDiscovery: { initialMs: MINUTE_MS, maxMs: DAY_MS, multiplier: 2, jitter: 0 },
     /** Cause-aware rechecks of a failed task after its immediate budgets. */
     taskRecovery: { initialMs: 15 * MINUTE_MS, maxMs: DAY_MS, multiplier: 4, equivalentCapAfter: 2 },
     /**
