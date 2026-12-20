@@ -104,8 +104,9 @@ import { applyToolOperation, type ToolOperationOutcome, type ToolOperationReques
 import { inspectBrowserTool, isCurrentRevision, toolInventory, toolRevision, type BrowserReadiness, type ComputerReadiness, type RetainedToolUse } from '../tools/readiness.js';
 import type { TaskChats } from '../chats/task-chats.js';
 import type { ComposedSegment } from '../ui/composer.js';
-import { completeWithDefaults, resolveRoute, routeWithDefaults, type RouteResolution, type RoutingContext } from './routing.js';
-import { describeModel, formatModelContent, formatModelRow, intersectModels, UNCONSTRAINED } from '../book/model.js';
+import { completeWithDefaults, executionConstraint, hasThinking, resolveRoute, routeWithDefaults, type RouteResolution, type RoutingContext } from './routing.js';
+import { QueueRouting, type RouterProbe } from './queue-routing.js';
+import { describeModel, determinedRow, formatModelContent, formatModelRow, intersectModels, UNCONSTRAINED } from '../book/model.js';
 import { harnessVariantOf, toolRuntime } from '../tools/model.js';
 import type {
     ActivityView,
@@ -3469,13 +3470,16 @@ export class Agenda {
         if (!(await this.checkBeforeWork())) return;
         // Opt-in synchronization before new work: an attempt, never a prerequisite of local progress.
         await this.sync.request('boundary');
-        const evaluated = await this.evaluate();
+        const routing = new QueueRouting(this.routing, this.tasksDirectory, this.timeZone);
+        const evaluated = await this.evaluate(routing);
         this.idleReason = undefined;
         this.nextDiscoveryAt = undefined;
         if (await this.scheduleHealthCheck(evaluated)) return;
         if (await this.scheduleRoutingRepairs(evaluated)) return;
-        // While Router cannot run, routing waits (bounded) and its repair or other ready work proceeds.
-        const routerProblem = evaluated.some((item) => item.readiness.kind === 'needs-assignment') ? await this.routerProblem() : undefined;
+        // While Router cannot run, only work requiring its judgment waits. Known agents and Fixer can use
+        // compatible defaults; the queue projection and claim share this decision.
+        const routerProblem = routing.probed || evaluated.some((item) => ['needs-assignment', 'assigning'].includes(item.readiness.kind) || (workKindOf(item.task) === 'assignment' && item.readiness.kind === 'blocked')) || this.hasRouterBlocker()
+            ? await this.routerProblem(await routing.probe()) : undefined;
         const delayed = new Set(evaluated
             .filter(({ task, readiness }) => routerProblem && task.purpose !== 'system' && readiness.kind === 'needs-assignment' && !readiness.ahead)
             .map(({ task }) => task.ref));
@@ -3540,7 +3544,7 @@ export class Agenda {
                     blockedByAgents.push({ agent, holder: reservation.holder });
                     continue;
                 }
-                if (!this.launch({ label: candidate.task.title, key: candidate.task.key }, async (unit) => await this.startTask(candidate, unit))) break;
+                if (!this.launch({ label: candidate.task.title, key: candidate.task.key }, async (unit) => await this.startTask(candidate, unit, Boolean(routerProblem) || routing.allowsFallback(candidate.task)))) break;
                 if (agentKey) reserved.set(agentKey, { holder: candidate.task.title, prerequisites: new Set() });
                 launched++;
             }
@@ -3582,7 +3586,8 @@ export class Agenda {
         this.nextKnownTime = nextTime;
         // Internal retries (resumable runs, deferred claims, a failed brief's recheck) also wake the loop, without being
         // presented as scheduled work. Overdue retries must not fall through to the ten-minute idle wait.
-        const wakeAt = earliest([...deadlines, ...this.resumeAfter.values(), ...this.claimDeferred.values(), ...this.recoveryDue.values(), ...(this.reportRecheck ? [Date.parse(this.reportRecheck.nextAt)] : []), ...(this.updater.wakeAt() ? [this.updater.wakeAt()!] : [])]);
+        const wakeAt = earliest([...deadlines, ...this.blockers.filter((blocker) => this.isRouterBlocker(blocker) && blocker.recheckAt).map((blocker) => Date.parse(blocker.recheckAt!)), ...this.resumeAfter.values(), ...this.claimDeferred.values(), ...this.recoveryDue.values(), ...(this.reportRecheck ? [Date.parse(this.reportRecheck.nextAt)] : []), ...(this.updater.wakeAt() ? [this.updater.wakeAt()!] : [])]);
+        const blocked = evaluated.filter((item) => ['blocked', 'needs-recovery', 'failed', 'incompatible', 'needs-assignment', 'assigning'].includes(item.readiness.kind));
         const unfinished = evaluated.filter((item) => isUnfinished(item.readiness));
         const reason = this.executing
             ? `${this.units.size} unit${this.units.size === 1 ? '' : 's'} working; no other eligible work now.`
@@ -3590,11 +3595,13 @@ export class Agenda {
               ? this.idleReason
               : nextTime
                 ? `No eligible work now; next scheduled work at ${formatShortTime(nextTime, Date.now(), this.timeZone)}.`
-                : unfinished.length
-                  ? `No eligible work; ${unfinished.length} unfinished task(s) (${unfinished[0]!.task.title}: ${unfinished[0]!.readiness.reason}).`
-                  : waitingForTools
-                    ? `No unfinished work. Waiting for tools: ${waitingForTools.reason}`
-                    : (this.idleReason ?? 'No unfinished work.');
+                : blocked.length
+                  ? `No eligible work; ${blocked.length} task(s) blocked (${blocked[0]!.task.title}: ${blocked[0]!.readiness.reason}).`
+                  : unfinished.length
+                    ? `No eligible work; ${unfinished.length} unfinished task(s) (${unfinished[0]!.task.title}: ${unfinished[0]!.readiness.reason}).`
+                    : waitingForTools
+                      ? `No unfinished work. Waiting for tools: ${waitingForTools.reason}`
+                      : (this.idleReason ?? 'No unfinished work.');
         this.phase = 'idle';
         await this.wait(wakeAt !== undefined ? Math.min(Math.max(1_000, wakeAt - Date.now()), IDLE_RECHECK_MS) : IDLE_RECHECK_MS, { kind: nextTime ? 'schedule' : 'idle', reason, skippable: false });
     }
@@ -3717,24 +3724,38 @@ export class Agenda {
         return true;
     }
 
-    /**
-     * Why Router cannot take assignment work now (its bootstrap problem is reported and repaired), or undefined when
-     * it can.
-     */
-    private async routerProblem(): Promise<string | undefined> {
-        const router = await routerAgent(this.catalog);
-        if (!router) return 'Router is missing';
-        const route = await this.route(readTaskBook({ source: `TASK Routing probe\nTASK AGENT ${formatAgentReference(router.name)}\n`, path: resolve(this.tasksDirectory, '.routing-probe.book'), relativePath: '.routing-probe.book', order: 0, timeZone: this.timeZone })!);
-        if (route.kind === 'routable') return undefined;
-        await this.routerBootstrapProblem(router.name, route);
-        return route.reason;
+    /** Identifies only Router setup blockers, leaving other independent setup problems alone. */
+    private isRouterBlocker(blocker: BlockerView): boolean {
+        return blocker.kind === 'setup' && /^(Router|Manager) (cannot route|is missing)$/i.test(blocker.title);
+    }
+
+    /** Whether a Router setup blocker needs reevaluation even without queued assignment work. */
+    private hasRouterBlocker(): boolean {
+        return this.blockers.some((blocker) => this.isRouterBlocker(blocker));
+    }
+
+    /** Publish the Router probe's result and schedule a repair only during actual engine work. */
+    private async routerProblem(probe: RouterProbe): Promise<string | undefined> {
+        if (probe.kind === 'missing') {
+            const recheckAt = this.loopWait('router-setup', WAITING_POLICIES.setup, { cause: probe.reason, conditions: `${probe.reason}:${this.toolConditions()}` }).nextAt;
+            this.setBlocker({ kind: 'setup', title: 'Router is missing', reason: probe.reason, action: 'Fixer restores the missing core agent; work with known agents can continue.', recheckAt, automatic: true });
+            if (this.claimable) await this.scheduleRepair({ key: 'router-bootstrap', origin: 'maintenance: router bootstrap', title: projectText(this.settings.projectLanguage, 'repairRouter', { router: 'Router' }), description: 'Router is missing or not usable as a core agent. Restore the required Router Book from the engine template, keeping existing project instructions and explicit MODEL constraints. Do not overwrite or migrate user-owned Books without respecting their policy.', links: [], fingerprint: probe.reason });
+            return probe.reason;
+        }
+        if (probe.route.kind === 'routable') {
+            this.loopWaits.delete('router-setup');
+            if (this.hasRouterBlocker()) this.clearBlocker('setup');
+            return undefined;
+        }
+        if (this.claimable) await this.routerBootstrapProblem(probe.name, probe.route);
+        return probe.route.reason;
     }
 
     /** Explanation of the most recent idle reason (discovery). */
     private idleReason?: string;
 
     /** Evaluates readiness of every task and updates the queue view. */
-    private async evaluate(): Promise<EvaluatedTask[]> {
+    private async evaluate(routing = new QueueRouting(this.routing, this.tasksDirectory, this.timeZone)): Promise<EvaluatedTask[]> {
         const queue = await this.readQueue();
         for (const problem of queue.problems) this.logOnce(problem, 'warning');
         const blockers = await this.state.readBlockers();
@@ -3751,16 +3772,6 @@ export class Agenda {
             const dirty = await captureSnapshot({ project: this.options.project, repositoryRoot: this.repositoryRoot }, new Set());
             for (const path of Object.keys(dirty)) uncommitted.add(resolve(this.options.project.root, path));
         }
-        const assignmentFor = new Map<string, string>();
-        for (const task of queue.tasks) {
-            if (workKindOf(task) === 'assignment' && task.status !== 'done') {
-                const target = originTarget(task);
-                if (target) {
-                    const found = findTask(queue.tasks, target).task;
-                    if (found) assignmentFor.set(found.key, task.title);
-                }
-            }
-        }
         const routingBlocks = new Map(Object.entries(await this.state.readRoutingBlocks()));
         const activations = await this.state.readActivations();
         for (const task of queue.tasks) {
@@ -3768,16 +3779,20 @@ export class Agenda {
         }
         const routeCache = new Map<string, RouteResolution>();
         const route = async (task: Task): Promise<RouteCheck> => {
-            const resolution = await this.route(task);
+            if (routing.isObsoleteAssignment(task)) return { kind: 'routable' };
+            const resolution = await routing.route(task);
             routeCache.set(task.ref, resolution);
             if (resolution.kind === 'routable') return { kind: 'routable' };
             return resolution;
         };
         const active = await this.state.readActiveRecords();
+        const activeKeys = new Set([...active.map((record) => record.taskKey || normalizeAgentName(record.taskTitle)), ...this.claimedKeys]);
+        const protectedKeys = new Set([...activeKeys, ...parkedRecords.map((record) => record.taskKey || nameKey(record.taskTitle))]);
+        const assignmentFor = await routing.assignments(queue.tasks, protectedKeys, uncommitted);
         const evaluated = await evaluateQueue(queue.tasks, {
             now: Date.now(),
             timeZone: this.timeZone,
-            activeKeys: new Set([...active.map((record) => record.taskKey || normalizeAgentName(record.taskTitle)), ...this.claimedKeys]),
+            activeKeys,
             awaitingUser,
             prerequisites,
             recovery: new Map([...Object.entries(blockers).map(([key, blocker]) => [key, blocker.reason] as const), ...integrations]),
@@ -4039,8 +4054,8 @@ export class Agenda {
     }
 
     /** Routes a task (no model call). */
-    private async route(task: Task): Promise<RouteResolution> {
-        return await resolveRoute(task, this.routing);
+    private async route(task: Task, allowDefaultAssignment = false): Promise<RouteResolution> {
+        return await resolveRoute(task, this.routing, { allowDefaultAssignment });
     }
 
     /** Uncommitted project paths not owned by ptbk (relative). */
@@ -4150,17 +4165,44 @@ export class Agenda {
     private readonly claimDeferred = new Map<string, number>();
 
     /** Starts the selected task (or its Router prerequisite) inside its unit. */
-    private async startTask(next: SelectedTask, unit: WorkUnit): Promise<void> {
+    private async startTask(next: SelectedTask, unit: WorkUnit, allowDefaultAssignment = false): Promise<void> {
         const task = next.task;
         if (next.readiness.kind === 'needs-assignment') {
             await this.assign(task, next.rank, unit);
             return;
         }
-        const route = await this.route(task);
+        const assignment = workKindOf(task) === 'assignment';
+        const targetRef = assignment ? originTarget(task) : undefined;
+        const target = targetRef ? findTask((await this.readQueue()).tasks, targetRef).task : undefined;
+        // A saved assignment must not mutate a target that started while routing was unavailable.
+        if (target) {
+            const protectedKeys = new Set([...this.claimedKeys, ...(await this.state.readActiveRecords()).map((record) => record.taskKey || nameKey(record.taskTitle)), ...(await this.state.readParked()).map((record) => record.taskKey || nameKey(record.taskTitle))]);
+            if (protectedKeys.has(target.key)) {
+                this.claimDeferred.set(task.key, Date.now() + 5_000);
+                return;
+            }
+            if (QueueRouting.isSimpleAssignment(task) && QueueRouting.targetClosed(target)) {
+                if (!this.claimable) return;
+                if (!this.ownership.tryAcquire(unit.id, task.title, [task.source.path, target.source.path]).ok) {
+                    this.claimDeferred.set(task.key, Date.now() + 5_000);
+                    return;
+                }
+                try {
+                    const queue = await this.readQueue();
+                    const current = findTask(queue.tasks, task.ref).task;
+                    const currentTarget = findTask(queue.tasks, target.ref).task;
+                    if (this.claimable && current?.source.fileHash === task.source.fileHash && QueueRouting.isSimpleAssignment(current) && currentTarget && QueueRouting.targetClosed(currentTarget)) {
+                        await this.completeWithoutModel(task, `Skipped assignment: ${target.ref} is already closed; no routing is needed.`);
+                    }
+                } finally { this.ownership.release(unit.id); }
+                return;
+            }
+        }
+        const route = await this.route(task, allowDefaultAssignment || assignment);
         if (route.kind !== 'routable') return;
         const item = await this.buildWorkItem(task, route, { slot: next.readiness.kind === 'ready' ? next.readiness.slot : undefined });
         if (!item) return;
-        await this.execute(item, unit);
+        await this.execute(item, unit, target ? [target.source.path] : []);
     }
 
     /**
@@ -4305,14 +4347,14 @@ export class Agenda {
                 reservePath: (path) => { reservedPath = path; this.authoredPaths.add(path); },
             });
             const routerTask = readTaskBook({ source: await readFile(created.path, 'utf8'), path: created.path, relativePath: toProjectRelative(this.options.project.root, created.path), order: 0, timeZone: this.timeZone })!;
-            const route = await this.route(routerTask);
+            const route = await this.route(routerTask, true);
             if (route.kind !== 'routable') {
                 const { rm } = await import('node:fs/promises');
                 await rm(created.path, { force: true });
                 await this.routerBootstrapProblem(router.name, route);
                 return;
             }
-            this.clearBlocker('setup');
+            if (this.hasRouterBlocker()) this.clearBlocker('setup');
             this.log(`Routing "${target.title}": ${router.name} prerequisite {${created.name}} (${toProjectRelative(this.options.project.root, created.path)})`);
             // Local evidence of the target (its own versioned trace is written when the target itself executes).
             await (await TaskTrace.open(this.options.project, { name: target.title, source: target.source.relativePath })).event('assignment-requested', { routerTask: created.name, routerSource: toProjectRelative(this.options.project.root, created.path) }, { local: true });
@@ -4326,20 +4368,21 @@ export class Agenda {
 
     /**
      * Router cannot run itself (no concrete MODEL, or no tool serves it): a visible setup problem and one ordinary
-     * Fixer repair task that carries a concrete MODEL from plugin defaults, so the repair never needs the routing it
-     * repairs. Assignment work waits meanwhile (bounded).
+     * Fixer repair task that resolves its own compatible execution independently of Router. Assignment work waits
+     * meanwhile (bounded), but tasks with a known agent can continue.
      */
     private async routerBootstrapProblem(router: string, route: Exclude<RouteResolution, { kind: 'routable' }>): Promise<void> {
         const reason = route.kind === 'needs-assignment' ? `${router} has no concrete MODEL, so it would have to route itself (${route.reason})` : `${router} cannot run: ${route.reason}`;
-        const bootstrap = await completeWithDefaults(UNCONSTRAINED, this.routing);
-        const example = bootstrap.row ? `MODEL ${formatModelRow(bootstrap.row)}` : 'a concrete MODEL';
         // Problems in Router's definition chain (often an inherited Book such as Adam) are repaired where they are.
         const definition = await resolveEffectiveAgent(this.catalog, toReference(router));
+        const bootstrap = await completeWithDefaults(definition.model, this.routing);
+        const example = bootstrap.row ? `MODEL ${formatModelRow(bootstrap.row)}` : 'a concrete compatible MODEL';
         const broken = [...new Set(definition.diagnostics.filter((diagnostic) => diagnostic.severity === 'error' && diagnostic.path).map((diagnostic) => diagnostic.path))];
         const books = broken.join(', ');
         const action = broken.length ? `Fix the problems in ${books} (${router} inherits them); Fixer repairs them automatically.` : `Give agents/.core/${router.toLowerCase()}.book ${example}; Fixer repairs it automatically.`;
         // Fixer repairs it through the common repair path; it is inspectable, not a question for the operator.
-        this.setBlocker({ kind: 'setup', title: `${router} cannot route`, reason, action, recheckAt: new Date(Date.now() + BLOCKER_RECHECK_MS).toISOString(), automatic: true });
+        const recheckAt = this.loopWait('router-setup', WAITING_POLICIES.setup, { cause: reason, conditions: `${reason}:${this.toolConditions()}` }).nextAt;
+        this.setBlocker({ kind: 'setup', title: `${router} cannot route`, reason, action, recheckAt, automatic: true });
         this.logOnce(`${reason}. Routing waits for repair (no Router chain is created).`, 'warning');
         await this.scheduleRepair({
             key: `router-bootstrap`,
@@ -4352,7 +4395,6 @@ export class Agenda {
                     : `Edit only the MODEL of ${router}'s Book (agents/.core/${router.toLowerCase()}.book), keeping its customized instructions, for example \`${example}\`. If the user explicitly restricted the execution, keep that restriction and consult your team as your instructions direct.`,
             ].join('\n\n'),
             links: [],
-            model: bootstrap.row,
             fingerprint: reason,
         });
     }
@@ -4416,8 +4458,10 @@ export class Agenda {
      */
     private async resumeRoute(task: Task, agent: string | undefined, record: ActiveRecord): Promise<RouteResolution> {
         const route = await resolveRoute({ ...task, routing: { ...task.routing, agent } }, this.routing);
-        if (route.kind !== 'needs-assignment' || !agent) return route;
+        if (!agent || (route.kind !== 'needs-assignment' && route.kind !== 'routable')) return route;
         const effective = await resolveEffectiveAgent(this.catalog, toReference(agent));
+        // A runtime fallback (including maintenance work) must not select a different model mid-run.
+        if (route.kind === 'routable' && determinedRow(executionConstraint(effective, task.routing.model), hasThinking)) return route;
         const variant = harnessVariantOf(record.routing.harness);
         if (!variant) return route;
         const established = { rows: [{ harness: variant, ...(record.routing.model ? { model: record.routing.model } : {}), ...(record.routing.thinkingLevel ? { thinking: record.routing.thinkingLevel } : {}), ...(record.routing.runtime ? { runtime: record.routing.runtime } : {}) }], explicit: true };
@@ -4538,7 +4582,9 @@ export class Agenda {
         const source = await readFile(task.source.path, 'utf8');
         await writeFile(task.source.path, stampBookCompletion(appendCommitment(source, 'TASK NOTE', note), Date.now(), this.timeZone));
         await (await TaskTrace.open(this.options.project, { name: task.title, source: task.source.relativePath })).event('completed-without-model', { note });
-        const commit = this.commitMode ? await this.commitAuthoring([task.source.path, ...(await this.traceFiles(task.source.relativePath))], task.title, { 'Task-Name': task.title }) : undefined;
+        const paths = [task.source.path, ...(await this.traceFiles(task.source.relativePath))];
+        const commit = this.commitMode ? await this.commitAuthoring(paths, task.title, { 'Task-Name': task.title }) : undefined;
+        if (!this.commitMode) await this.state.addOwnedUncommitted(Object.fromEntries(paths.map((path) => [toProjectRelative(this.options.project.root, path), null])));
         this.log(`${task.title}: ${note}${commit ? ` (${commit.slice(0, 8)})` : ''}`);
     }
 
