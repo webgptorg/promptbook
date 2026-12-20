@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PtbkError } from '../common/errors.js';
 import { harnessLoginMethods } from '../harness/maintenance.js';
-import type { HarnessContext, HarnessLoginMethod, HarnessPlugin } from '../harness/types.js';
+import type { HarnessAvailability, HarnessContext, HarnessLoginMethod, HarnessPlugin } from '../harness/types.js';
 import type { HarnessToolRecord } from '../tools/model.js';
 import { completedOnboarding, onboardingReply, type OnboardingPrompt, type OnboardingState } from './contract.js';
 import { presentHarnessChallenge } from './harness-challenge.js';
@@ -27,7 +27,7 @@ type Attempt = {
 export class ProjectHarnessRecovery {
     private active?: Attempt;
 
-    public constructor(private readonly target: () => RecoveryTarget | undefined, private readonly verified: (target: RecoveryTarget) => Promise<void>) {}
+    public constructor(private readonly target: () => RecoveryTarget | undefined, private readonly verified: (target: RecoveryTarget, availability?: HarnessAvailability) => Promise<void>) {}
 
     /** Forget an obsolete sign-in and dispose all of its transient provider state. */
     public stop(): void {
@@ -138,8 +138,8 @@ export class ProjectHarnessRecovery {
             }
             const check = await verifyHarness(plugin, native, await plugin.inspect(native), 30_000);
             if (signal.aborted || this.current() !== attempt) return;
-            if (check.call) {
-                await this.verified(attempt.target);
+            if (check.call || check.availability) {
+                await this.verified(attempt.target, check.availability);
                 if (this.active === attempt) this.stop();
             } else this.fallback(attempt, check.diagnostic);
         } catch {

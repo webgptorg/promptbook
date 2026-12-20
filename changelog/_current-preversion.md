@@ -1,3 +1,5 @@
+- Keep configured AI harnesses through temporary provider failures and exhausted limits, finish setup without waiting, use compatible available alternatives, and show retry deadlines instead of requesting sign-in. Preserve explicit MODEL requirements and resumable work.
+
 - Prevent routing deadlocks: independently resolve compatible execution defaults for Fixer repairs and for named agents when Router is unavailable, let an incomplete Router bootstrap without routing itself, recover old dormant assignment locks without disturbing active or checkpointed runs, and explain/recheck outstanding routing waits. Preserve explicit MODEL constraints and task eligibility.
 
 - Show sign-in requests only for AI tools explicitly enabled for a project. Unselected and disabled adapters remain in the optional add-tools catalog and never request login automatically. Keep explicitly selected but incomplete hosted tools configured during paired onboarding, without keeping any unverified credentials.

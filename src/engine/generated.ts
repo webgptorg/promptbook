@@ -1,14 +1,14 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { PtbkError } from '../common/errors.js';
 import { toProjectRelative } from '../common/fs.js';
-import { describeModel, formatModelRow, intersectModels, intersectRows, isImpossible, parseModelRow, renderModelLines, type ModelRow } from '../book/model.js';
+import { describeModel, formatModelContent, formatModelRow, intersectModels, intersectRows, isImpossible, parseModelRow, renderModelLines, type ModelRow } from '../book/model.js';
 import { formatAgentReference, normalizeAgentName, toReference } from '../book/references.js';
 import { resolveEffectiveAgent, type AgentCatalog, type EffectiveAgent } from '../project/agents.js';
 import { projectText, type ProjectLanguage } from '../project/language.js';
 import { LEGACY_ROUTER_NAME, ROUTER_NAME } from '../project/defaults.js';
 import { harnessName, harnessPlugin } from '../harness/registry.js';
 import { harnessPluginId, toolRuntime, type HarnessVariant, type ThinkingLevel } from '../tools/model.js';
-import { LEGACY_EXECUTION_CONTROLS } from '../tasks/book-task.js';
+import { LEGACY_EXECUTION_CONTROLS, originalRoutingModel, ROUTER_MODEL_NOTE } from '../tasks/book-task.js';
 import { newTaskPath, renderTaskBook } from '../tasks/authoring.js';
 import { generatedName } from '../tasks/identity.js';
 import type { Task } from '../tasks/model.js';
@@ -355,7 +355,8 @@ export async function validateAssignment(data: Readonly<Record<string, unknown>>
 
 /**
  * Writes a validated Router decision into the target Book: TASK AGENT where missing and one refined MODEL replacing
- * the less specific one (and any former TASK HARNESS/MODEL/THINKING LEVEL); earlier values stay in Git only. A
+ * the less specific one (and any former TASK HARNESS/MODEL/THINKING LEVEL); the original constraint is also kept
+ * in a TASK NOTE so a later temporary outage can use another permitted route without relaxing the original. A
  * refined purpose is different: it is appended, so the Book itself keeps its earlier values.
  *
  * @private generated work
@@ -364,7 +365,12 @@ export async function applyAssignment(target: Task, decision: Extract<Assignment
     const { appendCommitment, replaceCommitments, setControlCommitment } = await import('../book/edit.js');
     let source = await readFile(target.source.path, 'utf8');
     if (decision.agent) source = setControlCommitment(source, 'TASK AGENT', decision.agent);
-    source = replaceCommitments(source, ['MODEL', ...LEGACY_EXECUTION_CONTROLS], renderModelLines({ rows: [decision.model], explicit: true }), { after: 'TASK AGENT' });
+    const original = originalRoutingModel(target) ?? target.routing.model;
+    const selected = { rows: [decision.model], explicit: true };
+    source = replaceCommitments(source, ['MODEL', ...LEGACY_EXECUTION_CONTROLS], renderModelLines(selected), { after: 'TASK AGENT' });
+    // The concrete assignment remains the normal MODEL and works with older engines, but exact, portable Book
+    // provenance distinguishes it from the owner's original requirement when a later connection becomes unavailable.
+    source = appendCommitment(source, 'TASK NOTE', ROUTER_MODEL_NOTE + JSON.stringify({ selected: formatModelContent(selected), requirement: formatModelContent(original), explicit: original.explicit }));
     if (decision.priority !== undefined) source = setControlCommitment(source, 'TASK PRIORITY', String(decision.priority));
     for (const note of decision.notes) source = appendCommitment(source, 'TASK NOTE', note);
     if (decision.purpose) source = appendTaskPurpose(source, decision.purpose.value, decision.purpose.reason ? `Router: ${decision.purpose.reason}` : undefined);

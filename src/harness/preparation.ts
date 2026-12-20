@@ -8,7 +8,7 @@ import { redact } from '../common/redact.js';
 import type { ThinkingLevel } from '../project/config.js';
 import { runHarness, type HarnessRunResult } from './run.js';
 import { ToolBridge } from '../engine/bridge.js';
-import type { HarnessInspection, HarnessPlugin, LocalRoute, McpServerLaunch } from './types.js';
+import type { HarnessAvailability, HarnessInspection, HarnessPlugin, LocalRoute, McpServerLaunch } from './types.js';
 
 /**
  * One small preparatory harness call outside any project: the selected instance's real (service-user) environment and
@@ -51,6 +51,8 @@ export type FunctionalCheck = {
     /** Usage the harness reported for this call, when it reports any. */
     readonly usage?: Readonly<Record<string, number>>;
     readonly durationMs: number;
+    /** A recognized provider-side temporary restriction; a failed check is not a failed configuration. */
+    readonly availability?: HarnessAvailability;
 };
 
 /**
@@ -118,9 +120,17 @@ export async function functionalCheck(call: PreparatoryCall): Promise<Functional
               : result.outcome === 'completed'
                 ? `Completed without the expected answer (${JSON.stringify(result.finalMessage.trim().slice(0, 80) || '(empty)')})`
                 : result.diagnostic;
-        return { ok, summary: redact(summary), ...(selected ? { model: selected } : {}), ...(result.usage ? { usage: result.usage } : {}), durationMs };
+        return { ok, summary: redact(summary), ...(selected ? { model: selected } : {}), ...(result.usage ? { usage: result.usage } : {}), ...(result.availability ? { availability: result.availability } : {}), durationMs };
     }
     throw new Error('A functional check requires at least one model candidate.');
+}
+
+/**
+ * A preparatory model call could not proceed because the provider is temporarily unavailable.
+ * @private harness setup
+ */
+export class PreparatoryAvailabilityError extends Error {
+    public constructor(message: string, public readonly availability: HarnessAvailability) { super(message); }
 }
 
 /**
@@ -152,7 +162,10 @@ export async function proposeProjectName(call: PreparatoryCall, intent: string):
         '',
     ].join('\n');
     const result = await preparatoryRun(call, prompt);
-    if (result.outcome !== 'completed') throw new Error(redact(result.diagnostic));
+    if (result.outcome !== 'completed') {
+        if (result.availability) throw new PreparatoryAvailabilityError(redact(result.diagnostic), result.availability);
+        throw new Error(redact(result.diagnostic));
+    }
     const json = /\{[\s\S]*\}/.exec(result.finalMessage)?.[0];
     let data: Record<string, unknown> | undefined;
     try {

@@ -133,6 +133,42 @@ test('an additional harness failure remains visible with the real completed chec
     await restored.stop();
 });
 
+test('temporary provider restrictions settle onboarding without a sign-in or skip and survive draft restoration', async t => {
+    for (const [error, kind] of [
+        ['Usage limit reached; try again in 2 hours', 'quota'],
+        ['HTTP status 503: service unavailable', 'temporary'],
+        ['insufficient_quota', 'budget'],
+    ]) {
+        const { home, project, draft } = await pending(t);
+        const fixture = await fakeHarness(t, home);
+        const env = { ...fixture.env, FAKE_CODEX_CHECK_ERROR: error };
+        const uploads = new OnboardingUploads(join(project.root, 'uploads'));
+        const confirmed = Promise.withResolvers();
+        let session = new OnboardingSession(project, draft, uploads, env, async final => { confirmed.resolve(final); });
+        t.after(() => session.stop());
+        await session.answer(answer(session.state(), { kind: 'text', text: 'Create a project', fileIds: [] }));
+        await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['openai-codex'] }));
+        await waitFor(() => session.state().prompt?.title === 'Project name');
+        assert.equal(session.signInOptions(), undefined, 'no login is requested for a temporary restriction');
+        const activity = session.state().activity.find(item => item.id === 'openai-codex-check');
+        assert.equal(activity.status, 'done');
+        assert.equal(activity.availability.kind, kind);
+        assert.match(activity.detail, /live verification deferred/i);
+        let saved = await readOnboarding(project);
+        assert.deepEqual(saved.harnesses, ['openai-codex']);
+        assert.equal(saved.deferredHarnesses['openai-codex'].availability.kind, kind);
+        await session.stop();
+        session = new OnboardingSession(project, saved, uploads, env, async final => { confirmed.resolve(final); });
+        assert.equal(session.state().activity.find(item => item.id === 'openai-codex-check').availability.kind, kind);
+        await session.answer(answer(session.state(), { kind: 'text', text: 'Deferred project', fileIds: [] }));
+        await session.answer(answer(session.state(), { kind: 'text', text: 'deferred-project', fileIds: [] }));
+        await session.answer(answer(session.state(), { kind: 'confirm', confirmed: true }));
+        saved = await confirmed.promise;
+        assert.deepEqual(saved.harnesses, ['openai-codex']);
+        assert.equal(saved.deferredHarnesses['openai-codex'].availability.kind, kind);
+    }
+});
+
 test('Codex can finish while the first tool is still being checked; skipping its key prompt preserves Codex', { skip: process.platform === 'win32' }, async (t) => {
     const { home, project, draft } = await pending(t);
     const { env, variant } = await fakeApiHarness(t, home, 'qwen-code');
@@ -618,7 +654,7 @@ esac
 });
 
 /** Produces the native adapter outputs and refuses any credential, endpoint or model other than the test choice. */
-async function fakeApiHarness(t, home, id) {
+async function fakeApiHarness(t, home, id, providerError = false) {
     const bin = join(home, 'provider-bin');
     await mkdir(bin);
     const variant = harnessPlugin(id);
@@ -640,6 +676,7 @@ esac
 test "$${variant.apiKeyVariable}" = '${key}' || exit 1
 ${scope} || exit 1
 case "$*" in *'--model ${setup.model}'*) ;; *) exit 1 ;; esac
+${providerError ? "echo 'HTTP status 503: service unavailable' >&2; exit 1" : ''}
 if test '${id}' = 'opencode'; then
     echo '{"type":"text","part":{"text":"PONG"}}'
 else
@@ -711,6 +748,24 @@ test('the three API-key forms reject stale and invalid keys and keep accepted ke
             assert.equal((await submitKey(secret.prompt.id, key)).status, 409);
         });
     }
+});
+
+test('new onboarding key stays private and verification is deferred on a temporary provider outage', { skip: process.platform === 'win32' }, async (t) => {
+    const { home, project, draft } = await pending(t);
+    const { env, key, variant } = await fakeApiHarness(t, home, 'qwen-code', true);
+    const session = new OnboardingSession(project, draft, new OnboardingUploads(join(project.root, 'uploads')), env, async () => assert.fail('not confirmed'));
+    t.after(() => session.stop());
+    await session.answer(answer(session.state(), { kind: 'text', text: '', fileIds: [] }));
+    await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['qwen-code'] }));
+    const options = await waitFor(() => session.signInOptions());
+    await session.useApiKey(options.promptId, key);
+    await waitFor(() => session.state().prompt?.title === 'Project name');
+    const saved = await readOnboarding(project);
+    assert.deepEqual(saved.harnesses, ['qwen-code']);
+    assert.equal(saved.deferredHarnesses['qwen-code'].availability.kind, 'temporary');
+    assert(!JSON.stringify(saved).includes(key));
+    assert(!JSON.stringify(session.state()).includes(key));
+    assert.equal((await readPreparedApiHarness(project.root, variant)).credential.value, key);
 });
 
 test('a selected API key survives engine restart and reaches the ignored .env and the matching Router endpoint', { skip: process.platform === 'win32', timeout: 90_000 }, async (t) => {
