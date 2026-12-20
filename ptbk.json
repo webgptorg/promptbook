@@ -1,5 +1,5 @@
 {
-    "promptbookVersion": "0.120.0-17",
+    "promptbookVersion": "0.120.0-19",
     "execution": {
         "check": "npm run check"
     },
