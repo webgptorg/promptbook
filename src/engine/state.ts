@@ -378,7 +378,7 @@ export type ResultRecord = {
  */
 export type DiscoveryState = {
     /** Per normalized agent: last enquiry and cooldown. */
-    readonly agents: Readonly<Record<string, { readonly lastAt: string; readonly outcome: 'work' | 'no-work' | 'failed'; readonly cooldownUntil?: string }>>;
+    readonly agents: Readonly<Record<string, { readonly lastAt: string; readonly outcome: 'work' | 'no-work' | 'failed'; readonly cooldownUntil?: string; readonly schedule?: ProgressiveSchedule }>>;
 };
 
 /**
