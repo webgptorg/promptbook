@@ -63,6 +63,7 @@ import { HARNESS_PLUGINS, harnessName } from '../harness/registry.js';
 import { HarnessSessions, type SessionClientLaunch, type SessionEntryView } from '../harness/sessions.js';
 import { isOutstandingReceipt, receiptLine, TaskControlStore, type TaskControlOperation, type TaskControlOrigin, type TaskControlOutcome, type TaskStatusView } from './task-control.js';
 import { readTaskBook } from '../tasks/book-task.js';
+import { discoveryNextAt, discoveryOutcome, discoverySchedule, goalDiscoveryPolicy } from './goal-discovery.js';
 import { BROWSER_HANDOFF_WAIT, WALLET_WAIT, evaluateQueue, isUnfinished, selectCandidates, type EvaluatedTask, type RouteCheck, type SelectedTask } from '../tasks/eligibility.js';
 import { setMarkdownControl } from '../tasks/markdown.js';
 import { isRecurring, nameKey, type Task } from '../tasks/model.js';
@@ -598,6 +599,8 @@ export class Agenda {
     private wakeTimer?: NodeJS.Timeout;
     private configTimer?: NodeJS.Timeout;
     private nextKnownTime?: number;
+    /** Next goal enquiry from the current scheduler pass, independent of task dates. */
+    private nextDiscoveryAt?: number;
     /** Readiness of the enabled browser tools (inspected without launching them). */
     private browserReadiness = new Map<string, BrowserReadiness>();
     /** The shared tool inventory as of the last refresh. */
@@ -3467,6 +3470,8 @@ export class Agenda {
         // Opt-in synchronization before new work: an attempt, never a prerequisite of local progress.
         await this.sync.request('boundary');
         const evaluated = await this.evaluate();
+        this.idleReason = undefined;
+        this.nextDiscoveryAt = undefined;
         if (await this.scheduleHealthCheck(evaluated)) return;
         if (await this.scheduleRoutingRepairs(evaluated)) return;
         // While Router cannot run, routing waits (bounded) and its repair or other ready work proceeds.
@@ -3549,9 +3554,13 @@ export class Agenda {
             return;
         }
         this.queuedWork = 0;
-        if (!this.executing && !evaluated.some((item) => isUnfinished(item.readiness)) && setting<boolean>(this.settings, 'discovery.isEnabled') && !waitingForTools && this.claimable) {
-            const chosen = await this.discoveryDue();
-            if (chosen && this.launch({ label: `Goal enquiry of ${chosen.name}` }, async (unit) => await this.runDiscovery(chosen, unit))) return;
+        if (!this.executing && !evaluated.some((item) => isUnfinished(item.readiness)) && !waitingForTools && this.claimable) {
+            if (setting<boolean>(this.settings, 'discovery.isEnabled')) {
+                const chosen = await this.discoveryDue();
+                if (chosen && this.launch({ label: `Goal enquiry of ${chosen.name}` }, async (unit) => await this.runDiscovery(chosen, unit))) return;
+            } else {
+                this.idleReason = 'No unfinished work; goal discovery is disabled.';
+            }
         }
         // The engine's self-update is the lowest-priority system task: it claims its maintenance boundary only when this
         // engine has free hands (running, no active task or chat turn, nothing else eligible).
@@ -3568,21 +3577,24 @@ export class Agenda {
         const waiting = evaluated.filter((item) => item.readiness.kind === 'waiting-until').map((item) => (item.readiness as { until: number }).until);
         /** Internal deadlines can become due while evaluation runs; they still require a prompt next iteration. */
         const earliest = (times: readonly number[]): number | undefined => times.filter(Number.isFinite).reduce<number | undefined>((first, until) => (first === undefined || until < first ? until : first), undefined);
-        const nextTime = earliest([...waiting, ...(this.nextKnownTime ? [this.nextKnownTime] : [])].filter((until) => until > Date.now()));
+        const deadlines = [...waiting, ...(this.nextDiscoveryAt !== undefined ? [this.nextDiscoveryAt] : [])];
+        const nextTime = earliest(deadlines.filter((until) => until > Date.now()));
         this.nextKnownTime = nextTime;
         // Internal retries (resumable runs, deferred claims, a failed brief's recheck) also wake the loop, without being
         // presented as scheduled work. Overdue retries must not fall through to the ten-minute idle wait.
-        const wakeAt = earliest([...(nextTime ? [nextTime] : []), ...this.resumeAfter.values(), ...this.claimDeferred.values(), ...this.recoveryDue.values(), ...(this.reportRecheck ? [Date.parse(this.reportRecheck.nextAt)] : []), ...(this.updater.wakeAt() ? [this.updater.wakeAt()!] : [])]);
-        const blocked = evaluated.filter((item) => ['blocked', 'needs-recovery', 'failed'].includes(item.readiness.kind));
+        const wakeAt = earliest([...deadlines, ...this.resumeAfter.values(), ...this.claimDeferred.values(), ...this.recoveryDue.values(), ...(this.reportRecheck ? [Date.parse(this.reportRecheck.nextAt)] : []), ...(this.updater.wakeAt() ? [this.updater.wakeAt()!] : [])]);
+        const unfinished = evaluated.filter((item) => isUnfinished(item.readiness));
         const reason = this.executing
             ? `${this.units.size} unit${this.units.size === 1 ? '' : 's'} working; no other eligible work now.`
-            : nextTime
-              ? `No eligible work now; next scheduled work at ${formatShortTime(nextTime, Date.now(), this.timeZone)}.`
-              : blocked.length
-                ? `No eligible work; ${blocked.length} task(s) blocked (${blocked[0]!.task.title}: ${blocked[0]!.readiness.reason}).`
-                : waitingForTools && !evaluated.some((item) => isUnfinished(item.readiness))
-                  ? `No unfinished work. Waiting for tools: ${waitingForTools.reason}`
-                  : (this.idleReason ?? 'No unfinished work.');
+            : this.nextDiscoveryAt !== undefined && nextTime === this.nextDiscoveryAt && this.idleReason
+              ? this.idleReason
+              : nextTime
+                ? `No eligible work now; next scheduled work at ${formatShortTime(nextTime, Date.now(), this.timeZone)}.`
+                : unfinished.length
+                  ? `No eligible work; ${unfinished.length} unfinished task(s) (${unfinished[0]!.task.title}: ${unfinished[0]!.readiness.reason}).`
+                  : waitingForTools
+                    ? `No unfinished work. Waiting for tools: ${waitingForTools.reason}`
+                    : (this.idleReason ?? 'No unfinished work.');
         this.phase = 'idle';
         await this.wait(wakeAt !== undefined ? Math.min(Math.max(1_000, wakeAt - Date.now()), IDLE_RECHECK_MS) : IDLE_RECHECK_MS, { kind: nextTime ? 'schedule' : 'idle', reason, skippable: false });
     }
@@ -4417,6 +4429,8 @@ export class Agenda {
      * none runs.
      */
     private async discoveryDue(): Promise<AgentDefinition | undefined> {
+        this.nextDiscoveryAt = undefined;
+        this.idleReason = undefined;
         const candidates = this.catalog.ordinary().filter((definition) => definition.document.commitments.some((commitment) => commitment.keyword === 'GOAL' && commitment.body.trim()));
         if (!candidates.length) {
             this.idleReason = 'No unfinished work, and no ordinary agent has a GOAL for goal discovery. Add tasks or goals.';
@@ -4428,17 +4442,35 @@ export class Agenda {
         }
         const discovery = await this.state.readDiscovery();
         const now = Date.now();
-        const due = candidates
-            .map((definition) => ({ definition, entry: discovery.agents[definition.normalized] }))
-            .filter(({ entry }) => !entry?.cooldownUntil || Date.parse(entry.cooldownUntil) <= now)
-            .sort((a, b) => (a.entry ? Date.parse(a.entry.lastAt) : 0) - (b.entry ? Date.parse(b.entry.lastAt) : 0));
+        const policy = goalDiscoveryPolicy(setting<number>(this.settings, 'discovery.cooldown'));
+        const agents = { ...discovery.agents };
+        let changed = false;
+        const opportunities = candidates.map((definition) => {
+            const entry = agents[definition.normalized];
+            const conditions = this.discoveryConditions(definition);
+            const schedule = discoverySchedule(entry, conditions, policy, now);
+            if (entry && schedule && (schedule !== entry.schedule || entry.cooldownUntil !== schedule.nextAt)) {
+                agents[definition.normalized] = { ...entry, cooldownUntil: schedule.nextAt, schedule };
+                changed = true;
+            }
+            return { definition, entry, nextAt: schedule ? discoveryNextAt(schedule, conditions) : now };
+        });
+        // Persist migration/clock reconciliation once, so a restart or backward clock cannot keep postponing it.
+        if (changed) await this.state.writeDiscovery({ agents });
+        const due = opportunities.filter(({ nextAt }) => nextAt <= now).sort((a, b) => (a.entry ? Date.parse(a.entry.lastAt) : 0) - (b.entry ? Date.parse(b.entry.lastAt) : 0));
         if (!due.length) {
-            const nextAt = Math.min(...candidates.map((definition) => Date.parse(discovery.agents[definition.normalized]?.cooldownUntil ?? new Date(now).toISOString())));
+            const nextAt = Math.min(...opportunities.map((entry) => entry.nextAt));
             this.idleReason = `No unfinished work; next goal enquiry at ${formatShortTime(nextAt, now, this.timeZone)}.`;
-            this.nextKnownTime = nextAt;
+            this.nextDiscoveryAt = nextAt;
             return undefined;
         }
         return due[0]!.definition;
+    }
+
+    /** Fingerprint of the agent's own instructions, goals and tool readiness; enquiry results and UI refreshes cannot reset it. */
+    private discoveryConditions(definition: AgentDefinition | undefined): string {
+        const commitments = definition?.document.commitments.map(({ keyword, body }) => [keyword, body]);
+        return createHash('sha256').update(JSON.stringify({ commitments, tools: this.toolConditions(), initialMs: setting<number>(this.settings, 'discovery.cooldown') })).digest('hex').slice(0, 16);
     }
 
     /** Creates and executes one goal enquiry of the chosen agent inside its unit. */
@@ -4469,24 +4501,34 @@ export class Agenda {
         }
         const item = await this.buildWorkItem(task, route, { createdPaths });
         if (!item) return;
-        const outcome = await this.execute(item, unit);
-        // Not claimed (pause/stop accepted meanwhile) or interrupted by a force stop: no enquiry outcome to record.
-        if ((outcome.kind === 'interrupted' || outcome.kind === 'deferred') && !this.claimable) return;
-        const tasksRelative = toProjectRelative(this.options.project.root, this.tasksDirectory);
-        const created = outcome.kind === 'completed' ? outcome.changedPaths.filter((changed) => changed !== task.source.relativePath && changed.startsWith(`${tasksRelative}/`) && /\.(book|md)$/i.test(changed)) : [];
-        const work = created.filter((changed) => !/learn-/.test(changed));
-        await this.recordDiscovery(chosen.normalized, outcome.kind === 'completed' ? (work.length ? 'work' : 'no-work') : 'failed');
-        this.log(work.length ? `${chosen.name} recorded ${work.length} new task(s).` : `${chosen.name} found no new work; next enquiry after the cooldown.`);
+        await this.execute(item, unit);
     }
 
-    /** Persists a goal-enquiry outcome and cooldown. */
-    private async recordDiscovery(key: string, outcome: 'work' | 'no-work' | 'failed'): Promise<void> {
-        const state = await this.state.readDiscovery();
-        const cooldown = setting<number>(this.settings, 'discovery.cooldown');
-        const at = Date.now();
-        await this.state.writeDiscovery({
-            agents: { ...state.agents, [key]: { lastAt: new Date(at).toISOString(), outcome, cooldownUntil: outcome === 'work' ? undefined : new Date(at + cooldown).toISOString() } },
+    /** Serializes outcome updates even if old queued enquiry Books run independently. */
+    private readonly discoveryLock = new Mutex();
+
+    /** Persists one enquiry outcome for its responsible agent; the schedule survives a restart. */
+    private async recordDiscovery(key: string, outcome: 'work' | 'no-work' | 'failed', conditions = this.discoveryConditions(this.catalog.ordinary().find((definition) => definition.normalized === key))): Promise<void> {
+        await this.discoveryLock.run(async () => {
+            const state = await this.state.readDiscovery();
+            const policy = goalDiscoveryPolicy(setting<number>(this.settings, 'discovery.cooldown'));
+            const entry = discoveryOutcome(state.agents[key], outcome, conditions, policy, Date.now());
+            await this.state.writeDiscovery({ agents: { ...state.agents, [key]: entry } });
         });
+    }
+
+    /** Count useful new task definitions, so editing an archive or a completed Book cannot reset idle backoff. */
+    private async discoveredWork(enquiry: Task, changedPaths: readonly string[]): Promise<readonly Task[]> {
+        const { root } = this.options.project;
+        const paths = new Set(changedPaths.filter((path) => {
+            const directory = dirname(resolve(root, path));
+            return path !== enquiry.source.relativePath && /\.(book|md)$/i.test(path) && (directory === this.tasksDirectory || directory === resolve(root, 'prompts'));
+        }));
+        if (!paths.size) return [];
+        const catalog = await AgentCatalog.load(root, setting<string>(this.settings, 'paths.agents'), setting<string>(this.settings, 'paths.tasks'));
+        const queue = await readTaskQueue({ root, tasksDirectory: this.tasksDirectory, timeZone: this.timeZone, index: catalog.index });
+        return queue.tasks.filter((task) => paths.has(task.source.relativePath) && workKindOf(task) === 'task' &&
+            !task.placeholder && !task.shadowedBy && task.status === 'todo' && !task.diagnostics.some((diagnostic) => diagnostic.severity === 'error'));
     }
 
     /** Completes a task without a model call (e.g. learning for a CLOSED agent), with its own commit. */
@@ -4555,6 +4597,8 @@ export class Agenda {
     /** Executes claimed work inside its unit (the service owns it until its outcome is handled). */
     private async executeClaimed(item: WorkItem & { readonly runId: string }, unit: WorkUnit): Promise<ExecutionOutcome> {
         const selection = item.route.selection;
+        const discoveryAgent = item.kind === 'discovery' ? normalizeAgentName(parseReferenceValue(item.task.routing.agent ?? selection.agent)?.name ?? item.task.routing.agent ?? selection.agent) : undefined;
+        const enquiryConditions = discoveryAgent ? this.discoveryConditions(this.catalog.ordinary().find((definition) => definition.normalized === discoveryAgent)) : undefined;
         const targetRef = item.kind === 'assignment' ? originTarget(item.task) : undefined;
         if (item.kind === 'task' || item.kind === 'intent' || item.kind === 'maintenance') unit.browserWork = {
             taskId: item.task.key, task: item.task.title, runId: item.runId, chatId: item.resume?.originChat ?? chatOriginOf(item.task.origin), agent: selection.agent,
@@ -4698,6 +4742,20 @@ export class Agenda {
                 break;
             case 'deferred':
                 break;
+        }
+        // A routed enquiry may have been queued, parked or resumed outside runDiscovery. Only actual terminal
+        // outcomes progress its wait. Resource waits and interrupted claims retain the existing checkpoint.
+        if (discoveryAgent && (outcome.kind === 'completed' || outcome.kind === 'failed')) {
+            const work = outcome.kind === 'completed' ? await this.discoveredWork(item.task, outcome.changedPaths).catch((error: unknown) => {
+                // A concurrent edit/read failure cannot justify an immediate fresh enquiry. The normal scheduler
+                // still reads and executes any actual work on its next pass.
+                this.log(`Could not inspect the enquiry's new tasks: ${errorMessage(error)}`, 'warning');
+                return [];
+            }) : [];
+            const result = outcome.kind === 'completed' ? (work.length ? 'work' : 'no-work') : 'failed';
+            await this.recordDiscovery(discoveryAgent, result, enquiryConditions);
+            if (result === 'work') this.log(`${item.task.routing.agent ?? selection.agent} recorded ${work.length} new task(s).`);
+            else if (result === 'no-work') this.log(`${item.task.routing.agent ?? selection.agent} found no new work; another goal enquiry is scheduled.`);
         }
         return outcome;
     }

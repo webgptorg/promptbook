@@ -1,5 +1,7 @@
 - Show sign-in requests only for AI tools explicitly enabled for a project. Unselected and disabled adapters remain in the optional add-tools catalog and never request login automatically. Keep explicitly selected but incomplete hosted tools configured during paired onboarding, without keeping any unverified credentials.
 
+- Recheck an idle agent's goals after one minute, then two, four, eight and progressively up to 24 hours. Save each agent's schedule across restarts, carry existing projects onto the new cadence, and restart the progression after useful work or relevant goal/tool changes. Keep the existing empty-backlog and pause rules and automatically execute useful tasks through the normal scheduler.
+
 - Keep the attended App-paired initializer open until the owner has registered a passkey and reached the authenticated project wizard. Renew the 30-minute setup link and QR code in the same terminal on expiry; leave explicit machine-readable and one-shot commands unchanged.
 
 - Let an operator prioritize the pending engine update in Settings. It takes the next safe maintenance slot after active work finishes and keeps the configured update policy.
