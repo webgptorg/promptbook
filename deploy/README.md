@@ -143,4 +143,4 @@ curl -fsSLo promptbook-install.sh '<installer URL pinned to the release commit>'
   && printf '%s\n' '{linkUrl}' | sudo bash promptbook-install.sh --version '<engine version>' --prepare-only --link-stdin
 ```
 
-The bootstrap starts setup as the dedicated `promptbook` user and prints the owner setup link outside the installation log. See [project initialization through Promptbook App](../specs/app/onboarding.md#start-and-pair).
+The bootstrap starts setup as the dedicated `promptbook` user and prints the owner setup link outside the installation log. In an attended terminal it waits for the owner to reach the authenticated project wizard, renewing the link and QR code as needed; unattended output still returns the one-shot JSON setup link. See [project initialization through Promptbook App](../specs/app/onboarding.md#start-and-pair).

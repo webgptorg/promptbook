@@ -1,5 +1,6 @@
 import { which } from '../common/process.js';
 import { HARNESS_PLUGINS, harnessPlugin } from '../harness/registry.js';
+import { windowsHarnessCandidates } from '../harness/windows-executables.js';
 import { formatBytes, type HostHardware } from '../inference/hardware.js';
 import { readOllamaLibrary } from '../inference/ollama-library.js';
 import { describeLocalModelOption, localModelChoiceId, localModelPicker, MAX_LOCAL_MODEL_SELECTIONS, type LocalModelOption, type LocalModelPicker, type LocalModelSelection } from '../inference/picker.js';
@@ -29,7 +30,10 @@ export type HarnessDiscovery = {
 /** Detects tools and model weights on the engine host without installing, downloading weights or signing in. @private onboarding */
 export async function discoverHarnessChoices(env: NodeJS.ProcessEnv, tools: readonly ToolRecord[] = [], choices: LocalSetupChoices = {}): Promise<HarnessDiscovery> {
     const [plugins, local, library] = await Promise.all([
-        Promise.all(HARNESS_PLUGINS.map(async (plugin) => await which(plugin.executable, env) ? plugin.id : undefined)),
+        Promise.all(HARNESS_PLUGINS.map(async (plugin) => {
+            const path = process.platform === 'win32' ? (await windowsHarnessCandidates(plugin, env).next()).value : await which(plugin.executable, env);
+            return path ? plugin.id : undefined;
+        })),
         discoverLocalSetup(env, tools, { ...choices, signal: AbortSignal.timeout(15_000) }).catch(() => undefined),
         choices.model || choices.runtime === 'LM_STUDIO' ? [] : readOllamaLibrary(env, { maxWaitMs: 8_000 }).catch(() => []),
     ]);

@@ -14,6 +14,7 @@ Use `ptbk tool` as a project-scoped command family, with discoverable scoped hel
 | --- | --- |
 | `ptbk tool list` | Ordered inventory, names, types/variants, enabled/usability/in-use state; read-only. |
 | `ptbk tool show <name>` | Non-secret configuration and actual diagnostics for one instance; read-only. |
+| `ptbk tool executable <harness> [--file <absolute-path> \| --clear]` | Inspect, verify and set, or clear a Windows executable preference for this OS user. No project required. |
 | `ptbk tool add <type> --variant <variant> --name <name>` | Create a typed named instance, with applicable variant-specific options. |
 | `ptbk tool modify <name>` | Update supplied fields, leaving unspecified fields intact; explicit rename preserves known references. |
 | `ptbk tool enable <name>` | Persist `isEnabled: true`. |
@@ -40,6 +41,8 @@ ptbk tool enable company-api
 Advanced local setup accepts a runtime `--endpoint` on an `INFERENCE_RUNTIME` record and `--inference-runtime <name>`, `--base-url LOCAL`, `--authentication NONE` on a compatible harness record. The guided path generates these associations; users need not type them. Validate references and preserve them atomically on rename. A bare record-add does not claim software/model installation or tested readiness.
 
 Browser runtime restart/kill/test-GitHub-tab actions are defined separately in [browser controls](browser.md). They affect the actual shared profile pool, not configuration removal, and show their all-connected-engine scope.
+
+On Windows, `ptbk tool executable claude-code --file 'C:\Tools\Claude\claude.exe'` can select an existing installation even when the engine's PATH does not include it. Promptbook runs the exact file with `--version` before storing the preference under the current Windows user. It works before project setup and applies to subsequent harness checks. Use `--clear` to return to automatic discovery or run without either flag to see the saved preference.
 
 ## Saved operations and confirmations
 

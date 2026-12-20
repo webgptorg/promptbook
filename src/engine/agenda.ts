@@ -14,6 +14,7 @@ import { formatDuration } from '../common/duration.js';
 import { confinePath, ensureDirectory, pathExists, toProjectRelative, writeFileAtomic } from '../common/fs.js';
 import { Mutex } from '../common/mutex.js';
 import { which } from '../common/process.js';
+import { windowsHarnessCandidates } from '../harness/windows-executables.js';
 import { creationTimestamp, parseDateTime, formatIsoWithOffset, formatShortTime } from '../common/time.js';
 import { ENGINE_VERSION, detectInstallation } from '../common/version.js';
 import { appendCommitment } from '../book/edit.js';
@@ -1402,6 +1403,7 @@ export class Agenda {
         if (!tool) return unavailable('Its named tool is no longer configured, and no other account may continue this session.');
         if (tool.authentication !== 'NATIVE') return unavailable('This tool uses an API key, which is not handed to a terminal client; no other account or billing path may stand in for it.');
         if (tool.baseUrl) return unavailable('This tool uses a custom endpoint, which the native client would not keep; no other endpoint may stand in for it.');
+        if (process.platform === 'win32' && !this.pool.context(tool.name).executablePath) return unavailable('The harness executable is unavailable on the engine host. Check the tool before entering its session.');
         if (session.work.kind === 'task' && (this.pauseActive || this.shutdown || this.intent)) return unavailable('The engine is not running task work now, and control of a task session would advance that work. It stays inspectable; enter after Resume.');
         return {
             available: true,
@@ -1426,7 +1428,8 @@ export class Agenda {
         const environment = instanceEnvironment(plugin, tool, undefined, this.options.env);
         const account = plugin.accountHomeVariable && tool.accountProfile ? environment[plugin.accountHomeVariable] : undefined;
         this.log(`${request.holder} took ${request.mode} control of the session of ${session.agent}; automatic input to it waits.`);
-        return { ok: true, client: { command: plugin.executable, args, cwd: this.options.project.root, env: account ? { [plugin.accountHomeVariable!]: account } : {}, returnHint: entry.returnHint } };
+        const command = process.platform === 'win32' ? this.pool.context(tool.name).executablePath! : plugin.executable;
+        return { ok: true, client: { command, args, cwd: this.options.project.root, env: account ? { [plugin.accountHomeVariable!]: account } : {}, returnHint: entry.returnHint } };
     }
 
     /** Keeps control while its client is alive; false: control was lost and this client must not write. */
@@ -5672,7 +5675,7 @@ export class Agenda {
                 ? { ...target.tool, isEnabled: true, authentication: 'NATIVE', apiKey: undefined, accountProfile: profile }
                 : { ...target.tool, isEnabled: true, authentication: 'API_KEY', apiKey: '${{ env.' + variable + ' }}', accountProfile: undefined };
             const env = instanceEnvironment(target.plugin, tool, key ? { name: variable, value: key, source: '.env' } : undefined, this.options.env);
-            return { projectRoot: this.options.project.root, tool, env };
+            return { projectRoot: this.options.project.root, tool, env, executablePath: target.context.executablePath };
         };
         const discard: AiToolsBackend['discard'] = async context => {
             const profile = context.tool?.accountProfile;
@@ -5723,12 +5726,14 @@ export class Agenda {
                     if (!inspection) {
                         // Catalog availability is a PATH lookup, never an auth probe or an inference call for an
                         // adapter the owner chose not to use. Its credentials (including shared host logins) are irrelevant.
-                        const executablePath = await which(plugin.executable, context.env);
+                        const executablePath = process.platform === 'win32' ? (await windowsHarnessCandidates(plugin, context.env).next()).value : await which(plugin.executable, context.env);
                         inspection = { id: plugin.id, displayName: plugin.displayName, installed: Boolean(executablePath), executablePath,
                             authenticated: 'unknown', authentication: 'unknown', usable: false, models: [], thinkingLevels: plugin.thinkingLevels,
                             capabilities: plugin.capabilities, summary: active ? 'Not inspected yet.' : 'Not enabled for this project.', checkedAt: Date.now() } satisfies HarnessInspection;
                     }
-                    targets.push({ plugin, tool, context, inspection, configured: Boolean(record) });
+                    // A catalog candidate has not been launch-verified; explicit sign-in can resolve the runnable path.
+                    const executablePath = active && inspection.problem !== 'unstartable' ? inspection.executablePath : undefined;
+                    targets.push({ plugin, tool, context: { ...context, executablePath }, inspection, configured: Boolean(record) });
                 }
                 return targets;
             }, prepare, commit: (target, context, key) => saveCredentials(target, context, key), discard,

@@ -25,7 +25,7 @@ export type HarnessSignInOutcome = {
  * @private shared harness sign-in of init and tool setup
  */
 export async function serviceProblemOf(plugin: HarnessPlugin, inspection: HarnessInspection, service: HarnessContext): Promise<ServiceReadinessProblem | undefined> {
-    return inspection.installed && inspection.authenticated !== false ? await serviceReadinessProblem(plugin, service) : undefined;
+    return inspection.installed && inspection.problem !== 'unstartable' && inspection.authenticated !== false ? await serviceReadinessProblem(plugin, service) : undefined;
 }
 
 /**
@@ -63,10 +63,11 @@ export async function attendHarnessSignIn(
     const marks = symbols(terminal.unicode);
     let inspection = options.inspection;
     let serviceProblem = options.serviceProblem;
-    while (inspection.installed && (inspection.authenticated === false || serviceProblem)) {
+    while (inspection.installed && inspection.problem !== 'unstartable' && (inspection.authenticated === false || serviceProblem)) {
         options.onPrompt?.();
         // Remote-compatible methods come first on an SSH/browserless host; the owner may still choose another.
-        const methods = await harnessLoginMethods(plugin, context, place.location);
+        const selected = { ...context, executablePath: inspection.executablePath ?? context.executablePath };
+        const methods = await harnessLoginMethods(plugin, selected, place.location);
         const ordered = place.location === 'remote' ? [...methods.filter((method) => method.remote), ...methods.filter((method) => !method.remote)] : [...methods];
         const remoteReady = place.location === 'local' || ordered.some((method) => method.remote);
         const situation =
@@ -90,7 +91,7 @@ export async function attendHarnessSignIn(
                 const abort = new AbortController();
                 let presentation: Promise<void> | undefined;
                 try {
-                    const result = await presentNativeLogin(plugin, { ...context, signal: abort.signal }, method, (challenge) => {
+                    const result = await presentNativeLogin(plugin, { ...selected, signal: abort.signal }, method, (challenge) => {
                         presentation = terminal.prompts!({
                             kind: 'harness-login', frame: options.frame(), login: challenge,
                             question: 'Open the provider’s sign-in page and enter this one-time code.',
@@ -102,11 +103,11 @@ export async function attendHarnessSignIn(
                     await presentation;
                 }
             } else {
-                const result = await loginHarness(plugin, context, method, { location: place.location, service, write: (text) => terminal.write(text) });
+                const result = await loginHarness(plugin, selected, method, { location: place.location, service, write: (text) => terminal.write(text) });
                 say(result.outcome === 'authenticated' ? style.success(marks.ok) + ' ' + result.diagnostic : style.warning(marks.warn) + ' ' + result.diagnostic);
             }
         } else if (choice !== 'recheck') return { inspection, serviceProblem, exit: choice };
-        inspection = await plugin.inspect(context);
+        inspection = await plugin.inspect(selected);
         serviceProblem = await serviceProblemOf(plugin, inspection, service);
     }
     return { inspection, serviceProblem };

@@ -19,7 +19,7 @@ const CREDENTIAL_FREE_KEY = 'ptbk-credential-free';
  */
 async function inspect(context: HarnessContext): Promise<HarnessInspection> {
     const { inspection, executablePath } = await baseInspection(plugin, context);
-    if (!executablePath) return inspection;
+    if (!executablePath || inspection.problem === 'unstartable') return inspection;
     if (context.tool?.authentication === 'API_KEY' && context.env.OPENAI_API_KEY) return withAuthentication(inspection, true, 'api', plugin.loginHint);
     const home = join(contextHome(context.env), '.qwen');
     const settings = await readJsonIfExists<{ security?: { auth?: { selectedType?: string } } }>(join(home, 'settings.json')).catch(() => undefined);
@@ -29,7 +29,7 @@ async function inspect(context: HarnessContext): Promise<HarnessInspection> {
     const hasQwenLogin = await anyExists([join(home, 'oauth_creds.json')]);
     // A native check must not silently use the API route from settings. Reuse an existing OAuth login only when
     // the installed CLI can override a conflicting saved method, just as buildInvocation does.
-    if (hasQwenLogin && (!native || !differentRoute || (await helpText(context, plugin.executable, ['--help'])).includes('qwen-oauth'))) {
+    if (hasQwenLogin && (!native || !differentRoute || (await helpText({ ...context, executablePath }, plugin.executable, ['--help'])).includes('qwen-oauth'))) {
         return withAuthentication(inspection, true, 'account', plugin.loginHint);
     }
     if (native && differentRoute) {
@@ -57,7 +57,7 @@ async function buildInvocation(request: HarnessRunRequest): Promise<HarnessInvoc
     } else if (request.authentication === 'local') {
         args.push('--auth-type', 'openai');
         env = { ...env, OPENAI_API_KEY: CREDENTIAL_FREE_KEY, ...(request.baseUrl ? { OPENAI_BASE_URL: request.baseUrl } : {}) };
-    } else if ((await helpText({ projectRoot: request.projectRoot, env: request.env }, 'qwen', ['--help'])).includes('qwen-oauth')) {
+    } else if ((await helpText({ projectRoot: request.projectRoot, env: request.env, executablePath: request.executablePath }, 'qwen', ['--help'])).includes('qwen-oauth')) {
         args.push('--auth-type', 'qwen-oauth');
     }
     if (request.model) args.push('--model', request.model);

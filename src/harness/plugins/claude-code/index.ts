@@ -15,7 +15,7 @@ async function inspect(context: HarnessContext): Promise<HarnessInspection> {
             ? 'Windows could not run the Claude Code executable. A failed npm installation can leave a placeholder instead of the native executable.'
             : 'Claude Code did not start successfully for its version check.';
         return {
-            ...inspection, version: undefined, problem: 'unstartable', summary,
+            ...inspection, version: undefined, problem: 'unstartable', summary: `${summary} Checked --version using ${executablePath}.`,
             nextAction: 'Run claude --version as the engine user. If it fails, reinstall from https://code.claude.com/docs/en/setup and put the working installation first on the engine’s PATH.',
         };
     }

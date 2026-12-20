@@ -52,7 +52,7 @@ type SignIn = {
     method: 'account' | 'api-key'; context: HarnessContext; prompt?: OnboardingPrompt; submit?: (code: string) => Promise<void>;
     loginPrompt?: Extract<OnboardingPrompt, { kind: 'harness-login' }>;
     readonly privateValues: Set<string>;
-    done: boolean; busy: boolean; generation: number;
+    done: boolean; committed?: boolean; busy: boolean; generation: number;
 };
 
 /** Fixed contract problems, with no provider output or credentials. */
@@ -133,7 +133,7 @@ export class ProjectAiTools {
 
     /** Supported browser flows, never a promise to install an absent tool or open an inaccessible host terminal. */
     private methods(target: AiToolTarget): ('account' | 'api-key')[] {
-        return target.inspection.installed && target.tool.authentication !== 'NONE' ? [...(target.plugin.accountHomeVariable ? ['account' as const] : []), ...(target.plugin.setupApiKey ? ['api-key' as const] : [])] : [];
+        return target.inspection.installed && target.inspection.problem !== 'unstartable' && target.tool.authentication !== 'NONE' ? [...(target.plugin.accountHomeVariable ? ['account' as const] : []), ...(target.plugin.setupApiKey ? ['api-key' as const] : [])] : [];
     }
 
     /** Projects an observation through the contract; inspection alone never claims a successful model call. */
@@ -144,12 +144,14 @@ export class ProjectAiTools {
         const checked = observed?.identity === identity ? observed : undefined;
         const needs = target.tool.authentication !== 'NONE' && target.inspection.problem === 'signed-out';
         const missing = !target.inspection.installed;
+        const unstartable = target.inspection.problem === 'unstartable';
         const base = { id, name: target.plugin.displayName, version: target.inspection.version?.slice(0, AI_VERSION_LENGTH) ?? null, signInMethods: this.methods(target) };
         // Catalog entries are never a request, even if the executable is installed or the OS user is signed out.
         if (!isActive(target)) return { ...base, auth: null, checking: false, checkedAt: null, status: target.configured ? 'disabled' : 'not-configured', problem: null };
-        const auth = !missing && !needs && checked?.status !== 'needs-sign-in' && target.tool.authentication !== 'NONE' && target.inspection.authentication !== 'none'
+        const auth = !missing && !unstartable && !needs && checked?.status !== 'needs-sign-in' && target.tool.authentication !== 'NONE' && target.inspection.authentication !== 'none'
             ? { method: target.tool.authentication === 'API_KEY' ? 'api-key' : 'account', account: null } : null;
         const state = missing ? { status: 'not-installed', problem: { code: 'not-installed', message: 'This tool is not installed on the engine host.' } }
+            : unstartable ? { status: 'error', problem: { code: 'check-failed', message: safeDiagnostic(target.inspection.summary, target.context) } }
             : needs ? { status: 'needs-sign-in', problem: { code: /expir|refresh|revok/i.test(target.inspection.summary) ? 'sign-in-expired' : 'not-signed-in', message: safeDiagnostic(target.inspection.summary, target.context) } }
             : !target.inspection.usable && target.inspection.problem !== 'signed-out' ? { status: 'error', problem: { code: target.inspection.problem === 'error' ? 'provider-unavailable' : 'check-failed', message: safeDiagnostic(target.inspection.summary, target.context) } }
             : checked && !(target.tool.authentication === 'NONE' && checked.status === 'needs-sign-in') ? { status: checked.status, problem: checked.problem }
@@ -168,7 +170,7 @@ export class ProjectAiTools {
                 continue;
             }
             const identity = toolIdentity(target.tool);
-            if (target.inspection.installed && !this.checks.has(id) && this.initialChecks.get(id) !== identity && this.observations.get(id)?.identity !== identity) {
+            if (target.inspection.installed && target.inspection.problem !== 'unstartable' && !this.checks.has(id) && this.initialChecks.get(id) !== identity && this.observations.get(id)?.identity !== identity) {
                 this.initialChecks.set(id, identity);
                 void this.check(id).catch(() => undefined);
             }
@@ -184,6 +186,7 @@ export class ProjectAiTools {
         const target = await this.target(id);
         if (!target || !isActive(target)) return fail('not-found');
         if (!target.inspection.installed) return fail('ai-tool-not-installed');
+        if (target.inspection.problem === 'unstartable') return { kind: 'ok', data: this.view(target) };
         if (!this.checks.has(id)) {
             const client = actor?.sessionId ?? 'engine';
             const limit = this.rate.get(client);
@@ -219,7 +222,7 @@ export class ProjectAiTools {
     /** Forgets an old native flow and deletes only its uncommitted private profile. */
     private discard(signIn: SignIn): void {
         signIn.abort.abort(); signIn.generation++; signIn.submit = undefined;
-        if (!signIn.done) void this.backend.discard(signIn.context).catch(() => undefined);
+        if (!signIn.committed && !signIn.done) void this.backend.discard(signIn.context).catch(() => undefined);
         if (this.signIns.get(signIn.toolId) === signIn) this.signIns.delete(signIn.toolId);
     }
 
@@ -321,14 +324,16 @@ export class ProjectAiTools {
             const current = await this.target(signIn.toolId);
             if (!current || this.configurationRevisions.get(signIn.toolId) !== signIn.configurationRevision || current.configured !== signIn.target.configured || toolIdentity(current.tool) !== toolIdentity(signIn.target.tool)) throw new Error('The tool changed while signing in. Reopen its current setup.');
             await this.backend.commit(signIn.target, context, key);
+            // Cancellation after persistence must not remove the now-active private profile.
+            signIn.committed = true;
         });
-        signIn.done = true; signIn.prompt = undefined; signIn.submit = undefined;
-        const current = await this.target(signIn.toolId);
-        if (current && isActive(current) && current.tool.name === context.tool?.name) {
+        const current = await this.target(signIn.toolId).catch(() => undefined);
+        if (current && isActive(current) && current.tool.name === context.tool?.name && current.tool.authentication === context.tool.authentication && current.tool.accountProfile === context.tool.accountProfile && current.tool.apiKey === context.tool.apiKey) {
             const identity = toolIdentity(current.tool);
             this.initialChecks.set(signIn.toolId, identity);
             this.observations.set(signIn.toolId, { identity, checkedAt: new Date().toISOString(), status: 'signed-in', problem: null });
         }
+        signIn.done = true; signIn.prompt = undefined; signIn.submit = undefined;
         await signIn.access.recordAudit('ai-tool.sign-in.complete', signIn.actor, 'ai-tool', signIn.toolId, 'success', undefined, { method: signIn.method });
         this.changed(signIn.toolId);
     }

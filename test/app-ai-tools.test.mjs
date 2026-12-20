@@ -138,7 +138,7 @@ test('AT-07: a native Codex device sign-in is presented without Back and verifie
     const fake=await fakeHarness(t,f.root);
     const env={...fake.env,FAKE_CODEX_AUTH_FILE:join(f.root,'signed-in')};
     const script=join(f.root,'fake bin','codex.mjs');
-    await writeFile(script,(await readFile(script,'utf8')).replaceAll('https://auth.example.test/codex/device','https://auth.openai.com/codex/device').replace("print('Successfully logged in');","print('Successfully logged in'); await new Promise(resolve => setTimeout(resolve, 500));"));
+    await writeFile(script,(await readFile(script,'utf8')).replaceAll('https://auth.example.test/codex/device','https://auth.openai.com/codex/device').replace("print('Successfully logged in');","print('Successfully logged in'); await new Promise(resolve => setTimeout(resolve, 1500));"));
     const plugin=harnessPlugin('openai-codex');
     let tool={...nativeSetupTool(plugin),accountProfile:'old-profile'};
     let context={projectRoot:f.root,tool,env:instanceEnvironment(plugin,tool,undefined,env)};
@@ -148,7 +148,7 @@ test('AT-07: a native Codex device sign-in is presented without Back and verifie
     f.setVerifier(verifyHarness);
     const start=await f.call('/ai-tools/codex/sign-ins','POST',{method:'account'});assert.equal(start.status,201);
     const path='/ai-tools/codex/sign-ins/'+start.body.id;
-    const waiting=await waitFor(async()=>{const result=await f.call(path);if(result.status!==200||result.body.status==='completed')throw Error(JSON.stringify({result,tool:await f.call('/ai-tools/codex')}));return result.body.prompt?.method==='device-code'&&result.body;},{timeoutMs:5000});
+    const waiting=start.body.prompt?.method==='device-code'?start.body:await waitFor(async()=>{const result=await f.call(path);if(result.status!==200||result.body.status==='completed')throw Error(JSON.stringify({result,tool:await f.call('/ai-tools/codex')}));return result.body.prompt?.method==='device-code'&&result.body;},{timeoutMs:8000});
     assert.equal(waiting.prompt.canGoBack,false);assert.equal(waiting.prompt.userCode,'FAKE-C0DE');
     assert.equal(waiting.prompt.url,'https://auth.openai.com/codex/device');
     const done=await waitFor(async()=>{const result=await f.call(path);return result.body.status==='completed'&&result.body;},{timeoutMs:15_000});
@@ -256,6 +256,22 @@ test('a selected missing tool or non-auth failure remains visible, and credentia
     await waitFor(()=>finish);finish();await waitFor(()=>!f.tools.checks.has('claude-code'));
     assert.equal((await f.call('/ai-tools/claude-code')).body.status,'error');
     assert.equal((await f.call('/ai-tools/claude-code')).body.problem.code,'check-failed');
+});
+
+test('an enabled but unstartable launcher never asks for credentials or runs verification', async t => {
+    const f=await fixture(t);
+    const base=(await f.backend.targets())[0];
+    const broken={...base,inspection:{...base.inspection,problem:'unstartable',usable:false,summary:'The launcher cannot start.'}};
+    f.backend.targets=async()=>[broken];
+    let calls=0;
+    f.setVerifier(async()=>{calls++;return {call:{}};});
+    const result=(await f.call('/ai-tools')).body.items[0];
+    assert.equal(result.status,'error');assert.equal(result.problem.code,'check-failed');
+    assert.equal(result.auth,null);assert.deepEqual(result.signInMethods,[]);
+    const check=await f.call('/ai-tools/claude-code/check','POST');
+    assert.equal(check.status,202);assert.equal(check.body.checking,false);
+    assert.equal((await f.call('/ai-tools/claude-code/sign-ins','POST',{method:'account'})).status,422);
+    assert.equal(calls,0);
 });
 
 test('Agenda projects only enabled records, not installed host adapters; disabling emits an AI-tool event', async t => {

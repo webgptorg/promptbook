@@ -1,6 +1,10 @@
 - Show sign-in requests only for AI tools explicitly enabled for a project. Unselected and disabled adapters remain in the optional add-tools catalog and never request login automatically. Keep explicitly selected but incomplete hosted tools configured during paired onboarding, without keeping any unverified credentials.
 
+- Keep the attended App-paired initializer open until the owner has registered a passkey and reached the authenticated project wizard. Renew the 30-minute setup link and QR code in the same terminal on expiry; leave explicit machine-readable and one-shot commands unchanged.
+
 - Let an operator prioritize the pending engine update in Settings. It takes the next safe maintenance slot after active work finishes and keeps the configured update policy.
+
+- Share one versioned Windows CLI store and launcher selection across native setup, App pairing, PowerShell, Git Bash and desktop startup. The two shell launchers use the same verified Node and CLI, and existing project installation pins stay intact.
 
 - Add explicit Ctrl/Cmd+C and Ctrl/Cmd+V text transfer for the App remote browser and native desktop viewer. Negotiate live channel v3, preserve v1/v2 navigation/input compatibility, and keep transfer contents out of logs, session state and the agent's tools.
 
@@ -17,6 +21,8 @@
 - An owner can explicitly switch a private Wallet sign-in to the primary desktop of a supported interactive engine host. Returning from the desktop goes back to the same reserved tab. Only a separate, verified tab hand-back can complete a pending login.
 
 # Unreleased
+
+- On Windows, verify harness launchers before login or inference and try a working copy when a stale launcher fails. Reuse verified managed installs across shells and let an operator select a machine-local executable with `ptbk tool executable`.
 
 - Record the 0.119.0-101 release-video access recovery: the saved ElevenLabs owner login and provider alternatives did not restore access to the required narration voice; publication remains blocked.
 - Check for task continuations before idle harness maintenance when a Wallet request, chat reply, browser handoff or prerequisite task clears the wait. Retry routing immediately when refreshing the tools restores a usable route.
