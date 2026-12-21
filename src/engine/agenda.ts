@@ -3703,7 +3703,11 @@ export class Agenda {
             if (!this.claimable || this.claimedKeys.has(record.taskKey || nameKey(record.taskTitle))) continue;
             this.resumeAfter.delete(record.runId);
             if (record.kind === 'discovery' && this.discoveryInFlight) continue;
-            if (!this.launch({ label: record.taskTitle, key: record.taskKey || nameKey(record.taskTitle), agentKey: agentKeyOf(record.routing.agent), discoveryAgent: record.kind === 'discovery' ? agentKeyOf(record.routing.agent) : undefined }, async (unit) => await this.continueActive(record, unit))) break;
+            // Legacy/incomplete checkpoints may not have a routing selection yet. Let continuation recover that
+            // selection instead of failing the scheduler before the existing recovery path can run.
+            const agent = record.handover?.agent ?? record.routing?.agent;
+            const agentKey = agent ? agentKeyOf(agent) : undefined;
+            if (!this.launch({ label: record.taskTitle, key: record.taskKey || nameKey(record.taskTitle), agentKey, discoveryAgent: record.kind === 'discovery' ? agentKey : undefined }, async (unit) => await this.continueActive(record, unit))) break;
         }
         return changed;
     }
@@ -4606,14 +4610,14 @@ export class Agenda {
     }
 
     private discoveryTarget(task: Task): string | undefined {
-        const agent = task.routing.agent;
+        const agent = task.routing?.agent;
         return agent ? agentKeyOf(agent) : undefined;
     }
 
     private readyOrdinaryAgents(evaluated: readonly EvaluatedTask[], assignable: boolean): Set<string> {
         return new Set(evaluated.flatMap(({ task, readiness }) => {
             if (workKindOf(task) === 'discovery' || !(readiness.kind === 'ready' || (assignable && readiness.kind === 'needs-assignment' && !readiness.ahead))) return [];
-            const agent = this.routedAgents.get(task.key) ?? task.routing.agent;
+            const agent = this.routedAgents.get(task.key) ?? task.routing?.agent;
             return agent ? [agentKeyOf(agent)] : [];
         }));
     }
