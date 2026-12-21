@@ -1,0 +1,8 @@
+TASK Assign routing: Goal enquiry: Developer — 2026-12-21 17:11:36 — 2026-12-21 17:12:13
+GOAL Choose the responsible agent and the concrete execution (harness, model, thinking level, endpoint) of {Goal enquiry: Developer — 2026-12-21 17:11:36}. Promptbook writes the decision into that task's TASK AGENT and single MODEL.
+TASK AGENT @Router
+TASK PRIORITY 1
+TASK PURPOSE SYSTEM
+TASK PARENT {Goal enquiry: Developer — 2026-12-21 17:11:36}
+TASK ORIGIN assignment for {Goal enquiry: Developer — 2026-12-21 17:11:36}
+TASK DONE 2026-12-21T17:13:45+01:00
