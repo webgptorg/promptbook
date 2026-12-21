@@ -1,0 +1,8 @@
+TASK Assign routing: Add safe selective ownership handoff for parked task checkpoints — 2026-12-21 18:09:11 — 2026-12-21 18:09:34
+GOAL Choose the responsible agent and the concrete execution (harness, model, thinking level, endpoint) of {Add safe selective ownership handoff for parked task checkpoints — 2026-12-21 18:09:11}. Promptbook writes the decision into that task's TASK AGENT and single MODEL.
+TASK AGENT @Router
+TASK PRIORITY 1
+TASK PURPOSE SYSTEM
+TASK PARENT {Add safe selective ownership handoff for parked task checkpoints — 2026-12-21 18:09:11}
+TASK ORIGIN assignment for {Add safe selective ownership handoff for parked task checkpoints — 2026-12-21 18:09:11}
+TASK DONE 2026-12-21T18:11:17+01:00

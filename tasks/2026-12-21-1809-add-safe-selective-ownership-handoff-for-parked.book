@@ -3,3 +3,8 @@ GOAL Provide and make available through supported engine mechanisms a safe selec
 TASK PURPOSE SYSTEM
 TASK PARENT {Reconcile parked release-video changelog ownership for Pavol enquiry — 2026-12-21 18:03:04}
 TASK ORIGIN prerequisite of {Reconcile parked release-video changelog ownership for Pavol enquiry — 2026-12-21 18:03:04}
+TASK AGENT @Developer
+MODEL harness=OPENAI_CODEX model=gpt-6.1-sol thinking=high runtime=official
+TASK NOTE ptbk-router-model: {"selected":"harness=OPENAI_CODEX model=gpt-6.1-sol thinking=high runtime=official","requirement":"*","explicit":false}
+TASK NOTE Router: The target adds supported ownership and recovery behavior to Promptbook itself, the product developed by this project.
+TASK PURPOSE CONTENT
