@@ -74,6 +74,7 @@ test('goal discovery doubles the delay of empty enquiries, persists the round, c
     const completed = (await agenda.state.readDiscovery()).agents[agentKey];
     assert.equal(completed.schedule, undefined);
     assert.equal(completed.cooldownUntil, undefined);
+    assert.equal(await agenda.discoveryDue(), undefined, 'even successful enquiries have a minimum interval');
     await agenda.recordDiscovery(agentKey, 'no-work');
     const fresh = (await agenda.state.readDiscovery()).agents[agentKey];
     assert.equal(fresh.schedule?.rounds, 1);
@@ -159,7 +160,7 @@ test('eligible ordinary agents have independent rounds and the least recently ch
     assert.equal(agents[second].schedule.rounds, 1);
 });
 
-test('goal discovery remains subordinate to the existing backlog, explicit disable and pause', async (t) => {
+test('unstarted future or held work does not suppress discovery; opt-out and pause still do', async (t) => {
     const { open, tasks, configPath, config, commit } = await fixture(t);
     const agenda = await open();
     const launches = [];
@@ -170,12 +171,11 @@ test('goal discovery remains subordinate to the existing backlog, explicit disab
     await writeFile(backlog, `TASK Future report\nGOAL Prepare the report.\nTASK AGENT @Developer\nTASK AFTER 2099-01-01\n${model}\n`);
     await commit();
     await agenda.iteration();
-    assert.deepEqual(launches, [], 'future work remains unfinished and prevents discovery');
+    assert.deepEqual(launches.splice(0), ['Goal enquiry of Developer'], 'future work does not reserve an agent');
     await writeFile(backlog, `TASK Held work\nGOAL Prepare the report.\nTASK AGENT @Developer\nTASK STATUS not-ready\n${model}\n`);
     await commit();
     await agenda.iteration();
-    assert.deepEqual(launches, [], 'explicitly held work also prevents discovery under the current policy');
-    assert.match(waits.at(-1)?.reason, /unfinished task\(s\).*Held work/i, 'a held task must not be reported as an empty backlog');
+    assert.deepEqual(launches.splice(0), ['Goal enquiry of Developer'], 'held work does not reserve an agent');
     await rm(backlog);
     await writeFile(configPath, JSON.stringify({ ...config, discovery: { isEnabled: false } }, null, 4) + '\n');
     await commit();
@@ -225,4 +225,48 @@ test('an authorized task discovered by the fake harness is committed and execute
     assert.equal(turns.filter((turn) => turn.discovery).length, 1, 'one goal enquiry created the work');
     assert.equal(turns.filter((turn) => /^Discovered project review/.test(turn.title) && !turn.assignment && !turn.learning).length, 1, 'new work was picked up by the ordinary task lifecycle');
     assert.ok((await messages(root)).some((message) => /^Task-Name: Discovered project review/m.test(message)), 'normal completion has a Git result');
+});
+
+test('a live claim reserves only its own agent, and ready work takes priority over discovery', async (t) => {
+    const { open, root, tasks, writeAgent, commit } = await fixture(t);
+    await writeAgent('Find useful sales work.', join(root, 'agents', 'sales.book'), 'Sales');
+    await writeFile(join(tasks, 'normal.book'), `TASK Ordinary work
+GOAL Work on the ordinary task.
+TASK AGENT @Developer
+${model}
+`);
+    await commit();
+    const agenda = await open();
+    const launches = [];
+    t.mock.method(agenda, 'launch', (input) => {
+        launches.push(input.label);
+        agenda.registerUnit({ ...input, id: String(launches.length), kind: 'task' });
+        return true;
+    });
+    t.mock.method(agenda, 'wait', async () => 'elapsed');
+    await agenda.iteration();
+    assert.deepEqual(launches, ['Ordinary work']);
+    await agenda.iteration();
+    assert.deepEqual(launches, ['Ordinary work', 'Goal enquiry of Sales']);
+    await agenda.iteration();
+    assert.equal(launches.length, 2, 'one active enquiry and no duplicate claim');
+});
+
+test('passive scheduler status never performs evaluation or launches work', async (t) => {
+    const { open } = await fixture(t);
+    const agenda = await open();
+    const now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    await agenda.recordDiscovery(agentKey, 'no-work');
+    t.mock.method(agenda, 'wait', async (_ms, view) => { agenda.waitView = view; return 'elapsed'; });
+    await agenda.iteration();
+    const evaluate = t.mock.method(agenda, 'evaluate', () => { throw new Error('must not evaluate'); });
+    const launch = t.mock.method(agenda, 'launch', () => { throw new Error('must not launch'); });
+    const before = await agenda.state.readDiscovery();
+    assert.deepEqual(agenda.schedulerStatus(), { state: 'waiting-for-goals', nextGoalAt: new Date(now + MINUTE).toISOString(), nextTaskAt: null });
+    assert.deepEqual(await agenda.state.readDiscovery(), before);
+    assert.equal(evaluate.mock.callCount(), 0);
+    assert.equal(launch.mock.callCount(), 0);
+    t.mock.getter(agenda, 'pauseActive', () => true);
+    assert.deepEqual(agenda.schedulerStatus(), { state: 'paused', nextGoalAt: null, nextTaskAt: null });
 });

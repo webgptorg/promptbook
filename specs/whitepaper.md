@@ -119,7 +119,7 @@ A research result can become an implementation task. An incomplete assignment ca
 
 When the reference project's backlog is genuinely empty, including future scheduled work, the engine can periodically create an enquiry asking an ordinary agent whether its goal warrants new tasks. That enquiry is materialized, performed and recorded like other work. Its result may be a future-dated task, useful immediate work or a reason to do nothing.
 
-A no-work result should lead to waiting, not an immediate repeated call. Existing future tasks are not an empty backlog. The purpose of autonomy is useful continuity, not endlessly manufacturing tasks or commits. External observations can inform decisions, but a time passing is not proof that a real-world event occurred.
+A no-work result should lead to waiting, not an immediate repeated call. Existing future tasks are not an empty backlog, but do not prevent a free agent from identifying other useful independent work. The purpose of autonomy is useful continuity, not endlessly manufacturing tasks or commits. External observations can inform decisions, but a time passing is not proof that a real-world event occurred.
 
 ## 8. Lasting value and a replaceable runtime
 
