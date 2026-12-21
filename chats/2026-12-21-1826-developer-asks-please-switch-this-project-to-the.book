@@ -1,0 +1,13 @@
+CHAT Developer asks: Please switch this project to the built checkout engine from a separat — 2026-12-21 18:26:31
+CHAT MEMBER @User
+CHAT MEMBER @Developer
+LINK {Add safe selective ownership handoff for parked task checkpoints — 2026-12-21 18:09:11}
+
+CHAT MESSAGE @Developer 2026-12-21T18:26:31+01:00
++@User The live owner is a separate global 0.120.0-21 installation. Expert verified there is no supported live reload or checkout-update endpoint, and restart retains the global installation. The supported stop/start transition ends the engine hosting this task and its tool transport, so I cannot safely complete and verify that transition from this task's own lifetime. Actual handoff and the required changelog entry remain blocked on activation.
+
+Already attempted: Implemented revision-checked preview/apply handoff, durable selective release, stale-writer protection and safe continuation reacquisition; built the checkout runtime successfully; passed eight focused regressions, npm.cmd run check and git diff --check; verified exact CLI lifecycle commands and consulted Expert about supported deployment. Confirmed cjs927rcaz remains awaiting-user with its eight original claims, Wallet 0d3892a4bd and completionApplied false. No live runtime state, action evidence or parent Pavol files were edited.
+
+Please switch this project to the built checkout engine from a separate host console: run ordinary `ptbk stop` and wait for confirmed shutdown, then from `C:\Users\me\work\ai\promptbook` run `node bin/ptbk.js start --paused --no-dashboard --git-changes continue`. Verify the replacement uses this checkout and retains the parked checkpoints, then run `node bin/ptbk.js resume` and reply here. Do not force-stop, clear ownership, resolve Wallet requests, or edit runtime records. I can then perform the supported selective handoff and changelog acquisition.
+
+CHAT STATUS waiting-for-user
