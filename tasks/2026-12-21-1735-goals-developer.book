@@ -1,4 +1,8 @@
 TASK Goal enquiry: Developer — 2026-12-21 17:35:24
 GOAL Decide whether Developer's goals justify new work now, and record any useful tasks.
 TASK AGENT @Developer
+MODEL harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official
 TASK ORIGIN goal discovery
+TASK NOTE ptbk-router-model: {"selected":"harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official","requirement":"*","explicit":false}
+TASK NOTE Router: The enquiry discovers and schedules work supporting this project's implementation goals.
+TASK PURPOSE SYSTEM
