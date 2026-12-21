@@ -295,5 +295,35 @@ test('Agenda projects only enabled records, not installed host adapters; disabli
     await save([disabled,{...codex,isEnabled:false}]);await agenda.refreshLive();
     const disabledTarget=(await backend.targets()).find(item=>item.plugin.id==='openai-codex');
     assert.equal(disabledTarget.tool.isEnabled,false);assert.equal(disabledTarget.inspection.authenticated,'unknown');
-    assert.deepEqual(events,['openai-codex']);
+    assert.ok(events.includes('openai-codex'));
+    const managed=await backend.managedTargets();
+    assert.deepEqual(managed.map(item=>item.tool.name),['disabled-first','primary']);
+    assert.notEqual(managed[0].instanceId,managed[1].instanceId);
+    assert.ok(events.includes(managed[1].instanceId));
+});
+
+test('named management keeps same-provider connections separate and rejects stale or provider-addressed writes', async t => {
+    const f=await fixture(t);
+    const base=(await f.backend.targets())[0];
+    let records=[{...base,instanceId:'instance-first'}, {...base,instanceId:'instance-second',tool:{...base.tool,name:'second-claude',isEnabled:false}}];
+    f.backend.managedTargets=async()=>records;
+    let writes=0;
+    f.backend.manage=async (request,target)=>{
+        assert.equal(target.instanceId,'instance-second'); writes++;
+        records=records.map(record=>record.instanceId===target.instanceId?{...record,tool:{...record.tool,name:request.name}}:record);
+        return {status:'applied',summary:'Renamed',notes:[]};
+    };
+    const list=await f.call('/ai-tool-management');
+    assert.equal(list.status,200);
+    assert.deepEqual(list.body.items.map(item=>item.tool.id),['instance-first','instance-second']);
+    const second=list.body.items[1];
+    const request={action:'rename',name:'backup-claude',id:second.tool.id,revision:second.revision};
+    assert.equal((await f.call('/ai-tool-management','POST',{...request,id:'claude-code'})).status,409);
+    assert.equal((await f.call('/ai-tool-management','POST',{...request,revision:'stale'})).status,409);
+    assert.equal(writes,0);
+    const changed=await f.call('/ai-tool-management','POST',request);
+    assert.equal(changed.status,200);
+    assert.equal(changed.body.inventory.items[1].instanceName,'backup-claude');
+    assert.equal(writes,1);
+    assert.equal((await f.call('/ai-tool-management','POST',request)).status,409);
 });

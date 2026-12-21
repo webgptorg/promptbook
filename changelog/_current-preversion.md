@@ -958,3 +958,5 @@
 
 - Speed up releases by preparing each tag independently, publishing the already verified macOS installers, and keeping npm latest from moving backwards when releases finish out of order.
 - Validate and save agent Books from the paired App, with revision history and protection against overwriting a newer edit. Engine-owned agents stay read-only, and the same project Book writer handles authorized saves.
+
+- Manage named AI harness connections in App settings after initialization, with supported installation, verification, live activation, rename, order and safe removal. Do not reopen onboarding.
