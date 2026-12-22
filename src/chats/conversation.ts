@@ -30,6 +30,7 @@ import { awaitsReply, chatAgent, chatAgents, isHumanFacing } from './chat-book.j
 import type { ChatTaskInput } from './chat-tasks.js';
 import type { ChatStore, ChatWrite, StoredChat } from './store.js';
 import { conversationChats } from './task-chats.js';
+import { renderChatAttachmentContext } from './attachment-context.js';
 
 /**
  * Time limit of one chat reply.
@@ -587,12 +588,14 @@ export async function voiceContext(context: ConversationContext, stored: StoredC
     let transcript = chat.messages.map((message) => `**${message.sender}** (${message.at}${message.audio?.length ? ', spoken' : ''}):\n${message.text}`).join('\n\n');
     if (transcript.length > MAX_TRANSCRIPT_CHARACTERS) transcript = `[… earlier messages omitted; read ${stored.relativePath} for the full chat]\n\n${transcript.slice(-MAX_TRANSCRIPT_CHARACTERS)}`;
     const { tools, created } = chatTools(context, stored, agent, { mcp: harness.mcp, harness: harness.id, usageFile: chatUsageFile(context.project, stored.path) });
+    const attachments = await renderChatAttachmentContext(context.project.root, [stored]);
     const instructions = [
         `# Voice conversation\n\nYou are **${agent.name}**, talking with the user (the project owner) **by voice** in the persistent chat {${chat.name}} of the project at \`${context.project.root}\`. A realtime voice frontend speaks your answers aloud and hands you what the user said; you are its backing agent. Everything said is saved in this same chat.`,
         `## Your role\n\n${renderAgentInstructions(await chatAgentWithKnowledge(context, stored, agent)) || '_No additional instructions._'}`,
         projectInstructions ? `## Project instructions (${contextFile})\n\n${projectInstructions.slice(0, 16_000)}` : '',
         chat.links.length ? `## Linked Books\n\n${chat.links.join(', ')}` : '',
         `## Conversation so far\n\nFile attachments in this transcript are relative to the chat Book at \`${stored.relativePath}\`.\n\n${transcript || '_No messages yet._'}`,
+        attachments,
         [
             '## How to answer',
             '',
@@ -658,12 +661,14 @@ export async function replyInChat(context: ConversationContext, chatName: string
     const usageFile = chatUsageFile(context.project, stored.path);
     const composed = await chatAgentWithKnowledge(context, stored, agent);
     const { tools, created, consultations } = chatTools(context, stored, agent, { mcp: plugin.capabilities.mcp, harness: harnessId, usageFile });
+    const attachments = await renderChatAttachmentContext(context.project.root, [stored]);
     const prompt = [
         `# Conversation\n\nYou are **${agent.name}**, talking with the user (the project owner) in the persistent chat {${chat.name}} of the project at \`${context.project.root}\`.${isMain ? '' : ` You were addressed or invited directly; ${mainReference} is the chat's main agent and stays so. Answer the request meant for you, under your own name, and leave requests meant for other agents to them.`}`,
         `## Your role\n\n${renderAgentInstructions(composed) || '_No additional instructions._'}`,
         projectInstructions ? `## Project instructions (${contextFile})\n\n${projectInstructions.slice(0, 16_000)}` : '',
         chat.links.length ? `## Linked Books\n\n${chat.links.join(', ')}` : '',
         `## Conversation so far\n\nFile attachments in this transcript are relative to the chat Book at \`${stored.relativePath}\`.\n\n${transcript}`,
+        attachments,
         [
             '## How to answer',
             '',
