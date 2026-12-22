@@ -239,9 +239,16 @@ test('App attachment contents reach a real read-only chat turn and the first exe
     assert.equal((await send(call, first, { content: 'Use the attached context. CREATE_TASK' })).status, 202);
     assert.equal(await local.reply(first), undefined);
     await local.flush();
+    // Before starting the agenda, only the explicitly requested local chat has been answered.
+    const localTurns = (await turns()).filter(turn => turn.chat);
+    assert.ok(!localTurns.some(turn => turn.attachmentMarkers.includes('ATTACHMENT_FIXTURE_UNRELATED')), 'the first chat never receives attachments from the second chat');
+    // Starting the agenda also legitimately answers the second chat's pending message. Its own
+    // prompt may contain its own attachment; isolation must be checked on the delegated task.
     await drive(project, env, async () => Boolean(await committed(project, 'Task from chat')), { message: 'task delegated from the chat' });
-    assert.ok((await turns()).some(turn => !turn.chat && !turn.assignment && turn.title?.includes('Task from chat') && turn.attachmentMarkers.includes('ATTACHMENT_FIXTURE_CONTEXT')), 'the first task execution receives the attachment without relying on a model-generated summary');
-    assert.ok(!(await turns()).some(turn => turn.attachmentMarkers.includes('ATTACHMENT_FIXTURE_UNRELATED')), 'another chat is never pulled into this turn');
+    const delegatedTurns = (await turns()).filter(turn => !turn.chat && !turn.assignment && turn.title?.includes('Task from chat'));
+    assert.ok(delegatedTurns.length, 'the delegated task ran');
+    assert.ok(delegatedTurns[0].attachmentMarkers.includes('ATTACHMENT_FIXTURE_CONTEXT'), 'the first task execution receives the attachment without relying on a model-generated summary');
+    assert.ok(!delegatedTurns.some(turn => turn.attachmentMarkers.includes('ATTACHMENT_FIXTURE_UNRELATED')), 'the delegated task never receives attachments from the second chat');
 });
 
 test('sent report discussion attachments are readable only by project managers', async (t) => {
