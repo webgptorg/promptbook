@@ -43,7 +43,7 @@ import { walletHandlers } from './wallet.js';
 import { taskHandlers, taskKeyOf } from './tasks.js';
 import { tasksByWalletRequest } from '../../engine/task-waits.js';
 import type { UiLoader } from '../web/ui-loader.js';
-import type { ProjectAiTools } from '../ai-tools.js';
+import type { ProjectAiTools, ManageHarnessRequest } from '../ai-tools.js';
 import { HARNESS_VARIANTS, THINKING_LEVELS } from '../../tools/model.js';
 import { isImagePath } from '../../ui/attachments.js';
 import type { ComposedSegment } from '../../ui/composer.js';
@@ -377,7 +377,7 @@ export class EngineApi {
 
     /** The capabilities available at this stage of the engine's lifecycle. */
     private get capabilities(): readonly { readonly id: string; readonly version: number }[] {
-        const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : [])];
+        const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : []), ...(this.deps.aiTools?.managementAvailable ? [{ id: 'ai-tool-management', version: 1 }] : [])];
         if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, SCHEDULER_STATUS_CAPABILITY, { id: 'chat-attachments', version: 1 },
             ...(typeof this.deps.agenda.prioritizeEngineUpdate === 'function' ? [ENGINE_UPDATE_PRIORITY_CAPABILITY] : []),
             ...(this.hasBookEditor ? [{ id: 'book-editor', version: 1 }] : []),
@@ -393,7 +393,7 @@ export class EngineApi {
         const transport: ContractTransport = (route, parsed, signal) => this.dispatch(AI_TOOL_ROUTES.find(candidate => candidate.id === route.id) ?? route, parsed, signal, actor, access);
         const handler = createEngineApiHttpHandler(transport);
         const routePath = new URL(request.url).pathname;
-        const additionalRoute = [...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...SCHEDULER_STATUS_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES].find(route =>
+        const additionalRoute = [...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...SCHEDULER_STATUS_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES, ...AI_TOOL_ROUTES.filter(route => route.path === '/ai-tool-management')].find(route =>
             route.method === request.method && routePath === api.ENGINE_API_PREFIX + route.path);
         if (additionalRoute) {
             const bounded = additionalRoute.body ? await boundBody(request, 4_096) : request;
@@ -1146,6 +1146,12 @@ export class EngineApi {
             return ok({ chatId: chat });
         },
         listAiTools: async () => await this.deps.aiTools!.list(),
+        listManagedAiTools: async () => await this.deps.aiTools!.inventory(),
+        manageAiTool: async ({ body, actor, access, signal }) => {
+            const result = await this.deps.aiTools!.manage(body as ManageHarnessRequest, actor, access, signal);
+            if (result.kind === 'ok' && (result.data as { status?: string }).status === 'applied') await access.recordAudit('settings.update', actor);
+            return result;
+        },
         getAiTool: async ({ params }) => await this.deps.aiTools!.get(String(params.aiToolId)),
         checkAiTool: async ({ params, actor }) => await this.deps.aiTools!.check(String(params.aiToolId), actor),
         startAiToolSignIn: async ({ params, body, actor, access }) => await this.deps.aiTools!.start(String(params.aiToolId), (body as { method: 'account' | 'api-key' }).method, actor, access),

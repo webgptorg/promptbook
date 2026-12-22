@@ -387,6 +387,11 @@ export class AccessStore {
         return await this.authorized(actor, 'ai-tools.manage', 'ai-tool.sign-in.complete', 'ai-tool', id, operation, false);
     }
 
+    /** Recheck owner authority at the saved configuration boundary (including after a slow installation). */
+    public async commitAiToolManagement<T>(actor: Actor, operation: () => Promise<T>): Promise<T> {
+        return await this.authorized(actor, 'ai-tools.manage', 'settings.update', undefined, undefined, operation, false);
+    }
+
     /** Expires requests durably before reporting their count or acknowledgments. */
     public async settle(): Promise<void> { await this.mutate(() => undefined); }
 
