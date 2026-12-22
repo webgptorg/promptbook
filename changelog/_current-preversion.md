@@ -1,3 +1,5 @@
+- Give chat agents and delegated tasks the actual content of uploaded text attachments and verified project paths for other files, not just Markdown links. Existing App and Console attachments remain usable after restart.
+
 - Let idle ordinary agents search for authorized work autonomously even when other agents work or their own unstarted tasks are held or scheduled. Reserve agents through the same scheduler, avoid duplicate enquiries, and expose passive scheduler status and next known deadlines to compatible App versions.
 
 - Install a paired project from the browser as a fullscreen web app with its actual project display name and opaque, maskable Promptbook launcher icons. Project names stay behind the existing passkey session.
@@ -958,3 +960,5 @@
 
 - Speed up releases by preparing each tag independently, publishing the already verified macOS installers, and keeping npm latest from moving backwards when releases finish out of order.
 - Validate and save agent Books from the paired App, with revision history and protection against overwriting a newer edit. Engine-owned agents stay read-only, and the same project Book writer handles authorized saves.
+
+- Manage named AI harness connections in App settings after initialization, with supported installation, verification, live activation, rename, order and safe removal. Do not reopen onboarding.

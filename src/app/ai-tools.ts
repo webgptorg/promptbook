@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { shortHash } from '../common/ids.js';
+import type { ToolOperationOutcome } from '../tools/operations.js';
 import type { HarnessAvailability, HarnessContext, HarnessInspection, HarnessPlugin } from '../harness/types.js';
 import { harnessLoginMethods } from '../harness/maintenance.js';
 import { createRedactor } from '../common/redact.js';
@@ -18,11 +20,25 @@ const AI_DIAGNOSTIC_LENGTH = 2048;
 const AI_VERSION_LENGTH = 64;
 
 /** One observed harness, with its current project-scoped invocation context. @private App AI tools */
-export type AiToolTarget = { readonly plugin: HarnessPlugin; readonly tool: HarnessToolRecord; readonly context: HarnessContext; readonly inspection: HarnessInspection; readonly configured: boolean };
+export type AiToolTarget = { readonly plugin: HarnessPlugin; readonly tool: HarnessToolRecord; readonly context: HarnessContext; readonly inspection: HarnessInspection; readonly configured: boolean; readonly instanceId?: string };
+
+/** Browser mutations use only the shared typed HARNESS operations. @private App AI tools */
+export type ManageHarnessRequest =
+    | { readonly action: 'add'; readonly variant: string; readonly name: string }
+    | { readonly action: 'rename' | 'enable' | 'disable' | 'remove' | 'move'; readonly id: string; readonly revision: string;
+        readonly name?: string; readonly direction?: 'up' | 'down'; readonly confirmLast?: boolean; readonly finishCurrent?: boolean };
+
+/** A name is project-local; provider aliases must never address two different accounts for a mutation. @private App AI tools */
+export function instanceAiToolId(name: string): string { return 'instance-' + shortHash(name, 48); }
+
+/** Opaque revision of the saved record, not its resolved secrets. @private App AI tools */
+export function harnessRevision(tool: HarnessToolRecord): string { return shortHash(JSON.stringify(tool), 48); }
 
 /** Project operations shared with the CLI; candidate credentials are committed only after verification. @private App AI tools */
 export type AiToolsBackend = {
     readonly targets: () => Promise<readonly AiToolTarget[]>;
+    readonly managedTargets?: () => Promise<readonly AiToolTarget[]>;
+    readonly manage?: (request: ManageHarnessRequest, target: AiToolTarget | undefined, actor: Actor, access: AccessStore, signal: AbortSignal) => Promise<ToolOperationOutcome>;
     readonly prepare: (target: AiToolTarget, method: 'account' | 'api-key', key?: string) => HarnessContext;
     readonly commit: (target: AiToolTarget, context: HarnessContext, key?: string) => Promise<void>;
     readonly discard: (context: HarnessContext) => Promise<void>;
@@ -89,6 +105,7 @@ export class ProjectAiTools {
     private readonly initialChecks = new Map<string, string>();
     private readonly checkIdentities = new Map<string, string>();
     private readonly configurationRevisions = new Map<string, number>();
+    private readonly managementEpoch = randomUUID();
     private readonly unsubscribe?: () => void;
     private readonly unsubscribeConfiguration?: () => void;
 
@@ -103,7 +120,7 @@ export class ProjectAiTools {
         });
         this.unsubscribe = backend.onFailure?.((pluginId, context, diagnostic) => {
             if (!context.tool?.isEnabled || context.tool.authentication === 'NONE') return;
-            const id = aiToolId(pluginId);
+            const id = this.backend.managedTargets ? instanceAiToolId(context.tool.name) : aiToolId(pluginId);
             const identity = toolIdentity(context.tool);
             const previous = this.observations.get(id);
             if (previous && previous.identity !== identity) return;
@@ -130,7 +147,49 @@ export class ProjectAiTools {
     private changed(id: string): void { this.changes.set(id, ++this.sequence); for (const listener of this.listeners) listener(); }
 
     /** Looks up the current configuration, so deleted or changed tools cannot be silently overwritten. */
-    private async target(id: string): Promise<AiToolTarget | undefined> { return (await this.backend.targets()).find(item => aiToolId(item.plugin.id) === id); }
+    private async target(id: string): Promise<AiToolTarget | undefined> {
+        if (id.startsWith('instance-')) return (await this.backend.managedTargets?.() ?? []).find(item => item.instanceId === id);
+        return (await this.backend.targets()).find(item => aiToolId(item.plugin.id) === id);
+    }
+
+    /** Only an engine with the complete named-instance backend advertises management. */
+    public get managementAvailable(): boolean { return Boolean(this.backend.managedTargets && this.backend.manage); }
+
+    /** Reject confirmations from an older inventory or engine process, including removed/recreated names and reorder. */
+    private managementRevision(target: AiToolTarget, targets: readonly AiToolTarget[]): string {
+        return shortHash(JSON.stringify([this.managementEpoch, harnessRevision(target.tool), this.configurationRevisions.get(target.instanceId ?? '') ?? 0, targets.map(item => item.instanceId)]), 48);
+    }
+
+    /** Keep provider catalog and disabled named instances separate; never probe unselected credentials. */
+    public async inventory(): Promise<ContractResponse> {
+        if (!this.backend.managedTargets) return fail('capability-not-supported');
+        const targets = await this.backend.managedTargets();
+        const catalog = await this.backend.targets();
+        for (const target of targets) this.verifyIfDue(target);
+        return { kind: 'ok', data: {
+            items: targets.map(target => ({ instanceName: target.tool.name, variant: target.plugin.id,
+                revision: this.managementRevision(target, targets), enabled: target.tool.isEnabled, tool: this.view(target) })),
+            catalog: catalog.map(target => ({ variant: target.plugin.id, name: target.plugin.displayName,
+                installed: target.inspection.installed, canInstall: Boolean(target.plugin.npmPackage) })),
+        } };
+    }
+
+    /** Owner-protected operations address the exact record and revision, never the provider alias. */
+    public async manage(request: ManageHarnessRequest, actor: Actor, access: AccessStore, signal: AbortSignal): Promise<ContractResponse> {
+        if (!this.backend.manage || !this.backend.managedTargets) return fail('capability-not-supported');
+        const targets = await this.backend.managedTargets();
+        const target = request.action === 'add' ? undefined : targets.find(item => item.instanceId === request.id);
+        if (request.action !== 'add' && (!target || this.managementRevision(target, targets) !== request.revision)) return fail('revision-conflict');
+        const outcome = await this.backend.manage(request, target, actor, access, signal);
+        if (outcome.status === 'needs-acknowledgement') return { kind: 'ok', data: { status: 'needs-confirmation', requirements: outcome.requirements.map(({ kind, message }) => ({ kind, message })) } };
+        if (target && outcome.status === 'applied') {
+            for (const attempt of this.signIns.values()) if (attempt.target.tool.name === target.tool.name && !attempt.committed) this.discard(attempt);
+            this.changed(target.instanceId!);
+        }
+        const inventory = await this.inventory();
+        if (inventory.kind !== 'ok') return inventory;
+        return { kind: 'ok', data: { status: 'applied', inventory: inventory.data } };
+    }
 
     /** Supported browser flows, never a promise to install an absent tool or open an inaccessible host terminal. */
     private methods(target: AiToolTarget): ('account' | 'api-key')[] {
@@ -139,10 +198,11 @@ export class ProjectAiTools {
 
     /** Projects an observation through the contract; inspection alone never claims a successful model call. */
     private view(target: AiToolTarget): Record<string, unknown> {
-        const id = aiToolId(target.plugin.id);
+        const id = target.instanceId ?? aiToolId(target.plugin.id);
         const identity = toolIdentity(target.tool);
         const observed = this.observations.get(id);
-        const checked = observed?.identity === identity ? observed : undefined;
+        const alternative = target.configured ? this.observations.get(target.instanceId ? aiToolId(target.plugin.id) : instanceAiToolId(target.tool.name)) : undefined;
+        const checked = observed?.identity === identity ? observed : alternative?.identity === identity ? alternative : undefined;
         const needs = target.tool.authentication !== 'NONE' && target.inspection.problem === 'signed-out';
         const missing = !target.inspection.installed;
         const unstartable = target.inspection.problem === 'unstartable';
@@ -163,7 +223,7 @@ export class ProjectAiTools {
             : checked && !(target.tool.authentication === 'NONE' && checked.status === 'needs-sign-in') ? { status: checked.status, problem: checked.problem }
             : pendingVerification ? { status: 'error', problem: { code: 'check-failed', message: 'A live response has not yet been verified.' } }
             : { status: 'needs-sign-in', problem: { code: 'not-signed-in', message: 'This project has not verified a response from this tool yet.' } };
-        return { ...base, auth, checking: this.checkIdentities.get(id) === identity, checkedAt: checked?.checkedAt ?? null, ...(availability ? { availability } : {}), ...state };
+        return { ...base, auth, checking: this.checkIdentities.get(id) === identity || this.checkIdentities.get(target.instanceId ? aiToolId(target.plugin.id) : instanceAiToolId(target.tool.name)) === identity, checkedAt: checked?.checkedAt ?? null, ...(availability ? { availability } : {}), ...state };
     }
 
     /** Lists the project's selected tools separately from the available catalog; only selected tools are checked. */
@@ -191,11 +251,12 @@ export class ProjectAiTools {
 
     /** Inspects a previously deferred configured tool on the next visit after its cooldown; reads during it are free. */
     private verifyIfDue(target: AiToolTarget): void {
-        const id = aiToolId(target.plugin.id);
-        const checked = this.observations.get(id);
+        const id = target.instanceId ?? aiToolId(target.plugin.id);
+        const alias = target.instanceId ? aiToolId(target.plugin.id) : instanceAiToolId(target.tool.name);
+        const checked = this.observations.get(id) ?? (this.observations.get(alias)?.identity === toolIdentity(target.tool) ? this.observations.get(alias) : undefined);
         const retryAt = checked?.availability?.recheckAt ? Date.parse(checked.availability.recheckAt) : NaN;
         if (target.configured && target.tool.isEnabled && target.inspection.installed && target.inspection.problem !== 'signed-out' && target.inspection.problem !== 'unstartable' &&
-            !target.inspection.availability && !this.checks.has(id) && (!checked || Number.isFinite(retryAt) && retryAt <= Date.now())) {
+            !target.inspection.availability && !this.checks.has(id) && this.checkIdentities.get(alias) !== toolIdentity(target.tool) && (!checked || Number.isFinite(retryAt) && retryAt <= Date.now())) {
             void this.check(id).catch(() => undefined);
         }
     }
@@ -206,7 +267,8 @@ export class ProjectAiTools {
         if (!target || !isActive(target)) return fail('not-found');
         if (!target.inspection.installed) return fail('ai-tool-not-installed');
         if (target.inspection.problem === 'unstartable') return { kind: 'ok', data: this.view(target) };
-        if (!this.checks.has(id)) {
+        const alias = target.instanceId ? aiToolId(target.plugin.id) : instanceAiToolId(target.tool.name);
+        if (!this.checks.has(id) && this.checkIdentities.get(alias) !== toolIdentity(target.tool)) {
             const client = actor?.sessionId ?? 'engine';
             const limit = this.rate.get(client);
             if (limit && Date.now() - limit.at < 60_000 && limit.count >= 30) return fail('rate-limited');
@@ -276,7 +338,7 @@ export class ProjectAiTools {
         if (!target.inspection.installed) return fail('ai-tool-not-installed');
         if (!this.methods(target).includes(method)) return fail('ai-tool-method-unsupported');
         await access.recordAudit('ai-tool.sign-in.start', actor, 'ai-tool', id);
-        const previous = this.signIns.get(id); if (previous) this.discard(previous);
+        for (const previous of this.signIns.values()) if (previous.toolId === id || (target.configured && previous.target.tool.name === target.tool.name)) this.discard(previous);
         const signIn: SignIn = { id: randomUUID(), toolId: id, target, method, actor, access, expires: Date.now() + 15 * 60_000,
             configurationRevision: this.configurationRevisions.get(id), abort: new AbortController(), context: this.backend.prepare(target, method), done: false, busy: false, generation: 0, privateValues: new Set() };
         this.signIns.set(id, signIn);

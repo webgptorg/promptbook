@@ -14,7 +14,19 @@ function wire(route) {
 
 test('AI tools focused schema preserves all v1 HTTP routes, permissions and step-up', () => {
     const base = api.ENGINE_API_ROUTE_LIST.filter(route => route.path === '/ai-tools' || route.path.startsWith('/ai-tools/'));
-    assert.deepEqual(AI_TOOL_ROUTES.map(wire), base.map(wire));
+    assert.deepEqual(AI_TOOL_ROUTES.filter(route => route.path !== '/ai-tool-management').map(wire), base.map(wire));
+});
+
+test('named harness management is independently negotiated and mutations require owner permission and step-up', () => {
+    const routes = AI_TOOL_ROUTES.filter(route => route.path === '/ai-tool-management');
+    assert.deepEqual(routes.map(route => [route.id, route.method, `${route.capability.id}@${route.capability.version}`, route.permission, Boolean(route.stepUp)]), [
+        ['listManagedAiTools', 'GET', 'ai-tool-management@1', 'ai-tools.read', false],
+        ['manageAiTool', 'POST', 'ai-tool-management@1', 'ai-tools.manage', true],
+    ]);
+    const manage = routes[1].body.schema;
+    assert.equal(manage.safeParse({ action: 'add', variant: 'codex', name: 'work-codex' }).success, true);
+    assert.equal(manage.safeParse({ action: 'remove', id: 'instance-123' }).success, false);
+    assert.equal(manage.safeParse({ action: 'add', variant: 'codex', name: 'work-codex', apiKey: 'secret' }).success, false);
 });
 
 test('AI tools focused schema accepts only neutral catalog entries and old clients read only configured tools', () => {

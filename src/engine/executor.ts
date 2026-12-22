@@ -31,6 +31,7 @@ import { resolveAgentKnowledge, type MethodologyEvidence } from './knowledge.js'
 import { withBookKnowledge } from '../project/agents.js';
 import { buildTaskPrompt } from './prompt.js';
 import type { ChatStore } from '../chats/store.js';
+import { taskChatContext } from '../chats/attachment-context.js';
 import { taskChats } from '../chats/task-chats.js';
 import { chatOriginOf } from '../chats/chat-tasks.js';
 import { parseAgentReport, type AgentReport } from './result.js';
@@ -634,11 +635,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
             // Referenced knowledge is resolved once per attempt, so its rules cannot change halfway through its evaluations.
             const taskAgent = task.source.kind === 'book' ? await withBookKnowledge(agent, environment.catalog, parseBook(task.text), task.source.relativePath) : agent;
             const knowledge = await resolveAgentKnowledge(project, environment.env, taskAgent, { inline: true });
-            const conversations: Array<{ chat: string; messages: Array<{ sender: string; text: string }> }> = [];
-            for (const name of record.chats ?? []) {
-                const stored = await environment.chats.find(name);
-                if (stored) conversations.push({ chat: stored.chat.name, messages: stored.chat.messages.map((message) => ({ sender: message.sender, text: message.text })) });
-            }
+            const { conversations, chatAttachments } = await taskChatContext(project.root, environment.chats, record.originChat ?? chatOriginOf(task.origin), record.chats ?? []);
             const tools: BridgeTool[] = [];
             const plugin = item.route.plugin;
             if (plugin.capabilities.mcp) {
@@ -696,6 +693,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
                 attempt,
                 extra: item.extraPrompt,
                 conversations,
+                chatAttachments,
                 creationStamp: creationTimestamp(Date.now(), environment.timeZone),
                 runStartedAt: Date.parse(record.startedAt),
             });
