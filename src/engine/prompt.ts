@@ -121,6 +121,8 @@ export type TaskPromptInput = {
     readonly extra?: string;
     /** Chats with the user that belong to this task (full transcripts, so replies are seen in context). */
     readonly conversations?: ReadonlyArray<{ readonly chat: string; readonly messages: ReadonlyArray<{ readonly sender: string; readonly text: string }> }>;
+    /** Bounded contents and project paths of user attachments in the task's origin/answer chats. */
+    readonly chatAttachments?: string;
     /** Current creation date/time text for names of new task Books (`YYYY-MM-DD HH:MM:SS`). */
     readonly creationStamp?: string;
     /** When the current run began (epoch ms), so amendments of future runs stay out of it. */
@@ -184,6 +186,7 @@ export function buildTaskPrompt(input: TaskPromptInput): string {
                 .join('\n\n')}\n\nThe latest @User messages are the user's reply; continue the task with it.`,
         );
     }
+    if (input.chatAttachments) parts.push(input.chatAttachments);
     if (input.extra) parts.push(input.extra);
     const rules = [
         'Work only inside the project directory. Promptbook records the result: do not commit, amend, push, reset, stash or rewrite Git history.',

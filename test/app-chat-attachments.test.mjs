@@ -1,13 +1,20 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { EngineApi } from '../dist/app/api/engine-api.js';
 import { ALL_PERMISSIONS } from '../dist/app/web/access.js';
 import { appendUserMessage, chatDetail } from '../dist/chats/service.js';
 import { ChatStore, summarize } from '../dist/chats/store.js';
 import { REPORT_REFERENCE } from '../dist/engine/report.js';
-import { git, initRepository, temporaryDirectory } from './helpers.mjs';
+import { committed, drive, git, initRepository, initializedProject, temporaryDirectory } from './helpers.mjs';
+import { renderChatAttachmentContext, taskChatContext } from '../dist/chats/attachment-context.js';
+import { voiceContext } from '../dist/chats/conversation.js';
+import { AgentCatalog, resolveEffectiveAgent } from '../dist/project/agents.js';
+import { harnessPlugin } from '../dist/harness/registry.js';
+import { LocalChats } from '../dist/chats/local.js';
+import { projectAt } from '../dist/project/workspace.js';
+import { loadSettings } from '../dist/project/config.js';
 
 const owner = { memberId: 'owner', permissions: ALL_PERMISSIONS };
 const other = { memberId: 'other', permissions: ['chats.read', 'files.read', 'chats.write', 'files.write'] };
@@ -15,11 +22,11 @@ const reader = { memberId: 'reader', permissions: ['chats.read', 'files.read'] }
 const route = (id, suffix) => `/chats/${encodeURIComponent(id)}${suffix}`;
 
 /** Real HTTP schemas and chat Book/Git writes, without starting an unrelated harness. */
-async function fixture(t) {
-    const root = await temporaryDirectory(t, 'ptbk app attachments');
-    const stateDirectory = join(root, 'api');
-    await initRepository(root);
-    const store = new ChatStore({ root, runtime: { state: join(root, 'runtime') } }, {
+async function fixture(t, projectRoot) {
+    const root = projectRoot ?? await temporaryDirectory(t, 'ptbk app attachments');
+    const stateDirectory = projectRoot ? join(root, '.ptbk', 'test-api') : join(root, 'api');
+    if (!projectRoot) await initRepository(root);
+    const store = new ChatStore({ root, runtime: { state: projectRoot ? join(root, '.ptbk', 'test-chat-state') : join(root, 'runtime') } }, {
         timeZone: 'UTC',
         persistence: { commit: async (paths, subject) => {
             const names = paths.map((path) => relative(root, path));
@@ -131,6 +138,110 @@ test('App uploads exact bytes through the Console chat path and preserves attach
     await writeFile(join(root, imagePath), Uint8Array.of(0, 7, 42, 254));
     assert.equal((await reopened(`/files/${image.id}/content`)).status, 404, 'never serves bytes replaced under the same name');
     assert.equal((await send(reopened, first, { content: '', fileIds: [image.id] })).status, 404);
+});
+
+test('materialized App attachments are resolved in model context, including attachment-only messages and older files', async (t) => {
+    const { call, root, first, second, store } = await fixture(t);
+    const secret = 'ATTACHMENT_FIXTURE_OTHER';
+    const uploaded = await (await upload(call, 'context with spaces.md', '# Projekt\nPříloha: 12345', 'text/markdown')).json();
+    const image = await (await upload(call, 'Screenshot.png', Uint8Array.of(0, 7, 42, 255), 'image/png')).json();
+    const long = await (await upload(call, 'large.txt', 'x'.repeat(30_000) + 'END_OF_BIG_FILE', 'text/plain')).json();
+    const other = await (await upload(call, 'other.md', secret)).json();
+    assert.equal((await send(call, first, { content: '', fileIds: [uploaded.id, image.id] })).status, 202);
+    assert.equal((await send(call, first, { content: 'Use the previous file too.', fileIds: [long.id] })).status, 202);
+    assert.equal((await send(call, second, { content: '', fileIds: [other.id] })).status, 202);
+    const stored = await store.find(first);
+    const section = await renderChatAttachmentContext(root, [stored]);
+    assert.match(section, /chats\/_assets\/.+\/1\/context with spaces\.md/);
+    assert.match(section, /Příloha: 12345/);
+    assert.match(section, /image-1\.png.+inspect this file/);
+    assert.match(section, /large\.txt.+UTF-8 excerpt/);
+    assert.doesNotMatch(section, /END_OF_BIG_FILE/);
+    assert.doesNotMatch(section, new RegExp(secret));
+    assert.equal(stored.chat.messages.length, 2);
+    assert.doesNotMatch(stored.chat.messages[0].text, /Příloha: 12345/, 'the stored message still contains only its original link');
+    assert.equal(await renderChatAttachmentContext(root, []), '');
+    const firstAttempt = await taskChatContext(root, store, first, []);
+    assert.deepEqual(firstAttempt.conversations, [], 'source chat does not become an amendment');
+    assert.match(firstAttempt.chatAttachments, /Příloha: 12345/);
+    assert.doesNotMatch(firstAttempt.chatAttachments, new RegExp(secret));
+    const resumed = await taskChatContext(root, store, first, [first]);
+    assert.equal(resumed.conversations.length, 1);
+    assert.equal(resumed.chatAttachments, firstAttempt.chatAttachments, 'an origin and answer chat are not duplicated');
+    assert.equal((await taskChatContext(root, store, undefined, [])).chatAttachments, '');
+
+    // Source links are already local, so starting a voice context with the same stored chat needs no bridge.
+    await mkdir(join(root, 'agents'), { recursive: true });
+    await writeFile(join(root, 'agents', 'chatter.book'), 'AGENT Chatter\nRULE Answer.\n');
+    const project = projectAt(root);
+    const catalog = await AgentCatalog.load(root);
+    const agent = await resolveEffectiveAgent(catalog, '@Chatter');
+    const voice = await voiceContext({ project, catalog, settings: await loadSettings(project), env: process.env }, stored, agent, { id: 'openai-codex', mcp: false });
+    assert.match(voice.instructions, /Příloha: 12345/);
+});
+
+test('attachment context never follows forged links, redirected files, or files from a different message', { skip: process.platform === 'win32' }, async (t) => {
+    const { call, root, first, second, store } = await fixture(t);
+    const original = await (await upload(call, 'redirect.txt', 'legitimate')).json();
+    const missing = await (await upload(call, 'missing.txt', 'missing')).json();
+    const otherFile = await (await upload(call, 'other.txt', 'UNRELATED_SECRET')).json();
+    assert.equal((await send(call, first, { content: '', fileIds: [original.id, missing.id] })).status, 202);
+    assert.equal((await send(call, second, { content: '', fileIds: [otherFile.id] })).status, 202);
+    const firstStored = await store.find(first);
+    const secondStored = await store.find(second);
+    const originalDir = join(root, 'chats', '_assets', basename(firstStored.path).replace(/\.book$/, ''), '1');
+    const otherPath = join(root, 'chats', '_assets', basename(secondStored.path).replace(/\.book$/, ''), '1', 'other.txt');
+    const outside = await temporaryDirectory(t, 'outside context');
+    await writeFile(join(outside, 'secret.txt'), 'OUTSIDE_SECRET');
+    await rm(join(originalDir, 'redirect.txt'));
+    await symlink(join(outside, 'secret.txt'), join(originalDir, 'redirect.txt'), 'file');
+    await rm(join(originalDir, 'missing.txt'));
+    await store.append(first, { sender: '@User', text: `[unrelated](<${relative(dirname(firstStored.path), otherPath).replaceAll('\\', '/')}>)
+[old file](<${relative(dirname(firstStored.path), join(originalDir, 'redirect.txt')).replaceAll('\\', '/')}>)
+[external](https://example.test/secret)` });
+    const section = await renderChatAttachmentContext(root, [await store.find(first)]);
+    assert.match(section, /redirect\.txt.+unavailable/);
+    assert.match(section, /missing\.txt.+unavailable/);
+    assert.doesNotMatch(section, /OUTSIDE_SECRET|UNRELATED_SECRET|other\.txt|example\.test/);
+});
+
+test('a read-only harness without MCP receives text from an actual App upload', async (t) => {
+    const { project, env, log } = await initializedProject(t);
+    const { call, first } = await fixture(t, project);
+    const file = await (await upload(call, 'notes.md', 'ATTACHMENT_FIXTURE_NONMCP', 'text/markdown')).json();
+    assert.equal((await send(call, first, { content: '', fileIds: [file.id] })).status, 202);
+    const workspace = projectAt(project);
+    // Simulate an adapter with no MCP support; the model must still receive the uploaded text in its ordinary prompt.
+    const plugin = harnessPlugin('openai-codex');
+    const original = plugin.capabilities;
+    plugin.capabilities = { ...original, mcp: false };
+    t.after(() => { plugin.capabilities = original; });
+    const local = await LocalChats.open(workspace, await loadSettings(workspace), env);
+    assert.equal(await local.reply(first), undefined);
+    await local.flush();
+    const turns = (await readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
+    assert.ok(turns.some(turn => turn.chat && turn.attachmentMarkers.includes('ATTACHMENT_FIXTURE_NONMCP')));
+});
+
+test('App attachment contents reach a real read-only chat turn and the first execution of a delegated task', async (t) => {
+    const { project, env, log } = await initializedProject(t, { check: 'process.exit(0);\n' });
+    const { call, first, second } = await fixture(t, project);
+    const file = await (await upload(call, 'context with spaces.md', '# Context\nATTACHMENT_FIXTURE_CONTEXT — Příloha', 'text/markdown')).json();
+    const unrelated = await (await upload(call, 'private.md', 'ATTACHMENT_FIXTURE_UNRELATED', 'text/markdown')).json();
+    assert.equal((await send(call, second, { content: '', fileIds: [unrelated.id] })).status, 202);
+    assert.equal((await send(call, first, { content: '', fileIds: [file.id] })).status, 202);
+    const workspace = projectAt(project);
+    const local = await LocalChats.open(workspace, await loadSettings(workspace), env);
+    assert.equal(await local.reply(first), undefined);
+    await local.flush();
+    const turns = async () => (await readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
+    assert.ok((await turns()).some(turn => turn.chat && turn.attachmentMarkers.includes('ATTACHMENT_FIXTURE_CONTEXT')), 'attachment-only turn receives the actual Markdown, not just its name');
+    assert.equal((await send(call, first, { content: 'Use the attached context. CREATE_TASK' })).status, 202);
+    assert.equal(await local.reply(first), undefined);
+    await local.flush();
+    await drive(project, env, async () => Boolean(await committed(project, 'Task from chat')), { message: 'task delegated from the chat' });
+    assert.ok((await turns()).some(turn => !turn.chat && !turn.assignment && turn.title?.includes('Task from chat') && turn.attachmentMarkers.includes('ATTACHMENT_FIXTURE_CONTEXT')), 'the first task execution receives the attachment without relying on a model-generated summary');
+    assert.ok(!(await turns()).some(turn => turn.attachmentMarkers.includes('ATTACHMENT_FIXTURE_UNRELATED')), 'another chat is never pulled into this turn');
 });
 
 test('sent report discussion attachments are readable only by project managers', async (t) => {
