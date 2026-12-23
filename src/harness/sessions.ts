@@ -92,6 +92,8 @@ export type HarnessSessionRecord = {
     readonly endReason?: string;
     /** Outcome of the latest turn as the harness reported it. */
     readonly lastOutcome?: string;
+    /** Latest display-safe activity of this turn, without tool arguments, output text or hidden reasoning. */
+    readonly latestActivity?: { readonly at: string; readonly label: string };
     /** Bounded tail of actual normalized events (never hidden reasoning, never the prompt). */
     readonly output: readonly string[];
     /** Provider-reported usage of the latest turn (absent: unknown, not zero). */
@@ -409,7 +411,32 @@ export class HarnessSessions {
     /** A turn starts: the input was accepted for delivery. */
     public turnStarted(key: string, detail?: string): void {
         const current = this.byKey(key);
-        if (current) this.update(current.handle, { state: 'working', detail, turns: current.turns + 1, turnStartedAt: new Date().toISOString(), usage: undefined, costUsd: undefined }, true);
+        if (current) this.update(current.handle, { state: 'working', detail, turns: current.turns + 1, turnStartedAt: new Date().toISOString(), latestActivity: undefined, usage: undefined, costUsd: undefined }, true);
+    }
+
+    /** Records only a public activity category, not shell commands, prompt text, paths or tool arguments. */
+    private activity(event: HarnessEvent): HarnessSessionRecord['latestActivity'] {
+        let label: string;
+        switch (event.type) {
+            case 'activity': {
+                const tool = event.tool?.toLowerCase();
+                if (tool && ['shell', 'bash', 'exec_command', 'terminal'].includes(tool)) label = 'Shell command';
+                else if (tool && ['web_search', 'websearch', 'search', 'grep', 'glob', 'rg'].includes(tool)) label = 'Search';
+                else if (tool && ['read', 'read_file', 'readfile'].includes(tool)) label = 'Reading files';
+                else if (tool && ['apply_patch', 'edit', 'write', 'write_file', 'edit_file'].includes(tool)) label = 'Editing files';
+                else if (tool?.startsWith('mcp__')) label = 'Using an integration';
+                else label = 'Harness activity';
+                break;
+            }
+            case 'message':
+            case 'partial': label = 'Agent output'; break;
+            case 'files': label = 'Files changed'; break;
+            case 'error':
+            case 'turn-failed': label = 'Harness reported an error'; break;
+            default: return undefined;
+        }
+        // The UI displays seconds; repeated streaming chunks within the same second need no new task hint.
+        return { at: new Date(Math.floor(Date.now() / 1000) * 1000).toISOString(), label };
     }
 
     /** One actual event of the running turn. */
@@ -421,6 +448,7 @@ export class HarnessSessions {
             const flat = redact(text).replace(/\s+/g, ' ').trim();
             return flat ? [...current.output, flat.length > OUTPUT_LINE ? `${flat.slice(0, OUTPUT_LINE - 1)}…` : flat].slice(-OUTPUT_TAIL) : [...current.output];
         };
+        const latestActivity = this.activity(event);
         switch (event.type) {
             case 'session':
                 if (!current.providerIds.includes(event.id)) this.update(current.handle, { providerIds: [...current.providerIds, event.id].slice(-8) }, true);
@@ -432,10 +460,13 @@ export class HarnessSessions {
             case 'activity':
             case 'error':
             case 'turn-failed':
-                this.update(current.handle, { output: line(event.text), state: current.state === 'opening' ? 'working' : current.state });
+                this.update(current.handle, { output: line(event.text), latestActivity, state: current.state === 'opening' ? 'working' : current.state });
                 return;
             case 'files':
-                this.update(current.handle, { output: line(`Changed ${event.paths.join(', ')}`) });
+                this.update(current.handle, { output: line(`Changed ${event.paths.join(', ')}`), latestActivity });
+                return;
+            case 'partial':
+                this.update(current.handle, { latestActivity });
                 return;
             default:
                 // Hidden reasoning is never captured; usage is taken from the finished turn so it is never counted twice.

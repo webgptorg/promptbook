@@ -941,7 +941,7 @@ export class EngineApi {
         for (const item of taskSnapshot.inventory) {
             const key = taskKeyOf(item.ref, item.title);
             const source = taskSnapshot.tasks.find(task => task.key === key);
-            tasks.set(opaqueIdOf(key), { state: item.readiness, digest: textDigest(JSON.stringify([item, source?.source.fileHash, taskSnapshot.active.filter(record => record.taskKey === key).map(record => [record.runId, record.phase, record.updatedAt])])) });
+            tasks.set(opaqueIdOf(key), { state: item.readiness, digest: textDigest(JSON.stringify([item, source?.source.fileHash, taskSnapshot.active.filter(record => record.taskKey === key).map(record => [record.runId, record.phase, record.updatedAt]), taskSnapshot.liveTasks?.find(work => work.key === key)])) });
         }
         return { agents, status, chats, tasks };
     }
