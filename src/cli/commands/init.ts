@@ -81,6 +81,7 @@ import { symbols } from '../../ui/terminal.js';
 import { readStdin, settingOverrides, tasksOverride, validateCombinations } from '../common.js';
 import { flag, option, type CommandContext } from '../context.js';
 import { attachDashboard, wantsDashboardHandoff } from '../dashboard-handoff.js';
+import { projectPathCommand } from '../project-dashboard-shortcut.js';
 import { liveSnapshot } from '../service-view.js';
 
 /**
@@ -91,6 +92,8 @@ import { liveSnapshot } from '../service-view.js';
 export type InitResult = {
     readonly outcome: 'ready' | 'incomplete' | 'updated-engine' | 'cancelled';
     readonly project?: Project;
+    /** This run created a project configuration rather than repairing existing setup. */
+    readonly newlyInitialized?: boolean;
     /** The (generated or edited) title of a new project, when one was named. */
     readonly title?: string;
     readonly changed: readonly string[];
@@ -1881,7 +1884,7 @@ export async function initializeProject(context: CommandContext, options: { proj
     const readiness = await assessReadiness(project, await loadSettings(project, { env: context.env }), context.env);
     for (const problem of readiness.problems) if (!unresolved.some((item) => item.startsWith(problem.message.slice(0, 30)))) unresolved.push(`${problem.message} → ${problem.action}`);
     const ready = readiness.ready && !unresolved.length;
-    return { outcome: ready ? 'ready' : 'incomplete', project, ...(state.title !== undefined ? { title: state.title } : {}), changed, alreadyReady, unresolved, notes, commit: commitSha, firstTask, publication, synchronization: state.sync?.enabled ?? false };
+    return { outcome: ready ? 'ready' : 'incomplete', project, newlyInitialized: !configBefore, ...(state.title !== undefined ? { title: state.title } : {}), changed, alreadyReady, unresolved, notes, commit: commitSha, firstTask, publication, synchronization: state.sync?.enabled ?? false };
 }
 
 /**
@@ -1926,7 +1929,7 @@ async function startService(context: CommandContext, project: Project): Promise<
 async function registerAndStart(context: CommandContext, result: InitResult): Promise<StartOutcome | undefined> {
     if (!result.project || (result.outcome !== 'ready' && result.outcome !== 'incomplete')) return undefined;
     // Every initialized project is known to this host: the global dashboard lists it even while stopped or incomplete.
-    const known = await ensureKnownProject(result.project, context.env);
+    const known = await ensureKnownProject(result.project, context.env, result.newlyInitialized);
     if (known.problem) context.terminal.write(`${context.terminal.style.warning('Note:')} the project could not be registered for \`ptbk dashboard --global\`: ${known.problem}\n`);
     if (result.outcome !== 'ready') return undefined;
     return flag(context, 'start') === false ? { kind: 'skipped', reason: 'not started (--no-start)' } : await startService(context, result.project);
@@ -1977,14 +1980,15 @@ function renderInitSummary(context: CommandContext, input: { result: InitResult;
           : service?.kind === 'skipped'
             ? service.reason
             : 'not started (setup is incomplete)';
+    const commandFor = (command: 'dashboard' | 'stop' | 'start' | 'init'): string => root && root !== canonicalPath(context.cwd) ? projectPathCommand(command, root, context.env) : `ptbk ${command}`;
     const next: Array<[string, string]> = running
         ? [
-              ['ptbk dashboard', 'watch and control the running agenda'],
-              ['ptbk stop', 'stop the background service'],
+              [commandFor('dashboard'), 'watch and control the running agenda'],
+              [commandFor('stop'), 'stop the background service'],
           ]
         : ready
-          ? [['ptbk start', service?.kind === 'failed' ? 'start the service after fixing the problem above' : 'start the agenda in the background']]
-          : [['ptbk init', 'resume setup after resolving the items above']];
+          ? [[commandFor('start'), service?.kind === 'failed' ? 'start the service after fixing the problem above' : 'start the agenda in the background']]
+          : [[commandFor('init'), 'resume setup after resolving the items above']];
     const first = result.firstTask ? `{${result.firstTask.title}} → Expert (${toProjectRelative(root, result.firstTask.path)})` : undefined;
     const headline = !ready ? 'Setup incomplete' : running ? 'Project ready · agenda running' : 'Setup complete · service not running';
     if (!terminal.pretty) {

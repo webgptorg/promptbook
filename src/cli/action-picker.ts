@@ -4,9 +4,10 @@ import { ENGINE_VERSION } from '../common/version.js';
 import { projectAt, type Project } from '../project/workspace.js';
 import { lookupService, type ServiceLookup } from '../service/control.js';
 import { readHostProjects } from '../service/host-projects.js';
+import type { KnownProject } from '../service/known-projects.js';
 import type { EngineSummary } from '../service/discovery.js';
 import { CANCELLED, selectOne, type Choice } from '../ui/prompts.js';
-import { createTerminalProfile } from '../ui/terminal.js';
+import { createTerminalProfile, type TerminalProfile } from '../ui/terminal.js';
 import { createCommandContext } from './context.js';
 import { renderTopLevelHelp } from './help.js';
 import { parseInvocation } from './parser.js';
@@ -14,11 +15,27 @@ import type { CommandSpec } from './spec.js';
 
 /**
  * Actions offered by bare interactive `ptbk`: one focused lifecycle action, the global dashboard when any project is
- * known, and Help.
+ * known, direct dashboard shortcuts for recent projects, and Help.
  *
  * @private bare-command picker
  */
-export type PickedAction = 'init' | 'start' | 'dashboard' | 'global' | 'help';
+export type PickedAction = 'init' | 'start' | 'dashboard' | 'global' | 'help' | `recent:${string}`;
+
+/** Rolling 24-hour window for initialization shortcuts (not last use). @private bare-command picker */
+const RECENT_INITIALIZATION_MS = 24 * 60 * 60 * 1000;
+
+/** Most recently initialized projects first; ignore unknown/invalid/future dates and the already focused project. @private bare-command picker */
+export async function recentInitializedProjects(known: readonly KnownProject[], currentRoot: string, now = Date.now()): Promise<KnownProject[]> {
+    const recent = known.filter((entry) => {
+        const timestamp = Date.parse(entry.initializedAt ?? '');
+        return entry.projectRoot !== currentRoot && timestamp <= now && timestamp >= now - RECENT_INITIALIZATION_MS;
+    }).sort((a, b) => Date.parse(b.initializedAt!) - Date.parse(a.initializedAt!) || a.projectRoot.localeCompare(b.projectRoot));
+    const existing = await Promise.all(recent.map(async (entry) => {
+        const target = projectAt(entry.projectRoot);
+        return target.root === entry.projectRoot && await pathExists(target.configPath);
+    }));
+    return recent.filter((_, index) => existing[index]);
+}
 
 /**
  * The selected directory's initialization and verified engine ownership, which decide the focused choice.
@@ -52,15 +69,19 @@ export async function bareContext(project: Project): Promise<BareContext> {
 
 /**
  * The choices: the focused action of the directory's state (Initialize project, Start project or Open dashboard),
- * then Open global dashboard when any project is registered on this host (in any state), then Open help. Restart is
+ * then Open global dashboard when any project is registered on this host (in any state), direct recent-project
+ * dashboard shortcuts, then Open help. Restart is
  * never offered here and the three lifecycle actions never appear together.
  *
  * @private bare-command picker
  */
-export function bareChoices(context: Exclude<BareContext, { kind: 'unknown' }>, options: { readonly knownProjects?: number } = {}): readonly [Choice<PickedAction>, ...Choice<PickedAction>[]] {
+export function bareChoices(context: Exclude<BareContext, { kind: 'unknown' }>, options: { readonly knownProjects?: number; readonly recentProjects?: readonly KnownProject[] } = {}): readonly [Choice<PickedAction>, ...Choice<PickedAction>[]] {
     const help: Choice<PickedAction> = { value: 'help', label: 'Open help', description: '`ptbk help`: every command and option' };
     const known = options.knownProjects ?? 0;
-    const rest: Choice<PickedAction>[] = [...(known ? [{ value: 'global' as const, label: 'Open global dashboard', description: `\`ptbk dashboard --global\`: every known project on this host (${known})` }] : []), help];
+    const recent: Choice<PickedAction>[] = (options.recentProjects ?? []).map((entry) => ({
+        value: `recent:${entry.projectRoot}`, label: `Open dashboard: ${entry.projectName}`, description: `Recently initialized · ${entry.projectRoot}`,
+    }));
+    const rest: Choice<PickedAction>[] = [...(known ? [{ value: 'global' as const, label: 'Open global dashboard', description: `\`ptbk dashboard --global\`: every known project on this host (${known})` }] : []), ...recent, help];
     if (context.kind === 'uninitialized') return [{ value: 'init', label: 'Initialize project', description: '`ptbk init`: describe your project and set it up here' }, ...rest];
     if (context.kind === 'stopped') return [{ value: 'start', label: 'Start project', description: '`ptbk start`: run the agenda in the background, then open its dashboard' }, ...rest];
     return [{ value: 'dashboard', label: 'Open dashboard', description: `\`ptbk dashboard\`: watch and control the ${context.state ?? 'running'} engine` }, ...rest];
@@ -89,15 +110,16 @@ function rawOption(argv: readonly string[], name: string): string | undefined {
 
 /**
  * Bare interactive `ptbk`: the focused action of the selected directory's verified state (`--path`, else the current
- * directory), Open global dashboard when the host's registry knows any project, and Open help. Showing or cancelling it
+ * directory), Open global dashboard when the host's registry knows any project, shortcuts to recently initialized
+ * projects, and Open help. Showing or cancelling it
  * changes nothing (the registry is only read). Before acting the
  * state is revalidated, so a concurrent init/start cannot lead to a duplicate engine or a silent initialization; the
  * selection then runs the existing command workflow unchanged (start keeps its dashboard handoff and opt-outs).
  *
  * @private CLI entry point
  */
-export async function runActionPicker(commands: readonly CommandSpec[], options: { readonly argv: readonly string[] }): Promise<number> {
-    const terminal = createTerminalProfile({ raw: false, interactive: true });
+export async function runActionPicker(commands: readonly CommandSpec[], options: { readonly argv: readonly string[]; readonly terminal?: TerminalProfile }): Promise<number> {
+    const terminal = options.terminal ?? createTerminalProfile({ raw: false, interactive: true });
     const path = rawOption(options.argv, 'path');
     const tasks = rawOption(options.argv, 'tasks');
     const project = projectAt(path ?? '.');
@@ -115,7 +137,8 @@ export async function runActionPicker(commands: readonly CommandSpec[], options:
             });
         }
         const host = await readHostProjects();
-        const choices = bareChoices(context, { knownProjects: host.known.length + host.initializing.length });
+        const recent = await recentInitializedProjects(host.known, project.root);
+        const choices = bareChoices(context, { knownProjects: host.known.length + host.initializing.length, recentProjects: recent });
         const picked = await selectOne(terminal, {
             frame: { title: `Promptbook · ptbk ${ENGINE_VERSION}`, step: contextLine(context), guide: { name: 'Expert', activity: 'idle', note: note ?? 'What would you like to do?' } },
             question: 'What do you want to do?',
@@ -134,6 +157,20 @@ export async function runActionPicker(commands: readonly CommandSpec[], options:
             if (invocation.kind !== 'command' || !invocation.spec.run) return EXIT.failure;
             return await invocation.spec.run(createCommandContext({ path: invocation.path, spec: invocation.spec, options: invocation.options, explicit: invocation.explicit, positionals: invocation.positionals, argv }));
         }
+        const target = recent.find((entry) => `recent:${entry.projectRoot}` === picked);
+        if (target) {
+            if (!(await recentInitializedProjects([target], project.root)).length) {
+                note = 'That recent project is no longer available; nothing was done. Choose again.';
+                continue;
+            }
+            // Dashboard uses ordinary verified project selection. Do not forward the launch directory's task source
+            // and never initialize/start a different project implicitly, even if it stopped while the menu was open.
+            const argv = ['dashboard', '--path', target.projectRoot, ...options.argv.filter((token) => token === '--interactive' || token === '--no-terminal-title')];
+            const invocation = parseInvocation(argv, commands);
+            if (invocation.kind !== 'command' || !invocation.spec.run) return EXIT.failure;
+            return await invocation.spec.run(createCommandContext({ path: invocation.path, spec: invocation.spec, options: invocation.options, explicit: invocation.explicit, positionals: invocation.positionals, argv }));
+        }
+        if (picked.startsWith('recent:')) return EXIT.failure;
         // The state may have changed while the menu was open (another terminal initialized or started the project).
         const current = await bareContext(project);
         if (current.kind !== context.kind) {

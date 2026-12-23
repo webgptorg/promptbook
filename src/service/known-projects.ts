@@ -47,6 +47,8 @@ export type KnownProject = {
     readonly projectRoot: string;
     readonly projectName: string;
     readonly registeredAt: string;
+    /** When initialization first created this project; absent for projects only discovered/started by this CLI. */
+    readonly initializedAt?: string;
     readonly updatedAt: string;
     /** Installation of the most recent init/start, used by an explicit Start from the global dashboard. */
     readonly installation?: string;
@@ -99,7 +101,7 @@ export async function readKnownProject(projectRoot: string, env: NodeJS.ProcessE
  *
  * @private known-project registry
  */
-export async function registerKnownProject(project: Project, details: { readonly lastRun?: KnownRun; readonly installation?: string; readonly nodePath?: string } = {}, env: NodeJS.ProcessEnv = process.env): Promise<KnownProject> {
+export async function registerKnownProject(project: Project, details: { readonly lastRun?: KnownRun; readonly installation?: string; readonly nodePath?: string; readonly initialized?: boolean } = {}, env: NodeJS.ProcessEnv = process.env): Promise<KnownProject> {
     const existing = await readKnownProject(project.root, env);
     const now = new Date().toISOString();
     const entry: KnownProject = {
@@ -107,6 +109,7 @@ export async function registerKnownProject(project: Project, details: { readonly
         projectRoot: registryRoot(project.root),
         projectName: project.name,
         registeredAt: existing?.registeredAt ?? now,
+        initializedAt: existing?.initializedAt ?? (details.initialized ? now : undefined),
         updatedAt: now,
         installation: details.installation ?? details.lastRun?.installation ?? existing?.installation ?? ENGINE_ROOT,
         nodePath: details.nodePath ?? existing?.nodePath ?? process.execPath,
@@ -160,9 +163,9 @@ export async function readKnownProjects(env: NodeJS.ProcessEnv = process.env): P
  *
  * @private known-project registry
  */
-export async function ensureKnownProject(project: Project, env: NodeJS.ProcessEnv = process.env): Promise<{ readonly problem?: string }> {
+export async function ensureKnownProject(project: Project, env: NodeJS.ProcessEnv = process.env, initialized = false): Promise<{ readonly problem?: string }> {
     try {
-        await registerKnownProject(project, {}, env);
+        await registerKnownProject(project, { initialized }, env);
         const listed = await readKnownProjects(env);
         const root = registryRoot(project.root);
         if (listed.entries.some((entry) => entry.projectRoot === root)) return {};
