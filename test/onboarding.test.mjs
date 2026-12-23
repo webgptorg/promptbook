@@ -511,6 +511,8 @@ test('the daemon waits without a project, restores a draft, then publishes one a
     assert.equal(linked.engineId, identity.engineId);
     const running = await lookupService(finalProject);
     assert.equal(running.state, 'running');
+    const { readKnownProject } = await import('../dist/service/known-projects.js');
+    assert.ok((await readKnownProject(finalProject.root, env)).initializedAt, 'App publication registers its real path for the recent picker');
     const wallet = await running.client.request('wallet');
     assert.equal(wallet.state, 'ready');
     assert.equal(wallet.recoveryPending, true, 'paired project creation never asks for words');

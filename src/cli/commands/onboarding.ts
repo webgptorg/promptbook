@@ -18,6 +18,7 @@ import { readConcealed } from '../../ui/secret.js';
 import { CANCELLED, composeRich, confirm, inputLine, selectMany, selectOne, wasInterrupted } from '../../ui/prompts.js';
 import { printJson, readStdin } from '../common.js';
 import { flag, option, type CommandContext } from '../context.js';
+import { writeProjectDashboardShortcut } from '../project-dashboard-shortcut.js';
 import { attendedOnboarding, automaticOwnerSetup, ownerAccess, waitForPairedOnboarding } from './connect.js';
 
 /** The write endpoint is private IPC and accepts exactly the same validated response as the App API. */
@@ -262,7 +263,7 @@ export async function prepareOnboarding(context: CommandContext): Promise<number
         if (wantOwner) return await ownerAccess(context, target, json || !context.terminal.interactive);
         const root = target.root;
         if (json) printJson({ engineId: draft.engineId, outcome: 'already-initialized', root });
-        else context.terminal.write('Project already initialized at ' + root + '\n');
+        else writeProjectDashboardShortcut(context, root, 'Project already initialized at');
         return EXIT.success;
     }
     const { lookup, persistence } = await launchOnboarding(project, context.env, flag(context, 'persist'));
@@ -305,7 +306,7 @@ export default async function onboarding(context: CommandContext): Promise<numbe
     if (saved?.step === 'done' && saved.folder) {
         const root = onboardingTarget(project, saved.folder).root;
         if (json) printJson({ engineId: id, step: 'done', root });
-        else context.terminal.write('Initialized at ' + root + '\n');
+        else writeProjectDashboardShortcut(context, root);
         return EXIT.success;
     }
     if (flag(context, 'stop')) {
@@ -339,7 +340,8 @@ export default async function onboarding(context: CommandContext): Promise<numbe
     if (flag(context, 'defer')) await client.request('onboarding-defer');
     if (context.terminal.interactive && !json && !direct && !fromFile && !flag(context, 'defer')) {
         const root = await interact(context, project, client);
-        context.terminal.write(root ? 'Project initialized at ' + root + '\n' : 'Initialization saved. Resume with ptbk onboarding --id ' + id + '.\n');
+        if (root) writeProjectDashboardShortcut(context, root);
+        else context.terminal.write('Initialization saved. Resume with ptbk onboarding --id ' + id + '.\n');
         if (root && context.terminal.prompts) await context.terminal.prompts({ kind: 'complete', frame: { title: projectSetupCopy.name }, question: 'Setup result', completion: { root, ready: true, running: true } });
     } else {
         const view = await client.request<OnboardingView>('onboarding-state');

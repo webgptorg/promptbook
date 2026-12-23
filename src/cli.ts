@@ -23,7 +23,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
             return;
         }
         if (invocation.kind === 'bare') {
-            // Interactive: the two-choice picker of the selected directory; redirected/noninteractive/raw: the technical
+            // Interactive: the selected directory and recent-project picker; redirected/noninteractive/raw: the technical
             // help, without prompting.
             const terminal = createTerminalProfile({ raw: invocation.raw, interactive: invocation.interactive, nonInteractive: invocation.nonInteractive || invocation.raw });
             if (terminal.interactive && terminal.pretty) {

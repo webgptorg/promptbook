@@ -6,6 +6,7 @@ import { runGlobalDashboard } from '../../ui/global-dashboard.js';
 import { selectedProject } from '../common.js';
 import { flag, type CommandContext } from '../context.js';
 import { attachDashboard } from '../dashboard-handoff.js';
+import { projectPathCommand } from '../project-dashboard-shortcut.js';
 import { newProjectFromGlobalDashboard } from './init.js';
 import { onboardingFromDashboard } from './onboarding.js';
 import { delegateToEngine } from '../engine-delegation.js';
@@ -60,11 +61,11 @@ export default async function dashboard(context: CommandContext): Promise<number
             kind: 'not-found',
             project: project.root,
             effect: 'Nothing was started; the dashboard only attaches to an existing service.',
-            next: ['Start the agenda with `ptbk start`, then run `ptbk dashboard` again.', 'See every known project with `ptbk dashboard --global`.'],
+            next: [`Start the agenda with \`${projectPathCommand('start', project.root, context.env)}\`, then run \`${projectPathCommand('dashboard', project.root, context.env)}\` again.`, 'See every known project with `ptbk dashboard --global`.'],
         });
     }
     if (lookup.state === 'unreachable') {
-        throw new PtbkError('The recorded ptbk service does not answer.', { kind: 'technical', project: project.root, reason: lookup.reason, next: ['Run `ptbk status` to inspect it, or `ptbk restart`.'] });
+        throw new PtbkError('The recorded ptbk service does not answer.', { kind: 'technical', project: project.root, reason: lookup.reason, next: [`Run \`${projectPathCommand('status', project.root, context.env)}\` to inspect it, or \`${projectPathCommand('restart', project.root, context.env)}\`.`] });
     }
     return (await attachDashboard(context, project, lookup, context.argv)) || EXIT.success;
 }
