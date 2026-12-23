@@ -126,6 +126,12 @@ jobs:
         run: npm run check:full
       - if: ${{ matrix.shard && !startsWith(matrix.shard, '1/') }}
         run: npm test
+      - name: Real Claude Code installation and stale launcher recovery on Windows
+        if: runner.os == 'Windows' && startsWith(matrix.shard, '1/')
+        timeout-minutes: 8
+        env:
+          PTBK_REAL_WINDOWS_CLAUDE_INSTALL: '1'
+        run: node --test test/windows-claude-install-smoke.test.mjs
       - name: Real browser startup, full interaction, shared pools, Wallet codes and device approval
         # Windows and macOS only: the Linux shards split the suite so Linux is no longer the release's slowest job.
         if: ${{ startsWith(matrix.shard, '1/') && runner.os != 'Linux' }}

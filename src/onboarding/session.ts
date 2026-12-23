@@ -6,7 +6,7 @@ import { verifyHarness, windowsHarnessDetail, type Verification } from './verify
 import { recordHarnessAvailability } from '../harness/availability.js';
 import { kebabIdentifier } from '../common/naming.js';
 import { instanceEnvironment, nativeSetupTool } from '../engine/harnesses.js';
-import { harnessLoginMethods, installHarness } from '../harness/maintenance.js';
+import { harnessLoginMethods, installHarness, needsHarnessInstallation } from '../harness/maintenance.js';
 import { PreparatoryAvailabilityError, proposeProjectName, type PreparatoryCall } from '../harness/preparation.js';
 import { presentHarnessChallenge } from './harness-challenge.js';
 import { harnessPlugin } from '../harness/registry.js';
@@ -726,7 +726,7 @@ export class OnboardingSession {
         let plan = await discover();
         const plugin = harnessPlugin(harnessPluginId(plan.harness))!;
         const context = { projectRoot: this.staging.root, env: this.env, signal };
-        if (!(await plugin.inspect(context)).installed && plugin.npmPackage) {
+        if (needsHarnessInstallation(await plugin.inspect(context)) && plugin.npmPackage) {
             signal.throwIfAborted();
             const install = await installHarness(plugin, context);
             if (install.outcome !== 'installed') throw new Error('The local connection needs ' + plugin.displayName + ' installed on the engine host.');
@@ -768,7 +768,7 @@ export class OnboardingSession {
             const context = api ? harnessContext(plugin, this.staging.root, this.draft.engineId, this.env, signal, api) : native;
             let inspection = await plugin.inspect(context);
             signal.throwIfAborted();
-            if (!inspection.installed && plugin.npmPackage) {
+            if (needsHarnessInstallation(inspection) && plugin.npmPackage) {
                 const result = await install(plugin, native);
                 inspection = await plugin.inspect(context);
                 const failed = result.outcome !== 'installed' || !inspection.installed || inspection.problem === 'unstartable';
