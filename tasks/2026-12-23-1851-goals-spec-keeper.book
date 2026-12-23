@@ -1,4 +1,8 @@
 TASK Goal enquiry: Spec-keeper — 2026-12-23 18:51:26
 GOAL Decide whether Spec-keeper's goals justify new work now, and record any useful tasks.
 TASK AGENT @Spec-keeper
+MODEL harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official
 TASK ORIGIN goal discovery
+TASK NOTE ptbk-router-model: {"selected":"harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official","requirement":"*","explicit":false}
+TASK NOTE Router: The enquiry identifies and schedules future specification work to support the project's agenda.
+TASK PURPOSE SYSTEM
