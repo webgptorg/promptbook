@@ -27,6 +27,8 @@ import type { AppSecurityFacts } from '../connection.js';
 import { decodeBase64Url, encodeBase64Url } from '../encoding.js';
 import { MEMBER_PROFILE_ROUTES } from '../../vendor/member-profile.js';
 import { SCHEDULER_STATUS_CAPABILITY, SCHEDULER_STATUS_ROUTES } from '../../vendor/scheduler-status.js';
+import { EXTERNAL_ACTIVITY_CAPABILITY, EXTERNAL_ACTIVITY_ROUTES } from '../../vendor/external-activity.js';
+import { parseActionViewQuery } from '../../engine/action-impact.js';
 import { PROJECT_BRIEF_ROUTES } from '../../vendor/project-brief.js';
 import { BROWSER_HANDOFF_ROUTES } from '../../vendor/browser-handoff.js';
 import { HARNESS_AVAILABILITY_RESPONSES } from '../../vendor/harness-availability.js';
@@ -378,7 +380,7 @@ export class EngineApi {
     /** The capabilities available at this stage of the engine's lifecycle. */
     private get capabilities(): readonly { readonly id: string; readonly version: number }[] {
         const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : []), ...(this.deps.aiTools?.managementAvailable ? [{ id: 'ai-tool-management', version: 1 }] : [])];
-        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, SCHEDULER_STATUS_CAPABILITY, { id: 'chat-attachments', version: 1 },
+        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, ...(this.deps.agenda.actions ? [EXTERNAL_ACTIVITY_CAPABILITY] : []), SCHEDULER_STATUS_CAPABILITY, { id: 'chat-attachments', version: 1 },
             ...(typeof this.deps.agenda.prioritizeEngineUpdate === 'function' ? [ENGINE_UPDATE_PRIORITY_CAPABILITY] : []),
             ...(this.hasBookEditor ? [{ id: 'book-editor', version: 1 }] : []),
             ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }, ...(this.deps.walletLive.hasDesktop ? [{ id: 'wallet-desktop', version: 1 }] : [])] : []),
@@ -393,7 +395,7 @@ export class EngineApi {
         const transport: ContractTransport = (route, parsed, signal) => this.dispatch(AI_TOOL_ROUTES.find(candidate => candidate.id === route.id) ?? route, parsed, signal, actor, access);
         const handler = createEngineApiHttpHandler(transport);
         const routePath = new URL(request.url).pathname;
-        const additionalRoute = [...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...SCHEDULER_STATUS_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES, ...AI_TOOL_ROUTES.filter(route => route.path === '/ai-tool-management')].find(route =>
+        const additionalRoute = [...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...EXTERNAL_ACTIVITY_ROUTES, ...SCHEDULER_STATUS_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES, ...AI_TOOL_ROUTES.filter(route => route.path === '/ai-tool-management')].find(route =>
             route.method === request.method && routePath === api.ENGINE_API_PREFIX + route.path);
         if (additionalRoute) {
             const bounded = additionalRoute.body ? await boundBody(request, 4_096) : request;
@@ -1516,6 +1518,18 @@ export class EngineApi {
             return ok({ policy, pinnedVersion: null });
         },
         getSecurityOverview: async () => ok(this.security()),
+        // External actions have their own durable audit history, not the generic platform event feed.
+        listExternalActivity: async ({ query }) => {
+            const view = await this.agenda.actions.activity(parseActionViewQuery((name) => query[name]));
+            return ok({ ...view, path: view.path.map(({ kind, value, label }) => ({ kind, scope: value, label })) });
+        },
+        getExternalAction: async ({ query, actor }) => {
+            const detail = await this.agenda.actions.read(String(query.path));
+            const task = detail.links.task && actor.permissions.includes('tasks.read')
+                ? (await this.agenda.taskReadSnapshot()).tasks.find(task => task.source.relativePath === detail.links.task)
+                : undefined;
+            return ok({ ...detail, links: { ...detail.links, ...(task ? { taskId: opaqueIdOf(task.key) } : {}) } });
+        },
         listActivity: async ({ query }) => page([], query),
     };
 }

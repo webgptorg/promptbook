@@ -32,3 +32,5 @@ Use bounded engine-owned readers/calculations and rebuildable ignored `.ptbk/` c
 Show a 1,000-email batch as one important default row, then all 1,000 separate records/outcomes on Enter. Exercise every view, a multi-executor task and no-task operation without double counting. Batch nesting is impossible. Unknown and mixed groups remain visible/incomplete.
 
 Ten grouped impact-0 actions pass cutoff at impact 1 and all members remain inspectable. Ungrouping alone hides subthreshold rows until Show all; source data stays unchanged. Filter failed actions and show a truthful filtered subtotal. Verify all sort modes, 30-day ties, outcome-independent priority and no group rejuvenation by a fresh minor action. Rebuild cache and preserve totals, source records, navigation/selection and honest unavailable evidence. No inspection mutates source or external state.
+
+The signed App negotiates `external-activity@1` and uses the same engine-owned view and detail readers (`GET /api/v1/external-activity` and `GET /api/v1/external-activity/detail`). Both are read-only and require the project-wide `settings.manage` permission. Older Apps ignore the capability.

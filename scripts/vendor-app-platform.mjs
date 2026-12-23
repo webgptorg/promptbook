@@ -62,6 +62,15 @@ const focused = {
             'export const SCHEDULER_STATUS_ROUTES = Object.values(routes);',
         ],
     },
+    '--external-activity-only': {
+        name: 'external-activity',
+        minify: true,
+        source: [
+            "import { EXTERNAL_ACTIVITY_ROUTES as routes } from '../../../packages/engine-api/src/capabilities/external-activity';",
+            'export const EXTERNAL_ACTIVITY_CAPABILITY = routes.listExternalActivity.capability;',
+            'export const EXTERNAL_ACTIVITY_ROUTES = Object.values(routes);',
+        ],
+    },
     '--project-brief-only': {
         name: 'project-brief',
         source: [
