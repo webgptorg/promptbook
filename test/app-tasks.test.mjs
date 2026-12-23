@@ -29,7 +29,7 @@ async function fixture(t) {
     inventory.push({ ref: '{Engine update}', title: 'Engine update', readiness: 'ready', reason: 'Update available', priority: 0, doneCount: 0, source: '', kind: 'engine', purpose: 'system', core: true, executor: 'engine-updater' });
     const books = sources.map((source, index) => ({ name: tasks[index].title, normalized: tasks[index].key, kind: 'task', document: parseBook(source) }));
     books.push({ name: 'Discussion', normalized: 'discussion', kind: 'chat', document: parseBook('CHAT Discussion\nLINK {Child work}\n') });
-    const snapshot = { tasks, inventory, books, active: [], results: [], agents: [{ name: 'Developer', key: 'developer' }], timeZone: 'UTC' };
+    const snapshot = { tasks, inventory, books, active: [], results: [], liveTasks: [], agents: [{ name: 'Developer', key: 'developer' }], timeZone: 'UTC' };
     const agenda = { snapshot: () => ({ project: { name: 'Tasks fixture' }, agents: snapshot.agents }), taskReadSnapshot: async () => snapshot, chatList: async () => [], currentRevision: 0, waitForChange: async () => undefined };
     const api = new EngineApi({ agenda, projectRoot: root, stateDirectory: join(root, 'app'), engineId: () => undefined, hostname: () => 'engine.test', dashboardUrl: () => undefined, security: () => undefined, ui: () => ({}) });
     const actor = { memberId: 'owner', displayName: 'Owner', role: 'owner', permissions: [...ALL_PERMISSIONS], stepUpFresh: true };
@@ -147,4 +147,46 @@ test('App Tasks: an event hints to refetch the changed task without carrying tas
     assert.match(text, /task.changed/);
     assert.match(text, /"state":"active"/);
     assert.ok(!text.includes('Private task explanation'));
+});
+
+test('App Tasks: live progress comes only from the current task work and never invents completion', async t => {
+    const { snapshot, call } = await fixture(t);
+    const item = snapshot.inventory.find(item => item.title === 'Child work');
+    const task = snapshot.tasks.find(task => task.title === item.title);
+    item.readiness = 'active';
+    const work = { key: task.key, phase: 'executing', startedAt: '2026-12-23T12:00:00Z', waiting: false, sessionState: 'working' };
+    snapshot.liveTasks.push(work);
+    const get = async () => (await call(`/tasks/${opaqueIdOf(task.key)}`)).body;
+    assert.deepEqual((await get()).progress, { completed: 0, total: 0, summary: 'Executing · Started 12:00:00 · No activity reported yet' });
+    work.latestActivity = { label: 'Search', at: '2026-12-23T12:01:02Z' };
+    assert.deepEqual((await get()).progress, { completed: 0, total: 0, summary: 'Executing · Last activity: Search at 12:01:02 · Started 12:00:00' });
+    assert.deepEqual((await call('/tasks?state=active')).body.items[0].progress, (await get()).progress);
+    work.sessionState = 'waiting';
+    assert.match((await get()).progress.summary, /^Waiting/);
+    item.readiness = 'done';
+    assert.equal((await get()).progress, null);
+    item.readiness = 'active';
+    snapshot.liveTasks.length = 0;
+    assert.equal((await get()).progress, null, 'a persisted active record is not proof of live work');
+});
+
+test('App Tasks: a new observed activity invalidates the unchanged active task without leaking its contents', async t => {
+    const { snapshot, request } = await fixture(t);
+    const task = snapshot.tasks[0];
+    snapshot.inventory[0].readiness = 'active';
+    const work = { key: task.key, phase: 'executing', startedAt: '2026-12-23T12:00:00Z', waiting: false };
+    snapshot.liveTasks.push(work);
+    const abort = new AbortController();
+    const response = await request('/events', { signal: abort.signal });
+    const reader = response.body.getReader();
+    const pending = reader.read();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    work.latestActivity = { label: 'Shell command', at: '2026-12-23T12:01:00Z' };
+    const chunk = await pending;
+    abort.abort();
+    await reader.cancel();
+    const text = new TextDecoder().decode(chunk.value);
+    assert.match(text, /task.changed/);
+    assert.match(text, /"state":"active"/);
+    assert.ok(!text.includes('Shell command'));
 });

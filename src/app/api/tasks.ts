@@ -51,6 +51,28 @@ function cyclic(from: Definition, target: Definition, snapshot: Snapshot): boole
     return false;
 }
 
+/** Render the actual current phase and latest observed activity, never a guessed completion percentage or a heartbeat. */
+function liveProgress(snapshot: Snapshot, key: string): { completed: number; total: number; summary: string } | null {
+    const live = snapshot.liveTasks?.find(item => item.key === key);
+    if (!live) return null;
+    const time = (at: string): string => new Intl.DateTimeFormat('en-GB', {
+        timeZone: snapshot.timeZone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    }).format(new Date(at));
+    const phases: Partial<Record<typeof live.phase, string>> = {
+        assigning: 'Planning task', executing: 'Executing', repairing: 'Repairing', checking: 'Checking',
+        finalizing: 'Finalizing', committing: 'Committing', synchronizing: 'Synchronizing', learning: 'Learning', discovering: 'Discovering work',
+    };
+    const waiting = live.waiting || live.phase === 'waiting' || live.phase === 'awaiting-user' || live.sessionState === 'waiting' || live.sessionState === 'reconnecting';
+    const phase = waiting ? 'Waiting' : live.sessionState === 'interrupt-requested' ? 'Stopping' :
+        live.sessionState === 'interrupted' ? 'Interrupted' : live.sessionState === 'failed' ? 'Harness failed' : phases[live.phase] ?? live.phase;
+    // Keep the last action explicitly historical; a session that falls quiet does not claim new progress.
+    const activity = live.latestActivity;
+    const summary = activity
+        ? `${phase} · Last activity: ${activity.label} at ${time(activity.at)} · Started ${time(live.startedAt)}`
+        : `${phase} · Started ${time(live.startedAt)} · No activity reported yet`;
+    return { completed: 0, total: 0, summary };
+}
+
 /** Projects the authoritative readiness inventory, preserving its default order and separating definition ownership. */
 async function project(snapshot: Snapshot, id: Id): Promise<TaskView[]> {
     const byKey = new Map(snapshot.tasks.map(task => [task.key, task]));
@@ -89,7 +111,7 @@ async function project(snapshot: Snapshot, id: Id): Promise<TaskView[]> {
             next: ['active', 'ready', 'done', 'cancelled', 'retired'].includes(item.readiness) ? null : item.reason.slice(0, 2048) || null,
             conditions: conditions.slice(0, 100), repeat: task?.repeatMs ? { text: (task.repeatRaw ?? item.repeat ?? `${task.repeatMs / 1000}s`).slice(0, 128), intervalSeconds: Math.max(1, Math.floor(task.repeatMs / 1000)) } : null,
             notBefore: task?.after === undefined ? null : new Date(task.after).toISOString(), dueAt: timestamp(task?.due, snapshot.timeZone),
-            nextAt: timestamp(item.until, snapshot.timeZone), progress: null,
+            nextAt: timestamp(item.until, snapshot.timeZone), progress: item.readiness === 'active' ? liveProgress(snapshot, task?.key ?? key) : null,
             parent: task?.parent ? reference(task.parent, snapshot, id) : null, dependsOn,
             origin: originText || kind === 'engine' ? { kind: originKind, chatId: originBook?.kind === 'chat' ? originBook.name : null, taskId: originTask ? id(originTask.key) : null, text: originText?.slice(0, 512) ?? null } : null,
             doneCount: item.doneCount, lastDoneAt: timestamp(item.lastDone, snapshot.timeZone), reopened: task?.reopened ?? false,

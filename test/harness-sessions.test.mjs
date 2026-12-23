@@ -32,6 +32,23 @@ async function control(project, method, params = {}) {
     return await new ControlClient(projectAt(project), record).request(method, params, 60_000);
 }
 
+test('live activity is display-safe, observes tool categories, and resets for each turn', () => {
+    const { sessions } = inventory();
+    const opened = sessions.open(chatSession());
+    sessions.turnStarted(opened.key);
+    sessions.observe(opened.key, { type: 'activity', tool: 'shell', detail: 'secret argument', text: 'secret argument' });
+    const activity = sessions.byKey(opened.key).latestActivity;
+    assert.equal(activity.label, 'Shell command');
+    assert.ok(Number.isFinite(Date.parse(activity.at)));
+    assert.ok(!JSON.stringify(activity).includes('secret'));
+    sessions.observe(opened.key, { type: 'reasoning', text: 'hidden thoughts' });
+    assert.deepEqual(sessions.byKey(opened.key).latestActivity, activity);
+    sessions.observe(opened.key, { type: 'files', paths: ['secret path'] });
+    assert.equal(sessions.byKey(opened.key).latestActivity.label, 'Files changed');
+    sessions.turnStarted(opened.key);
+    assert.equal(sessions.byKey(opened.key).latestActivity, undefined);
+});
+
 test('a session is distinct from its turns: a finished turn leaves it idle, and a helper session ends with its turn', () => {
     const { sessions } = inventory();
     const opened = sessions.open(chatSession());
