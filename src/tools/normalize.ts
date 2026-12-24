@@ -1,3 +1,4 @@
+import { integrationRecord, INTEGRATION_FIELDS } from '../integrations/config.js';
 import { KEBAB_IDENTIFIER, kebabIdentifier, matchEnum, matchProperty } from '../common/naming.js';
 import { parseEnvironmentReference } from './environment.js';
 import {
@@ -195,6 +196,13 @@ export function parseTools(raw: unknown): ParsedTools {
         else if (resolvedType === 'HARNESS' && variant) record = parseHarnessFields(entry, location, pending, problems, { name, isEnabled, variant: variant as HarnessToolRecord['variant'] });
         else if (resolvedType === 'INFERENCE_RUNTIME' && variant) record = parseRuntimeFields(entry, location, problems, { name, isEnabled, variant: variant as InferenceRuntimeToolRecord['variant'] });
         else if (resolvedType === 'COMPUTER_CONTROL' && variant && name) record = { type: 'COMPUTER_CONTROL', variant: 'NATIVE', name, isEnabled, ...(typeof entry.description === 'string' ? { description: entry.description } : {}) };
+        else if ((resolvedType === 'MCP' || resolvedType === 'SKILL') && name && variant) {
+            try {
+                record = integrationRecord({ ...entry, type: resolvedType, variant }, name, isEnabled);
+            } catch (error) {
+                problems.push({ location, message: (error as Error).message, severity: 'error' });
+            }
+        }
         corrections.push(...pending);
         if (name && record) {
             entry.name = name;
@@ -460,6 +468,8 @@ export function serializeTool(record: ToolRecord, previous?: Readonly<Record<str
         if (record.inferenceRuntime !== undefined) result.inferenceRuntime = record.inferenceRuntime;
     } else if (record.type === 'INFERENCE_RUNTIME') {
         if (record.endpoint !== undefined) result.endpoint = record.endpoint;
+    } else if (record.type === 'MCP' || record.type === 'SKILL') {
+        for (const key of INTEGRATION_FIELDS) if (record[key] !== undefined) result[key] = record[key];
     }
     for (const [key, value] of Object.entries(previous ?? {})) {
         if (!known.includes(key) && !matchProperty(key, known)) result[key] = value;

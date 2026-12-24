@@ -197,6 +197,29 @@ test('UI loader serving: listed files only, SPA fallback for documents, cache he
     assert.equal(status.releaseLogIndex, 42);
 });
 
+test('UI release publication and installation are independent and survive a restart', async (t) => {
+    const directory = await temporaryDirectory(t, 'ptbk release metadata');
+    const { env, active } = await installedBundle(directory, { 'index.html': '<!doctype html>v1' });
+    const loader = await UiLoader.create({ directory, env });
+    await loader.start();
+    t.after(() => loader.stop());
+    assert.equal(loader.status('').commit, active.manifest.commit);
+    assert.equal(loader.status('').publishedAt, null);
+    assert.equal(loader.status('').installedAt, null);
+    const publishedAt = '2026-10-01T10:00:00.000Z';
+    const entry = { version: active.version, commit: active.manifest.commit, publishedAt, artifacts: [{ kind: 'ui', sha256: active.sha256 }] };
+    await loader.act(active.version, { kind: 'not-newer', entry: { ...entry, commit: 'b'.repeat(40) } }, 42);
+    assert.equal(loader.status('').publishedAt, null, 'a different commit must never supply metadata');
+    await loader.act(active.version, { kind: 'not-newer', entry }, 42);
+    assert.equal(loader.status('').publishedAt, publishedAt);
+    assert.equal(loader.status('').installedAt, null, 'a check does not manufacture an install date');
+    const restarted = await UiLoader.create({ directory, env });
+    await restarted.start();
+    t.after(() => restarted.stop());
+    assert.equal(restarted.status('').publishedAt, publishedAt);
+    assert.equal(restarted.status('').installedAt, null);
+});
+
 test('UI loader integrity: a file changed on disk is never served, and a damaged bundle is dropped at startup', async (t) => {
     const directory = await temporaryDirectory(t, 'ptbk ui tamper');
     const bundle = await installedBundle(directory, { 'index.html': '<!doctype html>v1', 'app.js': 'ok' });

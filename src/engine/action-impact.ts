@@ -96,11 +96,11 @@ export type ActionTotals = {
 export function actionTotals(actions: readonly ActionSummary[], nowMs: number, unfiltered = actions.length): ActionTotals {
     const impacts: number[] = [];
     const priorities: number[] = [];
-    const outcomes: Record<string, number> = {};
+    const outcomes = new Map<string, number>();
     let latest = Number.NEGATIVE_INFINITY;
     let latestAt: string | undefined;
     for (const action of actions) {
-        outcomes[action.outcome] = (outcomes[action.outcome] ?? 0) + 1;
+        outcomes.set(action.outcome, (outcomes.get(action.outcome) ?? 0) + 1);
         const at = action.at ? Date.parse(action.at) : Number.NaN;
         if (action.impact !== undefined) {
             impacts.push(action.impact);
@@ -117,7 +117,7 @@ export function actionTotals(actions: readonly ActionSummary[], nowMs: number, u
     const unknown = actions.length - impacts.length;
     const filtered = actions.length < unfiltered;
     const incomplete = unknown > 0;
-    return { count: actions.length, known: impacts.length, unknown, ...(impact === undefined ? {} : { impact }), incomplete, ...(priority === undefined ? {} : { priority }), ...(latestAt ? { latestAt } : {}), outcomes, unfiltered, filtered, display: formatImpact({ ...(impact === undefined ? {} : { impact }), unknown, incomplete, filtered }) };
+    return { count: actions.length, known: impacts.length, unknown, ...(impact === undefined ? {} : { impact }), incomplete, ...(priority === undefined ? {} : { priority }), ...(latestAt ? { latestAt } : {}), outcomes: Object.fromEntries(outcomes), unfiltered, filtered, display: formatImpact({ ...(impact === undefined ? {} : { impact }), unknown, incomplete, filtered }) };
 }
 
 /**
@@ -287,7 +287,7 @@ function compareRows(sort: ActionSort): (a: ActionRow, b: ActionRow) => number {
  * Whether a row passes the cutoff. Unknown is not zero, so a row with unknown members stays visible.
  */
 function passesCutoff(row: ActionRow, cutoff: number): boolean {
-    return row.totals.unknown > 0 || (row.totals.impact !== undefined && row.totals.impact >= cutoff - SCORE_EPSILON);
+    return (row.totals.outcomes['planned'] ?? 0) > 0 || (row.totals.outcomes['in-progress'] ?? 0) > 0 || row.totals.unknown > 0 || (row.totals.impact !== undefined && row.totals.impact >= cutoff - SCORE_EPSILON);
 }
 
 /**

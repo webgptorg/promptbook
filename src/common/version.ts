@@ -38,6 +38,12 @@ function readEngineManifest(): EngineManifest {
 export const ENGINE_VERSION: string = readEngineManifest().version;
 
 /**
+ * Source revision of a packaged engine, sealed by the release build. Development builds are not published releases.
+ * @private internal engine identity
+ */
+export const ENGINE_BUILD_COMMIT: string | null = null;
+
+/**
  * How the running engine was installed.
  *
  * - `local`: inside a project's `node_modules`

@@ -44,6 +44,10 @@ A reference can point from **any Book kind to any other** through LINK or approp
 
 Specific commitments impose additional semantics: FROM requires an agent or supported system agent parent; TEAM describes consultation; TASK AGENT assigns an agent; TASK PARENT/TASK DEPENDS ON require a task; CHAT MEMBER chooses a participant. Literal examples, Markdown code blocks, incidental email addresses and malformed text must not be treated as active relationships.
 
+### Integration references
+
+In [USE](commitments/use.md), [SKILL](commitments/skill.md) and their typed forms, the leading reference selects a project integration. [SKILL MCP](commitments/skill-mcp.md) takes a second reference for the remote skill. These references share the spelling and normalization of Book references. Their targets belong to the integration catalogue, so they create no edge to a same-named Book. Ordinary references in accompanying instructions retain their meaning.
+
 ## Examples
 
 ```book

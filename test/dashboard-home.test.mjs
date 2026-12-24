@@ -473,3 +473,15 @@ test('rich Chatter brief renders Markdown and passive Book references in the CLI
     const unsafe = renderBriefMarkdown('Daily update\x1b]52;c;c2VjcmV0\x07 ready.\x1b[2J', ansi, false, 80);
     assert.deepEqual(unsafe, ['Daily update ready.']);
 });
+
+test('Integration requests direct owners to the CLI while optional imports remain a passive hint', () => {
+    const terminalView = terminal(120, 40);
+    const waiting = snapshot({ integrationAttention: { count: 1, key: 'revision', imports: [] } });
+    assert.equal(tileAttention(waiting, 'tools')?.key, 'integrations:revision');
+    assert.match(tileLines(waiting, 'tools', terminalView, 0).join('\n'), /ptbk integration list/);
+    assert.match(renderStatusRaw(waiting), /NEEDS YOUR ATTENTION \(1\)\n- 1 integration request/);
+    assert.match(renderStatusPretty(waiting, terminalView).map(stripAnsi).join('\n'), /ptbk integration list/);
+    const detected = snapshot({ integrationAttention: { count: 0, key: 'empty', imports: ['cursor'] } });
+    assert.equal(tileAttention(detected, 'tools'), undefined);
+    assert.match(tileLines(detected, 'tools', terminalView, 0).join('\n'), /Import available from cursor/);
+});

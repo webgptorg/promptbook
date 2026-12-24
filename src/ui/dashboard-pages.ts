@@ -16,6 +16,7 @@ import {
     sessionRowLine,
     healthDetailLines,
     healthPauseReasons,
+    integrationHint,
     lifecycleActions,
     lifecycleExplanation,
     pauseReasonLines,
@@ -226,7 +227,7 @@ export const lastActionView: { grouping: ActionGrouping; sort: ActionSort; showA
  *
  * @private terminal dashboard pages
  */
-export const ACTION_OUTCOME_FILTERS = ['failed', 'uncertain', 'pending', 'partial', 'success', 'not-performed'] as const;
+export const ACTION_OUTCOME_FILTERS = ['planned', 'in-progress', 'failed', 'uncertain', 'pending', 'partial', 'success', 'not-performed'] as const;
 
 /**
  * Names of the log's views in words.
@@ -712,6 +713,8 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
             const body: string[] = [];
             body.push(...items.map((item, index) => `${choice(index)} ${toolRow(item, style)}`));
             if (!items.length) body.push(style.muted('No tools are configured; press N to add one.'));
+            const hint = integrationHint(snapshot);
+            if (hint) body.push(snapshot.integrationAttention?.count ? style.warning(hint) : style.muted(hint));
             if (snapshot.tools?.waiting) body.push('', style.warning(`New work waits for tools: ${snapshot.tools.waiting.reason}`), `  ${snapshot.tools.waiting.action}`);
             for (const problem of snapshot.tools?.problems ?? []) body.push(style.warning(`Problem: ${problem}`));
             const focused = items[page.focus];

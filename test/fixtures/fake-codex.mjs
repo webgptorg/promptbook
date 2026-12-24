@@ -519,6 +519,16 @@ async function main() {
             writeFileSync(join(process.cwd(), tasksDirectory, 'zz-follow-up-two.book'), `TASK ${second}\nGOAL Copied definition.\nTASK AGENT @Developer\n`);
             written.push(join(process.cwd(), tasksDirectory, 'zz-follow-up-one.book'), join(process.cwd(), tasksDirectory, 'zz-follow-up-two.book'));
         }
+        if (prompt.includes('VERIFY_PROJECT_INTEGRATIONS')) {
+            const sources = JSON.parse(await callTool('integration_search', {}));
+            const skill = sources.find(entry => entry.kind === 'skill' && entry.preferred);
+            const server = sources.find(entry => entry.kind === 'stdio' && entry.preferred);
+            const guide = JSON.parse(await callTool('integration_call', { integration: skill.integration, action: 'skill' }));
+            const response = await callTool('integration_call', { integration: server.integration, action: 'tool', name: 'read_total', args: {} });
+            const evidence = join(process.cwd(), 'output', 'integration.json');
+            writeFileSync(evidence, JSON.stringify([guide.instructions, response]));
+            written.push(evidence);
+        }
         if (prompt.includes('LIST_BROWSERS')) {
             writeFileSync(join(process.cwd(), 'output', 'browsers.txt'), `${await callTool('browser_list', {})}\n`);
             written.push(join(process.cwd(), 'output', 'browsers.txt'));

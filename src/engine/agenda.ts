@@ -1,3 +1,4 @@
+import { ProjectIntegrationService } from '../integrations/project.js';
 import type { BrowserHandoffView, BrowserHandoffWork } from '../browser/handoffs.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { uiTrustDescription } from '../app/build.js';
@@ -620,6 +621,8 @@ export class Agenda {
     private readonly health?: HealthSubEngine;
     /** The project's Wallet sub-engine (encrypted website logins, protected login requests). */
     public readonly wallet: WalletSubEngine;
+    /** Project-specific outbound services and portable skills. */
+    public readonly integrations: ProjectIntegrationService;
     /** Durable audit of external task actions (`actions/<task-file-basename>/`), independent of traces. */
     public readonly actions: ActionLog;
     /** The engine-owned self-update system task (low priority; it runs only when this engine has free hands). */
@@ -743,6 +746,12 @@ export class Agenda {
             log: (text, level) => this.log(text, level),
             ...(options.walletLoginContext ? { loginContext: options.walletLoginContext } : {}),
             ...(options.walletCodeTools ? { findLoginCode: async (request) => await this.findWalletTestCode(request, options.walletCodeTools!) } : {}),
+        });
+        this.integrations = new ProjectIntegrationService({
+            root: options.project.root, env: options.env, wallet: this.wallet.integration,
+            records: () => this.settings?.tools ?? [],
+            write: (request, expected) => this.toolOperation(request, expected),
+            changed: () => { this.touch(); this.wake(); },
         });
         this.updater = new EngineUpdater({
             project: options.project,
@@ -945,6 +954,7 @@ export class Agenda {
         }
         // Desktop Files batches resume their persistence (never the user operation); an interrupted one waits for review.
         await this.desktopFiles.recover().catch((error: unknown) => this.log(`The desktop Files journal could not be read: ${errorMessage(error)}`, 'warning'));
+        await this.actions.settleInterrupted().catch(() => undefined);
         await this.actions.refresh().catch(() => undefined);
         await this.actions.prune().catch(() => undefined);
         const report = await this.state.readReport().catch(() => undefined);
@@ -3001,6 +3011,8 @@ export class Agenda {
                   };
               })
             : [];
+        const integrationIds = this.settings ? this.integrations.attentionIds() : [];
+        const importSources = this.settings ? this.integrations.importSources() : [];
         const snapshot: ServiceSnapshot = {
             revision: this.revision,
             observedAt: new Date().toISOString(),
@@ -3036,6 +3048,11 @@ export class Agenda {
             files: this.desktopFiles.view(),
             health: this.health?.view(),
             wallet: this.wallet.view(),
+            ...(integrationIds.length || importSources.length ? { integrationAttention: {
+                count: integrationIds.length,
+                key: createHash('sha256').update(JSON.stringify(integrationIds)).digest('hex').slice(0, 16),
+                imports: importSources,
+            } } : {}),
             ...(this.actions.view ? { actions: this.actions.view } : {}),
             report: this.reportSnapshot(),
             ...(this.lastCommit ? { history: { last: this.lastCommit } } : {}),
@@ -3279,6 +3296,7 @@ export class Agenda {
         if (!this.pauseActive || !this.settings) return;
         try {
             this.catalog = await AgentCatalog.load(this.options.project.root, setting<string>(this.settings, 'paths.agents'), setting<string>(this.settings, 'paths.tasks'));
+            await this.integrations.index(this.catalog).catch(() => this.logOnce('Integration preferences could not be indexed.', 'warning'));
             await this.evaluate();
             this.touch();
         } catch (error) {
@@ -3296,6 +3314,7 @@ export class Agenda {
         this.settings = loaded;
         this.sync.refresh();
         this.catalog = await AgentCatalog.load(this.options.project.root, setting<string>(loaded, 'paths.agents'), setting<string>(loaded, 'paths.tasks'));
+        await this.integrations.index(this.catalog).catch(() => this.logOnce('Integration preferences could not be indexed.', 'warning'));
         await this.refreshTools(initial || this.waitView?.kind === 'tools');
         const gitInfo = await inspectGit(this.options.project.root);
         this.repositoryRoot = gitInfo.state === 'repository' ? gitInfo.root : undefined;
@@ -4231,12 +4250,13 @@ export class Agenda {
                 // Engine-authored files and every file another run owns are never attributed to this run.
                 excludedPaths: () => new Set([...this.authoredPaths, ...this.ownership.heldByOthers(unit.owner)]),
                 extraTools: (context) => [
+                    ...this.integrations.tools({ ...context, task: task.source.relativePath }),
                     // External mutations are recorded durably by the engine, whatever trace policy applies.
                     ...this.actions.tools({ taskName: task.title, source: task.source.relativePath, occurrence: context.occurrence, agent: context.agent, attempt: context.attempt, trace: context.trace.relativeDirectory, ...(context.methodology ? { methodology: context.methodology } : {}) }, { session: () => (unit.owner ? this.sessions.byKey(`task:${unit.owner}`)?.handle : undefined) }),
                     ...(this.options.extraTools?.(task, { ...context, work: unit.browserWork }) ?? []),
                 ],
                 actionContext: async () => await this.actions.taskContext(task.source.relativePath).catch(() => undefined),
-                walletAction: (id) => this.wallet.action(id),
+                walletAction: (id) => this.waitAction(id),
                 finalizeEvidence: this.options.finalizeEvidence ? async (trace) => await this.options.finalizeEvidence!(task, trace) : undefined,
                 beforeCommit: async () => void (await this.sync.request('pre-commit')),
                 attribute: async (changed, evidence) => await this.attributeChanges(unit, label, changed, evidence.reported),
@@ -5943,7 +5963,7 @@ export class Agenda {
      * a stopped project's CLI, with the in-use set of active work, the Git lock and synchronization attempts. The new
      * inventory is effective at once, also for the task running now.
      */
-    public async toolOperation(request: ToolOperationRequest, expectedTool?: HarnessToolRecord): Promise<ToolOperationOutcome> {
+    public async toolOperation(request: ToolOperationRequest, expectedTool?: ToolRecord): Promise<ToolOperationOutcome> {
         const configPath = this.options.project.configPath;
         // Never attribute the configuration write to the active task while it is being committed separately.
         const alreadyAuthored = this.authoredPaths.has(configPath);
@@ -6319,9 +6339,14 @@ export class Agenda {
         return record.phase === 'awaiting-user' && Boolean(record.waitingBrowser && !this.options.browserHandoffs?.wait(record.waitingBrowser)?.ready);
     }
 
+    /** Both owner decisions and Wallet requests use the same durable task checkpoint. */
+    private waitAction(id: string): ReturnType<WalletSubEngine['action']> {
+        return this.integrations.action(id) ?? this.wallet.action(id);
+    }
+
     /** Whether a run waits for a Wallet login request that is still pending (an unknown request never blocks). */
     private walletPending(record: ActiveRecord): boolean {
-        return record.phase === 'awaiting-user' && Boolean(record.waitingWallet) && this.wallet.action(record.waitingWallet!)?.state === 'pending';
+        return record.phase === 'awaiting-user' && Boolean(record.waitingWallet) && this.waitAction(record.waitingWallet!)?.state === 'pending';
     }
 
     /**
@@ -6335,15 +6360,15 @@ export class Agenda {
         await this.state.park(parked);
         await (await TaskTrace.open(this.options.project, { name: record.taskTitle, source: record.sourcePath })).event('checkpointed', { phase: record.phase, chat: record.waitingChat ?? record.recoveryChat, ...(record.waitingWallet ? { wallet: record.waitingWallet } : {}), ...(record.waitingBrowser ? { browserHandoff: record.waitingBrowser } : {}), ...(record.waitingTasks ? { tasks: record.waitingTasks } : {}), ownedFiles: parked.ownedFiles ?? [] });
         const kept = parked.ownedFiles?.length ? ` It keeps its changes in ${parked.ownedFiles.slice(0, 4).join(', ')}${parked.ownedFiles.length > 4 ? ', …' : ''}; other work on those files waits.` : '';
-        const waiting = record.waitingWallet ? this.wallet.action(record.waitingWallet) : undefined;
-        const needed = `${waiting?.problem === 'code' ? 'a one-time code' : 'a login'}${waiting?.origin ? ` for ${waiting.origin}` : ''}`;
+        const waiting = record.waitingWallet ? this.waitAction(record.waitingWallet) : undefined;
+        const needed = `${waiting?.integration ? 'integration access' : waiting?.problem === 'code' ? 'a one-time code' : 'a login'}${waiting?.origin ? ` for ${waiting.origin}` : ''}`;
         const until =
             record.phase === 'awaiting-task'
                 ? `its prerequisite ${(record.waitingTasks ?? []).map((name) => `{${name}}`).join(', ')} is completed (no reply is needed)`
                 : record.waitingBrowser
                   ? 'the browser handoff is resolved explicitly'
                   : record.waitingWallet
-                  ? `${needed} is ${waiting?.problem === 'code' ? 'entered' : 'added'} in the Wallet (protected input, never in a chat)`
+                  ? waiting?.integration ? 'the owner resolves the request in project integrations' : `${needed} is ${waiting?.problem === 'code' ? 'entered' : 'added'} in the Wallet (protected input, never in a chat)`
                   : `you reply in {${record.waitingChat ?? record.recoveryChat}}`;
         this.log(`"${record.taskTitle}" is checkpointed until ${until}; independent work continues.${kept}`);
         return true;
@@ -6428,16 +6453,16 @@ export class Agenda {
             if (this.walletPending(record) || this.browserHandoffPending(record)) continue;
             const browserFeedback = record.waitingBrowser ? this.options.browserHandoffs?.wait(record.waitingBrowser)?.feedback : undefined;
             const preSnapshot = await this.resumedPreSnapshot(record);
-            const wallet = record.waitingWallet ? this.wallet.action(record.waitingWallet) : undefined;
+            const wallet = record.waitingWallet ? this.waitAction(record.waitingWallet) : undefined;
             // The waiting agent learns truthfully how its Wallet request ended: a rejection is never a sign-in.
-            const walletFeedback =
+            const walletFeedback = wallet?.feedback ?? (
                 wallet?.state === 'dismissed'
                     ? `The owner rejected the Wallet request for ${wallet.origin}: nothing was provided and it will not be asked again for this task. You are not signed in. Continue with another authorized route that does not need it, or report the task as blocked by this unmet prerequisite.`
                     : wallet?.state === 'resolved' && wallet.resolvedBy === 'manual'
                       ? `The owner signed in to ${wallet.origin} manually in a tab of the project browser and handed it back. While they had it, the tab may have changed: check its current page and state against your latest instructions, verify the access you need, then continue (the browser session is signed in; do not sign in again unless the site asks).`
                       : wallet?.state === 'resolved'
                         ? `The owner completed the Wallet request for ${wallet.origin}. Saved input is not yet a verified sign-in: open the page again and call wallet_login, then verify the access you need.`
-                        : undefined;
+                        : undefined);
             await this.state.unpark({ ...record, preSnapshot, instanceId: this.options.instanceId, ...(browserFeedback || walletFeedback ? { feedback: browserFeedback ?? walletFeedback } : {}) });
             if (record.waitingBrowser) this.log('Resuming ' + record.taskTitle + ': its browser handoff was resolved.');
             else this.log(record.waitingWallet ? `Resuming "${record.taskTitle}": its Wallet request was ${wallet?.state === 'dismissed' ? 'rejected' : 'settled'}.` : `Resuming "${record.taskTitle}" after your reply${chat ? ` in {${chat}}` : ''}.`);

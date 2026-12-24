@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { ENGINE_VERSION } from '../dist/common/version.js';
+import { registryPublicationTime } from '../dist/project/release-metadata.js';
 import { UiLoader } from '../dist/app/web/ui-loader.js';
 import { EngineApi } from '../dist/app/api/engine-api.js';
 import { AccessStore, ALL_PERMISSIONS, DESKTOP_OWNER } from '../dist/app/web/access.js';
@@ -19,6 +21,14 @@ async function fixture(t, policy = {kind:'auto'}) {
     t.after(() => loader.stop());
     return {directory,loader,checks:() => checks};
 }
+
+test('npm release metadata refers to the current exact version, not package modification time or latest', () => {
+    const times = JSON.stringify({ '1.0.0-1': '2026-10-01T10:00:00Z', '1.0.0-2': '2026-10-10T10:00:00Z', modified: '2026-10-12T10:00:00Z' });
+    assert.equal(registryPublicationTime(times, '1.0.0-1'), '2026-10-01T10:00:00.000Z');
+    assert.equal(registryPublicationTime(times, '1.0.0-3'), undefined);
+    assert.equal(registryPublicationTime('not JSON', '1.0.0-1'), undefined);
+    assert.equal(registryPublicationTime(JSON.stringify({ '1.0.0-1': 'yesterday' }), '1.0.0-1'), undefined);
+});
 
 test('UP-01/02: actual periodic deadlines advance and a thrown check cannot disable the next interval', async t => {
     const {loader,checks} = await fixture(t);
@@ -143,6 +153,12 @@ test('the browser sees a queued engine release and can raise its priority indepe
         return await response.json();
     };
     assert.equal((await read('/security')).update.checkedAt, null);
+    assert.equal((await read('/security')).engine.installedAt, null);
+    update = { ...update, lastOutcome: { outcome: 'verified', from: '0.1.0', to: ENGINE_VERSION, at } };
+    assert.equal((await read('/security')).engine.installedAt, at);
+    update = { ...update, lastOutcome: { ...update.lastOutcome, to: '0.1.0' } };
+    assert.equal((await read('/security')).engine.installedAt, null);
+    delete update.lastOutcome;
     const capabilities = (await read('/engine')).capabilities;
     assert.ok(capabilities.some(({ id, version }) => id === 'engine-update-priority' && version === 1));
     assert.ok(!capabilities.some(({ id }) => id === 'updates'));

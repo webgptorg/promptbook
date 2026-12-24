@@ -1,4 +1,4 @@
-import { copyFile, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { PtbkError, errorMessage } from '../common/errors.js';
 import { ensureDirectory, isPathInside, pathExists, readJsonIfExists, writeJsonAtomic } from '../common/fs.js';
@@ -82,6 +82,12 @@ export type ActionIntent = {
     readonly target?: string;
     /** What is sent or changed (redacted). */
     readonly content?: string;
+    /** Immutable, self-contained intended external effect; the means of execution never belongs here. */
+    readonly brief?: string;
+    /** Append-only, redacted descriptions of execution attempts and their observed results. */
+    readonly execution?: readonly string[];
+    /** Previously saved methodology when resuming a planned card on another host. */
+    readonly savedMethodology?: readonly string[];
     /** The logical action's own time: what ages it, unchanged by later reconciliation. */
     readonly startedAt: string;
     /** Contextual estimate of the consequence if the action succeeds; `unknown` is different from impact 0. */
@@ -127,6 +133,8 @@ export type ActionSummary = {
     readonly account?: string;
     readonly target?: string;
     readonly outcome: string;
+    /** Bounded preview of the immutable intent, not the execution method. */
+    readonly brief?: string;
     /** The logical action's own time (what ages it); a record from before this field gives its last update. */
     readonly at?: string;
     /** Latest change of the record, e.g. a reconciliation. */
@@ -194,7 +202,7 @@ const INDEX_SAVE_MS = 5_000;
 /**
  * Version of the summary index; a change of the parsed fields invalidates every saved summary.
  */
-const INDEX_VERSION = 2;
+const INDEX_VERSION = 4;
 
 /**
  * Subdirectory of durable copies of the methodologies evaluations relied on. Their `.book.txt` name keeps every Book
@@ -233,6 +241,10 @@ export type ActionLinks = { readonly task?: string; readonly evidence?: string; 
 export type ActionDetail = {
     readonly summary: ActionSummary;
     readonly content: string;
+    /** Full intended effect and separate execution history, absent for legacy records. */
+    readonly brief?: string;
+    readonly intendedContent?: string;
+    readonly execution?: string;
     readonly links: ActionLinks;
     /** Why this estimate fits the context. */
     readonly impactReason?: string;
@@ -379,6 +391,55 @@ export class ActionLog {
         return { impact: value, ...(reason ? { reason } : {}) };
     }
 
+    /** Creates the durable card during planning, before choosing a connector/browser or making an external request. */
+    public async plan(subject: ActionSubject, input: Readonly<Record<string, unknown>>): Promise<ToolResult & { readonly card?: { readonly id: string; readonly path: string } }> {
+        return await this.serial.run(async () => {
+            const operation = this.text(input.operation);
+            const service = this.text(input.service);
+            const brief = this.text(input.brief, true);
+            const estimate = this.estimate(input);
+            if (estimate.problem) return { text: estimate.problem, isError: true };
+            if (!operation || !service || !brief) return { text: 'operation, destination service and a concrete, self-contained brief are required. Include the intended account, target and exact content/change when applicable, but no credentials.', isError: true };
+            const intent: ActionIntent = {
+                version: 1, id: newActionId(), subject, operation, service, brief,
+                account: this.text(input.account), target: this.text(input.target), content: this.text(input.content, true),
+                startedAt: this.now(), impact: estimate.impact ?? 'unknown', impactReason: estimate.reason,
+                ...this.relations(input), attempts: 0, awaiting: false, execution: [], history: [`${this.now()} — external effect planned`], closed: false,
+            };
+            const path = await this.allocate(intent);
+            const saved = { ...intent, record: path };
+            await this.saveIntent(saved);
+            const snapshots = await this.write(saved);
+            await this.persist(path, saved, snapshots);
+            return { card: { id: saved.id, path }, text: `Planned ${path} (id ${saved.id}). The intended effect is fixed. Before each actual attempt call begin_external_action with this id and the execution method; report its result with record_external_action. If the intended effect changes, close this plan as not-performed and create a new related plan.` };
+        });
+    }
+
+    /** Resumes a new-format card whose local runtime state was removed or belongs to another host. */
+    private async restoreCard(id: string, subject: ActionSubject): Promise<ActionIntent | undefined> {
+        const path = await this.locate(id);
+        if (!path) return undefined;
+        const raw = await readFile(resolve(this.options.project.root, path), 'utf8').catch(() => undefined);
+        if (raw === undefined) return undefined;
+        const content = this.redact(raw);
+        const brief = /^- \*\*Card format:\*\* 1$/m.test(content.split('\n## ')[0] ?? '') ? quotedSection(content, 'Intended external effect') : undefined;
+        if (brief === undefined) return undefined;
+        const summary = parseActionRecord(path, content);
+        const outcome = OUTCOMES.find(value => value === summary.outcome);
+        const savedMethodology = sectionOf(content, 'Impact').split(/\r?\n/).filter(line => line.startsWith('- ')).map(line => line.slice(2));
+        return {
+            version: 1, id, subject: { ...subject, taskName: summary.taskName ?? '', source: summary.source ?? '', agent: summary.agent ?? '', trace: summary.evidence ?? '', system: summary.system, session: summary.session, methodology: undefined },
+            operation: summary.operation, service: summary.service ?? '', account: summary.account, target: summary.target, brief,
+            content: quotedSection(content, 'Intended content'),
+            startedAt: summary.at ?? this.now(), impact: summary.impact ?? 'unknown', impactReason: /^Reason: (.*)$/m.exec(sectionOf(content, 'Impact'))?.[1],
+            savedMethodology, group: summary.group, related: summary.related, attempts: summary.attempts ?? 0,
+            awaiting: summary.outcome === 'in-progress', outcome, observed: quotedSection(content, 'Observed outcome'), reference: summary.reference,
+            record: path, execution: quotedSection(content, 'Execution history') ? quotedSection(content, 'Execution history')!.split('\n') : [],
+            history: sectionOf(content, 'History').split(/\r?\n/).filter(line => line.startsWith('- ')).map(line => line.slice(2)),
+            closed: outcome !== undefined && outcome !== 'pending' && outcome !== 'uncertain',
+        };
+    }
+
     /**
      * Saves the local recovery intent of a consequential request before it is sent, or starts another attempt of the
      * same logical action. Returns its id and what this task already recorded, so an earlier effect is reconciled
@@ -390,11 +451,19 @@ export class ActionLog {
             if (estimate.problem) return { text: estimate.problem, isError: true };
             const id = typeof input.id === 'string' ? input.id.trim() : '';
             if (id) {
-                const known = await this.intent(id);
+                const known = await this.intent(id) ?? await this.restoreCard(id, subject);
                 if (!known) return { text: `No external action ${id} is known here. Omit id to begin a new action.`, isError: true };
                 if (normalizeOutcome(known.outcome) === 'success') return { text: `${id} is already recorded as successful: repeating it would be a second real effect, which is a separate action. Begin a new action without id only if that is intended, and set related_to to ${id}.`, isError: true };
-                const attempt: ActionIntent = { ...known, attempts: (known.attempts ?? 1) + 1, awaiting: true, closed: false, history: [...known.history, `${this.now()} — another attempt of the same action begun (attempt ${subject.attempt})`] };
+                const method = this.text(input.execution, true);
+                if (known.brief && (known.awaiting || known.outcome === 'pending' || known.outcome === 'uncertain')) return { text: 'The previous attempt may have taken effect. Reconcile its outcome with record_external_action before starting another attempt.', isError: true };
+                if (known.brief && !method) return { text: 'execution is required: describe the method/tool chosen for this attempt; leave the intended effect unchanged.', isError: true };
+                const number = (known.attempts ?? 0) + 1;
+                const attempt: ActionIntent = { ...known, attempts: number, awaiting: true, ...(known.brief ? { observed: undefined, reference: undefined } : {}), closed: false, history: [...known.history, `${this.now()} — another attempt of the same action begun (attempt ${subject.attempt})`], execution: [...(known.execution ?? []), `${this.now()} — Attempt ${number} started${method ? `: ${method}` : ''}`] };
                 await this.saveIntent(attempt);
+                if (attempt.brief && attempt.record) {
+                    const snapshots = await this.write(attempt);
+                    await this.persist(attempt.record, attempt, snapshots);
+                }
                 this.touch();
                 return { text: `Continuing ${id} as one logical action. Perform the request now, then call record_external_action with id "${id}" and the observed outcome.` };
             }
@@ -416,6 +485,7 @@ export class ActionLog {
                 ...this.relations(input),
                 attempts: 1,
                 awaiting: true,
+                ...(this.text(input.execution, true) ? { execution: [`${this.now()} — Attempt 1 started: ${this.text(input.execution, true)}`] } : {}),
                 history: [`${this.now()} — intent recorded before the request (attempt ${subject.attempt})`],
                 closed: false,
             };
@@ -456,10 +526,10 @@ export class ActionLog {
     private async saveReported(subject: ActionSubject, input: Readonly<Record<string, unknown>>): Promise<ToolResult | { readonly path: string; readonly saved: ActionIntent; readonly snapshots: readonly string[]; readonly outcome: ActionOutcome }> {
         const outcome = OUTCOMES.find((value) => value === normalizeOutcome(input.outcome));
         if (!outcome) return { text: `outcome must be one of ${OUTCOMES.join(', ')}.`, isError: true };
-        const estimate = this.estimate(input);
+        let estimate = this.estimate(input);
         if (estimate.problem) return { text: estimate.problem, isError: true };
         const id = typeof input.id === 'string' ? input.id.trim() : '';
-        let intent = id ? await this.intent(id) : undefined;
+        let intent = id ? await this.intent(id) ?? await this.restoreCard(id, subject) : undefined;
         if (id && !intent) {
             const located = await this.locate(id);
             if (!located) return { text: `No external action ${id} is known to this project. Omit id to record a new action.`, isError: true };
@@ -471,35 +541,40 @@ export class ActionLog {
             if (!operation || !service) return { text: 'Without an id, operation and service are required.', isError: true };
             intent = { version: 1, id: newActionId(), subject, operation, service, account: this.text(input.account), target: this.text(input.target), content: this.text(input.content, true), startedAt: this.now(), ...this.relations(input), history: [], closed: false };
         }
+        // An explicitly planned card freezes its intent and impact. Outcome reporting never rewrites those fields.
+        if (intent.brief) estimate = {};
         const observed = this.text(input.observed, true);
         const reference = this.text(input.reference);
         const relations = this.relations(input);
+        const method = this.text(input.execution, true);
         const lines: string[] = [];
         const changed = estimate.impact !== undefined && intent.impact !== undefined && estimate.impact !== intent.impact;
         if (changed) lines.push(`${this.now()} — impact reassessed from ${intent.impact} to ${estimate.impact}${estimate.reason ? `: ${estimate.reason.replace(/\s+/g, ' ').slice(0, 200)}` : ''} (attempt ${subject.attempt}${intent.impactReason ? `; the original reason was: ${intent.impactReason.replace(/\s+/g, ' ').slice(0, 200)}` : ''})`);
         lines.push(`${this.now()} — ${outcome}${observed ? `: ${observed.replace(/\s+/g, ' ').slice(0, 200)}` : ''} (attempt ${subject.attempt})`);
         // Reconciling an uncertain or pending result finds out what one attempt did; it is not another attempt.
-        const reconciling = intent.outcome === 'uncertain' || intent.outcome === 'pending';
-        const attempts = intent.awaiting || reconciling ? (intent.attempts ?? 1) : (intent.attempts ?? 0) + 1;
+        const reconciling = intent.outcome === 'uncertain' || intent.outcome === 'pending' || (intent.brief !== undefined && !intent.awaiting && (intent.attempts ?? 0) > 0);
+        const cancelledPlan = intent.brief !== undefined && intent.attempts === 0 && !intent.awaiting && outcome === 'not-performed';
+        const attempts = cancelledPlan ? 0 : intent.brief ? Math.max(1, intent.attempts ?? 0) : intent.awaiting || reconciling ? (intent.attempts ?? 1) : (intent.attempts ?? 0) + 1;
         const estimatedNow = estimate.impact !== undefined && (changed || intent.impact === undefined);
         const updated: ActionIntent = {
             ...intent,
             // The methodology belongs to the estimate: a later attempt that does not re-estimate leaves it unchanged.
             subject: { ...intent.subject, attempt: subject.attempt, ...(subject.session ? { session: subject.session } : {}), ...(estimatedNow && subject.methodology ? { methodology: subject.methodology } : {}) },
-            account: intent.account ?? this.text(input.account),
-            target: intent.target ?? this.text(input.target),
-            content: intent.content ?? this.text(input.content, true),
+            account: intent.brief ? intent.account : intent.account ?? this.text(input.account),
+            target: intent.brief ? intent.target : intent.target ?? this.text(input.target),
+            content: intent.brief ? intent.content : intent.content ?? this.text(input.content, true),
             outcome,
             observed: observed ?? intent.observed,
             reference: reference ?? intent.reference,
             impact: estimate.impact ?? intent.impact ?? 'unknown',
             ...(estimate.reason ?? intent.impactReason ? { impactReason: estimate.reason ?? intent.impactReason } : {}),
             // An action belongs to at most one batch: its first membership stays.
-            ...(intent.group ?? relations.group ? { group: intent.group ?? relations.group } : {}),
-            ...(intent.related ?? relations.related ? { related: intent.related ?? relations.related } : {}),
+            ...(!intent.brief && (intent.group ?? relations.group) ? { group: intent.group ?? relations.group } : {}),
+            ...(!intent.brief && (intent.related ?? relations.related) ? { related: intent.related ?? relations.related } : {}),
             attempts,
             awaiting: false,
             history: [...intent.history, ...lines],
+            ...((!cancelledPlan && (intent.brief || intent.execution || method)) ? { execution: [...(intent.execution ?? []), `${this.now()} — Attempt ${attempts}${reconciling ? ' reconciled' : ''} — ${outcome}${method ? `; method: ${method}` : ''}${observed ? `; observed: ${observed}` : ''}`] } : {}),
             closed: outcome !== 'uncertain' && outcome !== 'pending',
         };
         if (outcome === 'not-performed' && !intent.record) {
@@ -545,7 +620,7 @@ export class ActionLog {
 
     /** A readable, collision-safe record filename inside the task's action directory. */
     private async allocate(intent: ActionIntent): Promise<string> {
-        const directory = actionDirectoryOf(intent.subject.source);
+        const directory = intent.subject.system ? engineActionDirectory(intent.subject.system) : actionDirectoryOf(intent.subject.source);
         const stamp = intent.startedAt.slice(0, 16).replace('T', '-').replace(':', '');
         const base = `${stamp}-${slugify(`${intent.operation} ${intent.service}`, 60)}`;
         const existing = new Set(await readdir(resolve(this.options.project.root, directory)).catch(() => [] as string[]));
@@ -681,7 +756,7 @@ export class ActionLog {
      */
     public async taskContext(source: string, exceptId?: string): Promise<string | undefined> {
         const directory = actionDirectoryOf(source);
-        const records = (await this.scan()).filter((summary) => summary.path.startsWith(`${directory}/`));
+        const records = (await this.scan()).filter((summary) => summary.path.startsWith(`${directory}/`) && (!exceptId || summary.id !== exceptId));
         const intents = (await this.intents()).filter((intent) => intent.subject.source === source && intent.id !== exceptId);
         const open = intents.filter((intent) => !intent.closed && !intent.record);
         const saved = new Set(records.map((summary) => summary.path));
@@ -705,7 +780,7 @@ export class ActionLog {
             ...removed.map((intent) => `- ${normalizeOutcome(intent.outcome) ?? 'uncertain'}: ${intent.operation} on ${intent.service}${intent.target ? ` → ${intent.target}` : ''} (${intent.startedAt}, id ${intent.id}) — its record \`${intent.record}\` was removed from the project (e.g. by a Git revert), which did not undo the effect`),
             ...open.map((intent) => `- intent without a reported outcome: ${intent.operation} on ${intent.service}${intent.target ? ` → ${intent.target}` : ''} (begun ${intent.startedAt}, id ${intent.id}) — it may or may not have happened`),
         ];
-        return `External actions this task already recorded (reconcile them with the service before repeating anything; update a record with its id instead of creating a duplicate):\n${lines.join('\n')}`;
+        return `External actions this task already recorded (reuse planned cards without an attempt; reconcile attempted effects with the service before repeating anything; update a record with its id instead of creating a duplicate):\n${lines.join('\n')}`;
     }
 
     /**
@@ -714,19 +789,34 @@ export class ActionLog {
      */
     public async settle(source: string): Promise<void> {
         for (const intent of await this.intents()) {
-            if (intent.subject.source !== source || intent.closed || intent.record) continue;
+            if (intent.subject.source !== source || intent.closed || (intent.record && !intent.awaiting)) continue;
             await this.record(intent.subject, { id: intent.id, outcome: 'uncertain', observed: 'The run ended without reporting the outcome; the request may or may not have taken effect.' });
         }
         // The finished work's bulk records need no further waiting.
         if ([...this.pending.values()].some((entry) => entry.subject.source === source)) await this.flush();
     }
 
+    /** After a process interruption, an unacknowledged in-progress card cannot be assumed successful or failed. */
+    public async settleInterrupted(): Promise<void> {
+        for (const intent of await this.intents()) {
+            if (!intent.brief || !intent.awaiting || intent.closed) continue;
+            const saved = await this.restoreCard(intent.id, intent.subject);
+            if (saved && !saved.awaiting && saved.attempts === intent.attempts && saved.outcome !== undefined) {
+                await this.saveIntent(saved);
+                continue;
+            }
+            await this.record(intent.subject, { id: intent.id, outcome: 'uncertain', observed: 'The engine stopped before the outcome was reported; verify the service before another attempt.' });
+        }
+    }
+
     /** Project-relative paths of every saved record: `actions/<task>/*.md` and `actions/.engine/<operation>/*.md`. */
     private async recordPaths(): Promise<string[]> {
         const root = resolve(this.options.project.root, ACTIONS_DIRECTORY);
         const paths: string[] = [];
+        // A repository symlink is not an audit record, and must never turn the remote read API into a file reader.
+        if (!(await lstat(root).catch(() => undefined))?.isDirectory()) return paths;
         const files = async (directory: string): Promise<void> => {
-            for (const file of await readdir(join(root, directory)).catch(() => [] as string[])) if (file.endsWith('.md')) paths.push(`${ACTIONS_DIRECTORY}/${directory}/${file}`);
+            for (const file of await readdir(join(root, directory), { withFileTypes: true }).catch(() => [])) if (file.isFile() && file.name.endsWith('.md')) paths.push(`${ACTIONS_DIRECTORY}/${directory}/${file.name}`);
         };
         for (const directory of await readdir(root, { withFileTypes: true }).catch(() => [])) {
             if (!directory.isDirectory() || `${ACTIONS_DIRECTORY}/${directory.name}` === METHODOLOGY_DIRECTORY) continue;
@@ -782,7 +872,7 @@ export class ActionLog {
             if (known && known.mtimeMs === info.mtimeMs && known.size === info.size) continue;
             const content = await readFile(resolve(root, path), 'utf8').catch(() => undefined);
             if (content === undefined) continue;
-            index.set(path, { mtimeMs: info.mtimeMs, size: info.size, summary: parseActionRecord(path, content) });
+            index.set(path, { mtimeMs: info.mtimeMs, size: info.size, summary: parseActionRecord(path, this.redact(content)) });
             changed = true;
         }
         if (changed) {
@@ -837,11 +927,12 @@ export class ActionLog {
     public async read(path: string): Promise<ActionDetail> {
         const absolute = resolve(this.options.project.root, path);
         const root = resolve(this.options.project.root, ACTIONS_DIRECTORY);
-        if (!isPathInside(root, absolute) || !absolute.endsWith('.md')) throw new PtbkError(`${path} is not an external action record.`, { kind: 'usage' });
-        const content = await readFile(absolute, 'utf8').catch(() => undefined);
-        if (content === undefined) throw new PtbkError(`The action record ${path} no longer exists.`, { kind: 'not-found' });
         const relativePath = relative(this.options.project.root, absolute).split(sep).join('/');
-        const summary = parseActionRecord(relativePath, content);
+        if (!isPathInside(root, absolute) || relativePath !== path || !(await this.recordPaths()).includes(path)) throw new PtbkError('The external action record does not exist.', { kind: 'not-found' });
+        const raw = await readFile(absolute, 'utf8').catch(() => undefined);
+        if (raw === undefined) throw new PtbkError('The external action record no longer exists.', { kind: 'not-found' });
+        const content = this.redact(raw);
+        const summary = { ...parseActionRecord(relativePath, content), ...(this.pending.has(path) || this.uncommitted.has(path) ? { pending: true } : {}) };
         const task = summary.source ? await accessibleProjectPath(this.options.project.root, summary.source) : undefined;
         const evidence = summary.evidence ? await accessibleProjectPath(this.options.project.root, summary.evidence) : undefined;
         const receipt = safeReceipt(summary.reference);
@@ -852,7 +943,9 @@ export class ActionLog {
             .split(/\r?\n/)
             .filter((line) => line.startsWith('- '))
             .map((line) => line.slice(2));
-        return { summary, content, links: { ...(task ? { task } : {}), ...(evidence ? { evidence } : {}), ...(receipt ? { receipt } : {}), ...(harness ? { harness } : {}) }, ...(reason ? { impactReason: reason } : {}), methodology };
+        const brief = /^- \*\*Card format:\*\* 1$/m.test(content.split('\n## ')[0] ?? '') ? quotedSection(content, 'Intended external effect') : undefined;
+        const execution = brief !== undefined || /^## Execution history$/m.test(content) ? quotedSection(content, 'Execution history') : undefined;
+        return { summary, content, ...(brief !== undefined ? { brief, intendedContent: quotedSection(content, 'Intended content') } : {}), ...(execution !== undefined ? { execution } : {}), links: { ...(task ? { task } : {}), ...(evidence ? { evidence } : {}), ...(receipt ? { receipt } : {}), ...(harness ? { harness } : {}) }, ...(reason ? { impactReason: reason } : {}), methodology };
     }
 
     /**
@@ -885,7 +978,8 @@ export class ActionLog {
         };
         const fields = {
             operation: { type: 'string', description: 'What the action does, e.g. "Send email", "Attempt payment", "Publish post", "Submit VAT return", "Update shared document", "Open email (marks it read)".' },
-            service: { type: 'string', description: 'Service or website, e.g. "Gmail", "LinkedIn", "Data box".' },
+            service: { type: 'string', description: 'Destination service or system whose state changes (e.g. Gmail, LinkedIn, CRM); NOT the connector/browser used to execute.' },
+            brief: { type: 'string', description: 'Immutable human-readable intended effect, standalone: exact account, target/recipient, subject/body/post or specific change, and purpose as applicable. Never include the execution method or credentials.' },
             account: { type: 'string', description: 'Account or identity used (no password or token).' },
             target: { type: 'string', description: 'Recipient, page, document or record affected.' },
             content: { type: 'string', description: 'What is sent or changed: readable content, or a project-relative file that contains it.' },
@@ -894,12 +988,19 @@ export class ActionLog {
             group: { type: 'string', description: 'Only for one bulk operation made of many real actions, e.g. 1,000 campaign emails: a shared distinctive id such as "autumn-campaign-2026-11", the same for every member. Never for retries of one action, and never merely because operations look alike.' },
             related_to: { type: 'string', description: 'Id of a related action, e.g. the earlier one when a retry caused a second real effect.' },
         };
+        const execution = { type: 'string', description: 'How this attempt is/was executed: concrete tool, connector, browser or other method and relevant technical details; never credentials. This can change between attempts.' };
         return [
+            {
+                name: 'plan_external_action',
+                description: 'Create a durable card as soon as a concrete external state-changing action is planned, even before selecting a tool. One card per intended effect. No pure reads/internal work. The brief, destination/account/target/content and impact are fixed; use a new related plan if the intended effect itself changes. Returns the id for all attempts.',
+                inputSchema: { type: 'object', properties: fields, required: ['operation', 'service', 'brief'] },
+                handler: (input) => guard(() => this.plan(current(), input)),
+            },
             {
                 name: 'begin_external_action',
                 description:
-                    'Call right before an operation that changes or meaningfully attempts to change state outside this project: sending an email or message, attempting a payment, publishing, submitting a form or document, creating, updating or deleting a remote record or document, or a read that changes state (opening an email that marks it read), and a login when it changes session or service state or can have an external consequence. Not for pure reading, searching or downloading, internal project edits or the engine\'s own Git synchronization. Saves a local recovery intent and returns its id plus what this task already recorded. For another attempt of the same intended action, pass its id instead of the other fields: retries stay one logical action.',
-                inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'Id of the same intended action when this is another attempt.' }, ...fields } },
+                    'Call right before EACH execution attempt of the planned external action, with its plan id and execution method. An operation that changes or meaningfully attempts to change state outside this project includes: sending an email or message, attempting a payment, publishing, submitting a form or document, creating, updating or deleting a remote record or document, or a read that changes state (opening an email that marks it read), and a login when it changes session or service state or can have an external consequence. Not for pure reading, searching or downloading, internal project edits or the engine\'s own Git synchronization. Saves a local recovery intent and returns its id plus what this task already recorded. For another attempt of the same intended action, pass its id instead of the other fields: retries stay one logical action.',
+                inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'Id from plan_external_action; reuse it for every attempt of the same effect.' }, execution, ...fields } },
                 handler: (input) => guard(() => this.begin(current(), input)),
             },
             {
@@ -912,6 +1013,7 @@ export class ActionLog {
                         id: { type: 'string', description: 'Id returned by begin_external_action (or of an earlier record to update after a retry or reconciliation).' },
                         outcome: { type: 'string', enum: [...OUTCOMES] },
                         observed: { type: 'string', description: 'What you observed (confirmation page, sent folder, published URL, error).' },
+                        execution,
                         reference: { type: 'string', description: 'External reference or receipt: message id, post URL, submission number.' },
                         ...fields,
                     },
@@ -952,7 +1054,7 @@ export function engineActionDirectory(system: string): string {
  */
 export async function saveEngineAction(
     project: Pick<Project, 'root'>,
-    input: { readonly system: string; readonly operation: string; readonly service: string; readonly account?: string; readonly target?: string; readonly content: string; readonly observed: string; readonly reference?: string; readonly timeZone?: string },
+    input: { readonly system: string; readonly operation: string; readonly service: string; readonly account?: string; readonly target?: string; readonly content: string; readonly observed: string; readonly reference?: string; readonly timeZone?: string; readonly brief?: string; readonly execution?: string },
 ): Promise<string> {
     const now = formatIsoWithOffset(Date.now(), input.timeZone);
     const directory = engineActionDirectory(input.system);
@@ -971,6 +1073,7 @@ export async function saveEngineAction(
         account: input.account,
         target: input.target,
         content: redact(input.content),
+        ...(input.brief ? { brief: redact(input.brief), execution: input.execution ? [`${now} — ${redact(input.execution)}; observed: ${redact(input.observed)}`] : [] } : {}),
         startedAt: now,
         // No executing agent evaluated it, so no score is invented for the engine's own operation.
         impact: 'unknown',
@@ -996,11 +1099,12 @@ export async function saveEngineAction(
 export function renderActionRecord(intent: ActionIntent, revision?: string): string {
     const field = (label: string, value: string | number | undefined): string[] => (value === undefined || value === '' ? [] : [`- **${label}:** ${String(value).replace(/\s+/g, ' ')}`]);
     const impact = intent.impact ?? 'unknown';
-    const methodology = methodologyLines(intent.subject.methodology);
+    const methodology = intent.savedMethodology ?? methodologyLines(intent.subject.methodology);
     return [
         `# ${intent.operation.replace(/\s+/g, ' ')} · ${intent.service.replace(/\s+/g, ' ')}`,
         '',
-        ...field('Outcome', normalizeOutcome(intent.outcome) ?? 'uncertain'),
+        ...field('Card format', intent.brief !== undefined ? '1' : undefined),
+        ...field('Outcome', intent.awaiting ? 'in-progress' : normalizeOutcome(intent.outcome) ?? (intent.brief && intent.attempts === 0 ? 'planned' : 'uncertain')),
         ...field('Impact', impact),
         ...field('Action time', intent.startedAt),
         ...field('Recorded', intent.history.length ? intent.history[intent.history.length - 1]!.split(' — ')[0] : intent.startedAt),
@@ -1020,13 +1124,14 @@ export function renderActionRecord(intent: ActionIntent, revision?: string): str
         ...field('Harness session', intent.subject.session),
         ...field('Action ID', intent.id),
         '',
+        ...(intent.brief !== undefined ? ['## Intended external effect', '', ...quotedLines(intent.brief), '', ...(intent.content !== undefined ? ['## Intended content', '', ...quotedLines(intent.content), ''] : [])] : []),
         '## What was sent or changed',
         '',
-        intent.content ?? '_Not described by the agent._',
+        intent.brief !== undefined ? (intent.outcome ? '_See the immutable intended effect and observed outcome above/below._' : '_Not performed yet._') : intent.content ?? '_Not described by the agent._',
         '',
         '## Observed outcome',
         '',
-        intent.observed ?? '_No observation was reported._',
+        ...(intent.brief !== undefined ? quotedLines(intent.observed ?? '') : [intent.observed ?? '_No observation was reported._']),
         '',
         '## Impact',
         '',
@@ -1034,6 +1139,7 @@ export function renderActionRecord(intent: ActionIntent, revision?: string): str
         ...(intent.impactReason ? ['', `Reason: ${intent.impactReason.replace(/\s+/g, ' ')}`] : []),
         ...(methodology.length ? ['', 'Methodology:', '', ...methodology.map((line) => `- ${line}`)] : []),
         '',
+        ...(intent.execution !== undefined ? ['## Execution history', '', ...quotedLines(intent.execution.join('\n')), ''] : []),
         '## History',
         '',
         ...intent.history.map((line) => `- ${line}`),
@@ -1056,6 +1162,24 @@ function methodologyLines(methodology: MethodologyEvidence | undefined): string[
         ...methodology.books.map((book) => `Local Book ${book.path} (${book.agent}): revision ${book.revision}`),
         ...(methodology.engine ? [`Engine ${methodology.engine}: Expert layer`] : []),
     ];
+}
+
+/** Renders free text as literal Markdown quotation lines, so embedded headings cannot change the card structure. */
+function quotedLines(text: string): string[] {
+    return text.split(/\r?\n/).map(line => `> ${line}`);
+}
+
+/** Reads a dedicated quoted section of a card, preserving its free text without interpreting Markdown. */
+function quotedSection(content: string, heading: string): string | undefined {
+    const lines = content.split(/\r?\n/);
+    const start = lines.indexOf(`## ${heading}`);
+    if (start < 0) return undefined;
+    const values: string[] = [];
+    for (const line of lines.slice(start + 2)) {
+        if (!line.startsWith('> ')) break;
+        values.push(line.slice(2));
+    }
+    return values.join('\n');
 }
 
 /**
@@ -1091,6 +1215,7 @@ export function parseActionRecord(path: string, content: string): ActionSummary 
     const impact = fields.get('impact');
     const score = impact === undefined || impact.toLowerCase() === 'unknown' ? Number.NaN : Number(impact);
     const attempts = Number(fields.get('attempts'));
+    const brief = /^- \*\*Card format:\*\* 1$/m.test(content.split('\n## ')[0] ?? '') ? quotedSection(content, 'Intended external effect') : undefined;
     return {
         path,
         task,
@@ -1102,13 +1227,14 @@ export function parseActionRecord(path: string, content: string): ActionSummary 
         account: fields.get('account'),
         target: fields.get('target'),
         outcome: normalizeOutcome(fields.get('outcome')) ?? 'unknown',
+        ...(brief === undefined ? {} : { brief: brief.length > 500 ? `${brief.slice(0, 500)}…` : brief }),
         at: fields.get('action time') ?? recorded,
         recordedAt: recorded,
         // Anything but one finite nonnegative number stays unknown rather than becoming 0.
         ...(Number.isFinite(score) && score >= 0 ? { impact: score } : {}),
         ...(fields.get('group') ? { group: fields.get('group') } : {}),
         ...(fields.get('related action') ? { related: fields.get('related action') } : {}),
-        ...(Number.isInteger(attempts) && attempts > 0 ? { attempts } : {}),
+        ...(Number.isInteger(attempts) && attempts >= 0 ? { attempts } : {}),
         ...(fields.get('harness session') ? { session: fields.get('harness session') } : {}),
         agent: fields.get('agent'),
         reference: fields.get('external reference'),

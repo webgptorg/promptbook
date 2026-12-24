@@ -19,7 +19,7 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
  *
  * @private shared tool contract
  */
-export const TOOL_TYPES = ['BROWSER', 'HARNESS', 'INFERENCE_RUNTIME', 'COMPUTER_CONTROL'] as const;
+export const TOOL_TYPES = ['BROWSER', 'HARNESS', 'INFERENCE_RUNTIME', 'COMPUTER_CONTROL', 'MCP', 'SKILL'] as const;
 
 /**
  * One tool category.
@@ -208,12 +208,21 @@ export type ComputerControlToolRecord = ToolCommon & {
     readonly variant: (typeof COMPUTER_CONTROL_VARIANTS)[number];
 };
 
+/** Project integrations contain public source configuration only. @private shared tool contract */
+export type IntegrationToolRecord = ToolCommon & {
+    readonly url?: string;
+    readonly command?: string;
+    readonly args?: readonly string[];
+    readonly envKey?: string;
+    readonly credential?: string;
+} & ({ readonly type: 'MCP'; readonly variant: 'HTTP' | 'SSE' | 'STDIO' } | { readonly type: 'SKILL'; readonly variant: 'HTTP' | 'LOCAL' });
+
 /**
  * One typed tool record of `ptbk.json.tools`.
  *
  * @private shared tool contract
  */
-export type ToolRecord = BrowserToolRecord | HarnessToolRecord | InferenceRuntimeToolRecord | ComputerControlToolRecord;
+export type ToolRecord = BrowserToolRecord | HarnessToolRecord | InferenceRuntimeToolRecord | ComputerControlToolRecord | IntegrationToolRecord;
 
 /**
  * Canonical fields of each tool type, in their saved order (used for tolerant key matching and serialization).
@@ -221,6 +230,8 @@ export type ToolRecord = BrowserToolRecord | HarnessToolRecord | InferenceRuntim
  * @private shared tool contract
  */
 export const TOOL_FIELDS: Readonly<Record<ToolType, readonly string[]>> = {
+    MCP: ['type', 'variant', 'name', 'description', 'isEnabled', 'url', 'command', 'args', 'envKey', 'credential'],
+    SKILL: ['type', 'variant', 'name', 'description', 'isEnabled', 'url', 'credential'],
     COMPUTER_CONTROL: ['type', 'variant', 'name', 'description', 'isEnabled'],
     BROWSER: ['type', 'variant', 'name', 'description', 'isEnabled', 'profile', 'isHeadless', 'executable'],
     HARNESS: ['type', 'variant', 'name', 'description', 'isEnabled', 'authentication', 'apiKey', 'accountProfile', 'baseUrl', 'inferenceRuntime'],
@@ -244,6 +255,8 @@ export function toolRuntime(tool: Pick<HarnessToolRecord, 'baseUrl'>): string {
  * @private shared tool contract
  */
 export function variantsOf(type: ToolType): readonly string[] {
+    if (type === 'MCP') return ['HTTP', 'SSE', 'STDIO'];
+    if (type === 'SKILL') return ['HTTP', 'LOCAL'];
     return type === 'BROWSER' ? BROWSER_VARIANTS : type === 'COMPUTER_CONTROL' ? COMPUTER_CONTROL_VARIANTS : type === 'INFERENCE_RUNTIME' ? INFERENCE_RUNTIME_VARIANTS : HARNESS_VARIANTS;
 }
 
@@ -272,6 +285,7 @@ export function harnessVariantOf(pluginId: string): HarnessVariant | undefined {
  * @private shared tool contract
  */
 export function toolTypeLabel(type: ToolType): string {
+    if (type === 'MCP' || type === 'SKILL') return type === 'MCP' ? 'MCP server' : 'skill';
     return type === 'BROWSER' ? 'browser' : type === 'COMPUTER_CONTROL' ? 'computer control' : type === 'INFERENCE_RUNTIME' ? 'local model runtime' : 'harness';
 }
 
