@@ -3985,8 +3985,23 @@ export class Agenda {
     /** Read-only task definitions, readiness, graph and retained run evidence for the App's task projection. */
     public async taskReadSnapshot(includeHistory = false) {
         const [queue, inventory, active, parked, results] = await Promise.all([this.readQueue(), this.taskInventory(), this.state.readActiveRecords(), this.state.readParked(), includeHistory ? this.state.recentResults(Number.MAX_SAFE_INTEGER) : Promise.resolve([])]);
+        // In-memory work units are authoritative about live execution; parked records and retained sessions are not.
+        const liveTasks = this.activeTaskUnits().flatMap(unit => {
+            const work = unit.current;
+            if (!work) return [];
+            const session = this.sessions.byKey(`task:${unit.owner}`);
+            const currentSession = session?.work.kind === 'task' && session.work.run === unit.owner ? session : undefined;
+            return [{
+                key: parseReferenceValue(work.taskRef)?.normalized ?? nameKey(work.taskTitle),
+                phase: work.phase,
+                startedAt: work.startedAt,
+                waiting: work.wait !== undefined || unit.wait !== undefined,
+                sessionState: currentSession?.state,
+                latestActivity: currentSession?.latestActivity,
+            }];
+        });
         return { tasks: queue.tasks.filter(task => !task.shadowedBy), inventory, active: [...active, ...parked.filter(record => !active.some(running => running.runId === record.runId))], results,
-            books: this.catalog.index.winners(), agents: this.snapshot().agents, timeZone: this.timeZone };
+            books: this.catalog.index.winners(), agents: this.snapshot().agents, timeZone: this.timeZone, liveTasks };
     }
 
     /** A Book's source with its revision and detected problems (read-only). */

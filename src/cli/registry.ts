@@ -148,7 +148,7 @@ Without a terminal (or with --non-interactive), supply decisions with flags: mis
                     { name: 'prepare-only', type: 'boolean', description: 'Start a pending initialization service before choosing a project folder or supplying its brief.' },
                     { name: 'link', type: 'string', valueName: '<url>', description: 'With --prepare-only, pair with the App using its one-time pairing URL.' },
                     { name: 'link-stdin', type: 'boolean', description: 'With --prepare-only, read the pairing URL from standard input.' },
-                    { name: 'setup-link', type: 'boolean', description: 'With pairing, show the owner setup link; in an attended terminal, renew it until the browser wizard opens.' },
+                    { name: 'setup-link', type: 'boolean', description: 'With pairing, show the owner setup link; in an attended terminal, renew it until the browser wizard opens, then wait for the initialized project and print its dashboard command.' },
                     { name: 'open', type: 'boolean', negatable: true, negatedOnly: true, description: 'Print the owner setup link and QR without opening a local browser.' },
                     { name: 'wait', type: 'boolean', negatable: true, negatedOnly: true, description: 'With --setup-link, report readiness without waiting; do not wait for browser setup.' },
                     JSON_OPTION,
@@ -433,7 +433,7 @@ Browsers open the engine at its own address (https://<engine ID>.<engine domain>
             {
                 title: 'Owner access',
                 options: [
-                    { name: 'setup-link', type: 'boolean', description: 'Print a fresh one-time owner setup link (interactive terminal only, or with --json); with --onboarding, an attended terminal waits until the browser wizard opens.' },
+                    { name: 'setup-link', type: 'boolean', description: 'Print a fresh one-time owner setup link (interactive terminal only, or with --json); with --onboarding, an attended terminal follows browser setup through project creation and prints its dashboard command.' },
                     { name: 'reset-owner', type: 'boolean', description: 'End every passkey and session of this engine, then print a new setup link (agents and data stay).' },
                     { name: 'open', type: 'boolean', negatable: true, negatedOnly: true, description: 'Print the owner setup link and QR without opening a local browser.' },
                     { name: 'wait', type: 'boolean', negatable: true, description: 'With --setup-link: wait for the address (ordinary projects: up to 10 minutes); --no-wait reports readiness immediately.' },

@@ -1,5 +1,11 @@
 import encodeQR from 'qr';
 import type { SetupLinkOutcome } from '../app/connection.js';
+import { EXIT, PtbkError } from '../common/errors.js';
+import { pathExists } from '../common/fs.js';
+import { onboardingTarget, publishedByOnboarding, readOnboarding } from '../onboarding/draft.js';
+import type { Project } from '../project/workspace.js';
+import { lookupService } from '../service/control.js';
+import { writeProjectDashboardShortcut } from './project-dashboard-shortcut.js';
 import type { OwnerSetupProgress } from '../onboarding/session.js';
 import { openInBrowser } from '../common/open-url.js';
 import { matchingEngineFingerprint, renderEngineFingerprint } from '../ui/engine-fingerprint.js';
@@ -97,6 +103,47 @@ export async function waitForOwnerSetup(
                 }
                 // owner-exists can race the status read. The next poll confirms the browser milestone.
             }
+        }
+        await pause();
+    }
+}
+
+/**
+ * The browser wizard opens long before its folder is known. Follow the durable initialization receipt until the
+ * ordinary project is published and its daemon launched, without requiring the staging IPC connection to survive
+ * the handoff. Closing this read-only client leaves the draft and background service alone.
+ * @private owner setup
+ */
+export async function waitForProjectInitialization(context: CommandContext, staging: Project, operations: {
+    readonly pause?: () => Promise<void>;
+    readonly isStopped?: () => Promise<boolean>;
+} = {}): Promise<number> {
+    const pause = operations.pause ?? (() => new Promise<void>((resolve) => setTimeout(resolve, 2000)));
+    const isStopped = operations.isStopped ?? (async () => (await lookupService(staging)).state === 'stopped');
+    const resume = `ptbk onboarding --id ${staging.name}`;
+    const { terminal } = context;
+    terminal.write('Waiting for project creation in the browser. Ctrl+C leaves the saved initialization running.\n');
+    for (;;) {
+        let draft = await readOnboarding(staging);
+        if (draft && draft.step !== 'done' && !draft.deferred && await isStopped()) {
+            // The staging service exits after recording completion. It may have finished between our two reads.
+            draft = await readOnboarding(staging);
+            if (draft && draft.step !== 'done' && !draft.deferred) {
+                throw new PtbkError('The project initialization service stopped before finishing.', { kind: 'incomplete', next: [`Resume the saved initialization with ${resume}.`] });
+            }
+        }
+        if (!draft) throw new PtbkError('The saved project initialization is no longer available.', { kind: 'not-found' });
+        if (draft.step === 'done') {
+            const project = draft.folder && onboardingTarget(staging, draft.folder);
+            if (!project || !(await publishedByOnboarding(project, draft.engineId)) || !(await pathExists(project.configPath))) {
+                throw new PtbkError('The initialized project folder is no longer available.', { kind: 'not-found' });
+            }
+            writeProjectDashboardShortcut(context, project.root);
+            return EXIT.success;
+        }
+        if (draft.deferred) {
+            terminal.write(`Initialization saved. Resume with ${resume}.\n`);
+            return EXIT.success;
         }
         await pause();
     }

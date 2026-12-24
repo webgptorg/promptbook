@@ -141,7 +141,7 @@ export async function finishOnboarding(input: {
     } else if (!(await publishedByOnboarding(target, draft.engineId))) {
         throw new PtbkError('The published project is missing its setup receipt.', { kind: 'persistence' });
     }
-    await ensureKnownProject(target, env);
+    await ensureKnownProject(target, env, true);
     await launchDaemon(target, { cli: {}, persistent: input.persistent, env });
     await discardPreparedApiKeys(staging.root);
     await save({ step: 'done', intent: undefined, projectLanguage: undefined, fileIds: undefined, harnesses: undefined, deferredHarnesses: undefined, selectedHarnesses: undefined, localModel: undefined, localModels: undefined, readyLocalModels: undefined, error: undefined });

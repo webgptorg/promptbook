@@ -7,6 +7,7 @@ import type { Project } from '../../project/workspace.js';
 import { lookupService } from '../../service/control.js';
 import { ServiceHost } from '../../service/host.js';
 import { launchDaemon } from '../../service/launcher.js';
+import { ensureKnownProject } from '../../service/known-projects.js';
 import { readLaunchMetadata, restoreDiscoveryEnvironment } from '../../service/records.js';
 import { installPausedStart, readOperatorIntent, startupWorkIntent } from '../../engine/operator-intent.js';
 import { runDashboard } from '../../ui/dashboard.js';
@@ -54,6 +55,10 @@ async function ensureReady(context: CommandContext, project: Project, overrides:
     const answer = await confirm(terminal, { frame: { title: 'ptbk start', step: 'Setup required' }, question: 'Run the setup wizard for this project now?', defaultYes: true, yesLabel: 'Yes, complete the missing setup', noLabel: 'No, do not start' });
     if (answer !== true) return false;
     const result = await initializeProject(context, { projectRoot: project.root, fromStart: true });
+    if (result.project && result.newlyInitialized) {
+        const known = await ensureKnownProject(result.project, context.env, true);
+        if (known.problem) terminal.write(`${terminal.style.warning('Note:')} the project could not be registered for \`ptbk dashboard --global\`: ${known.problem}\n`);
+    }
     if (result.outcome !== 'ready') return false;
     settings = await loadSettings(project, { env: context.env, cli: overrides, cliHarnesses, cliBrowser });
     readiness = await assessReadiness(project, settings, context.env);

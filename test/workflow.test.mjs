@@ -134,7 +134,9 @@ test('new init: every selected harness answers a real request and one names the 
     for (const call of calls) assert.ok(!call.cwd.startsWith(directory), `a temporary non-project directory (${call.cwd})`);
     assert.equal(await turns(), turnsBefore, 'preparatory calls are no project turns (no task, run, trace or project usage)');
     const { readKnownProjects } = await import('../dist/service/known-projects.js');
-    assert.ok((await readKnownProjects(env)).entries.some((entry) => entry.projectRoot === join(directory, 'birds')), 'registered for the global dashboard');
+    const registered = (await readKnownProjects(env)).entries.find((entry) => entry.projectRoot === join(directory, 'birds'));
+    assert.ok(registered, 'registered for the global dashboard');
+    assert.ok(registered.initializedAt, 'actual local initialization is available in the recent-project picker');
 
     // No working selected harness: nothing is created in the destination.
     const failed = await init('broken', 'NAME_ME:Broken', { FAKE_CODEX_CHECK_FAIL: '1' });

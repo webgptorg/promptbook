@@ -20,7 +20,7 @@ import { renderPanel, type PanelTone } from '../../ui/panels.js';
 import { CANCELLED, inputLine } from '../../ui/prompts.js';
 import { printJson, selectedProject } from '../common.js';
 import { flag, option, type CommandContext } from '../context.js';
-import { showOwnerSetup, waitForOwnerSetup } from '../owner-setup.js';
+import { showOwnerSetup, waitForOwnerSetup, waitForProjectInitialization } from '../owner-setup.js';
 
 /**
  * What a running engine did with a changed link.
@@ -354,7 +354,7 @@ export async function waitForPairedOnboarding(context: CommandContext, project: 
         }
     };
     await waitForOwnerSetup(context, { progress, issue: () => lookup.client.request<SetupLinkOutcome>('app-setup-link') });
-    return EXIT.success;
+    return await waitForProjectInitialization(context, project);
 }
 
 /** Shows setup without a second command, only for an attended, linked engine without an owner. @private owner setup */
