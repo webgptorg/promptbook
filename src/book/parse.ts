@@ -1,4 +1,5 @@
 import { matchCommitmentKeyword, type CommitmentDefinition } from './commitments.js';
+import { INTEGRATION_KEYWORDS, parseIntegrationDeclaration } from '../integrations/declarations.js';
 
 /**
  * A problem found while reading a Book, with its 1-based line.
@@ -273,6 +274,10 @@ export function parseBook(source: string): BookDocument {
         }
         if (!kind) continue;
         const scope = commitment.definition.scope;
+        if (kind !== 'chat') {
+            const declaration = parseIntegrationDeclaration(commitment.keyword, commitment.body);
+            if (declaration?.problem) diagnostics.push({ line: commitment.startLine + 1, message: declaration.problem, severity: 'warning' });
+        }
         if (scope === 'any' || scope === kind || (scope === 'both' && kind !== 'chat')) continue;
         diagnostics.push({ line: commitment.startLine + 1, message: `\`${commitment.written}\` is ${scopeLabel(scope)} commitment and has no meaning in a ${kind}.`, severity: 'warning' });
     }
@@ -311,7 +316,8 @@ export function singleValue(document: BookDocument, keyword: string): { value?: 
     return { value: found[0]!.value, commitment: found[0] };
 }
 
-/** Explicit context imports shared by agent, task and chat Books. @private Book language */
-export function knowledgeCommitments(document: Pick<BookDocument, 'commitments'>): readonly BookCommitment[] {
-    return document.commitments.filter((item) => item.keyword === 'IMPORT' || item.keyword === 'KNOWLEDGE');
+/** Explicit context imports plus task-scoped integration preferences. A chat's direct declarations are inert. @private Book language */
+export function knowledgeCommitments(document: Pick<BookDocument, 'commitments'> & Partial<Pick<BookDocument, 'kind'>>): readonly BookCommitment[] {
+    return document.commitments.filter((item) => item.keyword === 'IMPORT' || item.keyword === 'KNOWLEDGE' ||
+        (document.kind === 'task' && INTEGRATION_KEYWORDS.some((keyword) => item.keyword === keyword)));
 }

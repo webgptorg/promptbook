@@ -86,6 +86,7 @@ export function toolFields(project: Project, tool: ToolRecord, env: NodeJS.Proce
             ...(tool.executable ? { executable: tool.executable } : {}),
         };
     }
+    if (tool.type === 'MCP' || tool.type === 'SKILL') return { management: 'ptbk integration list' };
     if (tool.type === 'COMPUTER_CONTROL') return { session: 'engine host, primary monitor', recording: settings && setting<boolean>(settings, 'computer.isRecordingEnabled') ? 'on (private local desktop screenshots; never Git)' : 'off (live screenshots only)', permissions: 'system Accessibility and screen capture permissions may be required' };
     if (tool.type === 'INFERENCE_RUNTIME') {
         const observation = pool?.runtimes.observation(tool.name);
@@ -133,6 +134,7 @@ export function describeEndpoint(tool: HarnessToolRecord): string {
  * @private tool readiness
  */
 export function variantLabel(tool: Pick<ToolRecord, 'type' | 'variant'>): string {
+    if (tool.type === 'MCP' || tool.type === 'SKILL') return tool.variant;
     if (tool.type === 'COMPUTER_CONTROL') return 'Native desktop';
     if (tool.type === 'INFERENCE_RUNTIME') return runtimeVariantLabel(tool.variant as 'OLLAMA' | 'LM_STUDIO');
     if (tool.type === 'HARNESS') return harnessPlugin(harnessPluginId(tool.variant as HarnessToolRecord['variant']))?.displayName ?? tool.variant;
@@ -236,6 +238,9 @@ export function toolInventory(input: ToolInventoryInput): ToolsView {
             state = !observation ? 'unknown' : observation.running && observation.problem !== 'no-models' && observation.problem !== 'error' ? 'usable' : 'unavailable';
             summary = observation?.summary ?? 'Not inspected yet.';
             nextAction = observation?.nextAction;
+        } else if (tool.type === 'MCP' || tool.type === 'SKILL') {
+            state = 'unknown';
+            summary = 'Checked on demand. See ptbk integration list.';
         } else if (tool.type === 'COMPUTER_CONTROL') {
             const readiness = input.computers?.get(tool.name) ?? inspectComputerPlatform();
             state = readiness.usable === undefined ? 'unknown' : readiness.usable ? 'usable' : 'unavailable';

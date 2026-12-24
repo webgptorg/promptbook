@@ -11,6 +11,8 @@ import { redact } from '../common/redact.js';
 import type { Project } from '../project/workspace.js';
 import { ENCRYPTION_FORMAT, createVerifier, deriveProjectRoot, domainKey, generateRecoveryWords, newProjectSalt, normalizeRecoveryWords, open, seal, verifyRoot, type Envelope } from './crypto.js';
 import { hostUnlock, type HostUnlock, type HostUnlockFacility } from './host-unlock.js';
+import { INTEGRATION_DOMAIN, IntegrationCredentials } from './integration-credentials.js';
+import type { OAuthFetch } from './integration-oauth.js';
 import { IMPORT_SOURCES, type ImportedLogin, type SkippedEntry } from './import.js';
 
 /**
@@ -318,6 +320,8 @@ export type WalletOptions = {
     readonly log: (text: string, level?: 'info' | 'warning' | 'error') => void;
     /** Host facility (tests inject one). */
     readonly unlock?: HostUnlock;
+    /** Test transport for OAuth discovery and token exchanges. Production uses the integration network policy. */
+    readonly integrationOAuthFetch?: OAuthFetch;
     /** Opens a separate, fresh login context at a website for a credential test (absent: tests cannot run here). */
     readonly loginContext?: (origin: string) => Promise<LoginContext>;
     /**
@@ -480,7 +484,7 @@ const TEST_CODE_ATTEMPTS = 3;
 /**
  * What an empty reset loses (shown before its separate destructive confirmation).
  */
-const RESET_WARNING = 'Resetting discards ALL old Wallet data for good: the list of services and accounts, labels, usernames, passwords, additional login fields and any retained legacy TOTP data. It cannot be recovered without the old 12 words or a computer that still unlocks it. Saved logins must be added or imported again.';
+const RESET_WARNING = 'Resetting discards ALL old Wallet data for good: the list of services and accounts, labels, usernames, passwords, additional login fields and any retained legacy TOTP data. This also removes API keys and OAuth credentials. It cannot be recovered without the old 12 words or a computer that still unlocks it. Saved logins must be added or imported again.';
 
 /**
  * Settled login actions are kept this long (7 days; once-only resume of waiting work across restarts), then pruned.
@@ -745,6 +749,9 @@ export class WalletSubEngine {
     private shownRecovery?: { readonly reference: string; readonly receipt: string };
     /** The wallet domain key, only in this engine's memory while ready. */
     private key?: Buffer;
+    /** Integration access uses a separate domain and never participates in browser account matching. */
+    private integrationKey?: Buffer;
+    public readonly integration: IntegrationCredentials;
     private records: StoredRecord[] = [];
     private actions: StoredAction[] = [];
     /**
@@ -767,6 +774,14 @@ export class WalletSubEngine {
     public constructor(private readonly options: WalletOptions) {
         this.unlock = options.unlock ?? hostUnlock(options.env);
         this.project = options.project;
+        this.integration = new IntegrationCredentials({
+            key: () => this.state === 'ready' ? this.integrationKey : undefined,
+            directory: () => this.walletDirectory,
+            mutex: this.mutex,
+            onChange: options.onChange,
+            onSettled: options.onSettled,
+            fetch: options.integrationOAuthFetch,
+        });
     }
 
     /** `.ptbk/encryption/`. */
@@ -808,6 +823,7 @@ export class WalletSubEngine {
             this.actions = await this.readActions();
             this.pruneActions();
             await this.recoverGeneration();
+            await this.integration.load();
             let metadata = await this.readMetadata();
             if (!metadata && provisionIfEmpty && this.readiness === 'empty') {
                 try {
@@ -836,7 +852,7 @@ export class WalletSubEngine {
             if (text === undefined) {
                 // A partial backup is not a fresh Wallet. An inaccessible file also counts as existing data.
                 let hasData = false;
-                for (const sibling of [join(this.walletDirectory, 'records.json'), join(this.encryptionDirectory, 'hosts.json')]) {
+                for (const sibling of [join(this.walletDirectory, 'records.json'), join(this.walletDirectory, 'credentials.json'), join(this.encryptionDirectory, 'hosts.json')]) {
                     try {
                         await lstat(sibling);
                         hasData = true;
@@ -883,6 +899,7 @@ export class WalletSubEngine {
         this.state = state;
         this.problem = problem;
         this.key = undefined;
+        this.integrationKey = undefined;
         this.recoveryPending = false;
         this.shownRecovery = undefined;
     }
@@ -911,6 +928,7 @@ export class WalletSubEngine {
             const salt = Buffer.from(metadata.salt, 'base64');
             if (!verifyRoot(root, salt, metadata.verifier)) throw new Error('verifier');
             this.key = domainKey(root, salt, WALLET_DOMAIN);
+            this.integrationKey = domainKey(root, salt, INTEGRATION_DOMAIN);
             root.fill(0);
         } catch {
             this.fail('locked', "This computer's Wallet unlock does not match the project's encrypted data. Enter the 12 words for recovery once to set it up again.");
@@ -924,6 +942,7 @@ export class WalletSubEngine {
         this.problem = undefined;
         this.lockedRecords = 0;
         await this.migrateRecords();
+        await this.integration.unlocked();
     }
 
     /** Rewrites records of the older format (plaintext labels) entirely encrypted, once the Wallet is unlocked. */
@@ -1131,12 +1150,15 @@ export class WalletSubEngine {
             }
             this.metadata = metadata;
             this.key = domainKey(root, salt, WALLET_DOMAIN);
+            this.integrationKey = domainKey(root, salt, INTEGRATION_DOMAIN);
+            this.integration.acceptGeneration();
             this.records = [];
             this.state = 'ready';
             this.problem = undefined;
             this.lockedRecords = 0;
             this.recoveryPending = deferRecovery;
             this.shownRecovery = undefined;
+            await this.integration.unlocked();
         } finally {
             root.fill(0);
         }
@@ -1256,6 +1278,7 @@ export class WalletSubEngine {
                 this.metadata = metadata;
                 await this.provisionHost(metadata, root);
                 this.key = domainKey(root, salt, WALLET_DOMAIN);
+                this.integrationKey = domainKey(root, salt, INTEGRATION_DOMAIN);
             } finally {
                 root.fill(0);
             }
@@ -1264,6 +1287,7 @@ export class WalletSubEngine {
             this.problem = undefined;
             this.lockedRecords = 0;
             await this.migrateRecords();
+            await this.integration.unlocked();
             const locked = this.actions.filter((action) => action.state === 'pending' && action.problem === 'locked');
             for (const action of locked) this.settle(action.id, 'resolved');
             if (locked.length) await this.writeActions();
@@ -1440,6 +1464,7 @@ export class WalletSubEngine {
             { current: join(this.walletDirectory, 'records.json'), next: join(this.walletDirectory, 'records.next.json') },
             { current: join(this.encryptionDirectory, 'hosts.json'), next: join(this.encryptionDirectory, 'hosts.next.json') },
             { current: join(this.encryptionDirectory, 'project.json'), next: join(this.encryptionDirectory, 'project.next.json') },
+            { current: join(this.walletDirectory, 'credentials.json'), next: join(this.walletDirectory, 'credentials.next.json') },
         ];
     }
 
@@ -1488,15 +1513,18 @@ export class WalletSubEngine {
             try {
                 const metadata: EncryptionMetadata = { ...previous, projectKeyId: randomBytes(KEY_ID_BYTES).toString('hex'), createdAt: new Date().toISOString(), salt: draft.salt.toString('base64'), verifier: createVerifier(root, draft.salt) };
                 const key = domainKey(root, draft.salt, WALLET_DOMAIN);
+                const integrationKey = domainKey(root, draft.salt, INTEGRATION_DOMAIN);
+                const encrypted = this.integration.nextGeneration(integrationKey);
                 const problem = await this.unlock.problem();
                 if (problem) throw new PtbkError(problem, { kind: 'setup', effect: 'The recovery words were not replaced; nothing changed.' });
                 await this.unlock.store(reference, secret);
                 const bindings: HostBindings = { projectKeyId: metadata.projectKeyId, hosts: { [this.host]: { facility: this.unlock.facility, reference, wrappedRoot: seal(secret, HOST_DOMAIN, root), at: new Date().toISOString() } } };
-                const [records, hosts, project] = this.generationFiles();
+                const [records, hosts, project, credentials] = this.generationFiles();
                 // Prepare the complete next generation, then switch under a journal (all or nothing, also after a crash).
                 await writeJsonAtomic(records!.next, this.sealedRecords(key, metadata.projectKeyId), { mode: PRIVATE_FILE_MODE });
                 await writeJsonAtomic(hosts!.next, bindings, { mode: PRIVATE_FILE_MODE });
                 await writeJsonAtomic(project!.next, metadata, { mode: PRIVATE_FILE_MODE });
+                await writeJsonAtomic(credentials!.next, encrypted, { mode: PRIVATE_FILE_MODE });
                 await writeJsonAtomic(this.generationJournal, { replacedReference: previousBinding?.facility === this.unlock.facility ? previousBinding.reference : undefined, at: new Date().toISOString() }, { mode: PRIVATE_FILE_MODE });
                 for (const file of this.generationFiles()) await rename(file.next, file.current);
                 await rm(this.generationJournal, { force: true });
@@ -1505,6 +1533,9 @@ export class WalletSubEngine {
                 const reopened = this.records.map((record) => ({ ...record, secret: seal(key, WALLET_DOMAIN, Buffer.from(JSON.stringify(this.credentials(record)), 'utf8')) }));
                 this.metadata = metadata;
                 this.key = key;
+                this.integrationKey?.fill(0);
+                this.integrationKey = integrationKey;
+                this.integration.acceptGeneration(encrypted);
                 this.records = reopened;
                 this.rotation = undefined;
                 this.recoveryPending = false;
@@ -1551,6 +1582,8 @@ export class WalletSubEngine {
         await rm(this.generationJournal, { force: true });
         this.metadata = undefined;
         this.key = undefined;
+        this.integrationKey = undefined;
+        this.integration.acceptGeneration();
         this.records = [];
         this.lockedRecords = 0;
         this.state = 'empty';
@@ -2039,7 +2072,8 @@ export class WalletSubEngine {
     }
 
     /** The state of a login action waiting work refers to (undefined: unknown, never blocks). */
-    public action(id: string): { readonly state: 'pending' | 'resolved' | 'dismissed'; readonly origin: string; readonly problem: WalletActionView['problem']; readonly resolvedBy?: 'save' | 'manual' } | undefined {
+    public action(id: string): { readonly state: 'pending' | 'resolved' | 'dismissed'; readonly origin: string; readonly problem: WalletActionView['problem']; readonly resolvedBy?: 'save' | 'manual'; readonly integration?: true; readonly feedback?: string } | undefined {
+        if (id.startsWith('ic_')) return this.integration.action(id);
         const action = this.actions.find((candidate) => candidate.id === id);
         return action ? { state: action.state, origin: action.origin, problem: action.problem, ...(action.resolvedBy ? { resolvedBy: action.resolvedBy } : {}) } : undefined;
     }

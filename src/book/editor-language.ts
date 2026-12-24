@@ -8,6 +8,7 @@ import { modelOfDocument } from './model.js';
 import { fenceMarker, parseBook } from './parse.js';
 import { highlightBook as engineHighlightBook } from './highlight.js';
 import { findAgentReferences, normalizeAgentName, type AgentReference } from './references.js';
+import { maskIntegrationReferences } from '../integrations/declarations.js';
 
 export { commitmentKeywords, matchCommitmentKeyword, parseBook };
 
@@ -53,10 +54,10 @@ export function keywordCompletions(source: string, line: number, character: numb
 }
 
 /** Reference offsets in original editor text, excluding declarations, escaped lines and code. */
-export function referencesIn(source: string) {
+export function referencesIn(source: string, includeIntegrations = false) {
     const document = parseBook(source);
     // Retain every UTF-16 offset, including CRLF, so TextDocument.offsetAt agrees with the engine's scanner.
-    const masked = source.split('\n').map((line, index) => {
+    const masked = (includeIntegrations ? source : maskIntegrationReferences(source, document)).split('\n').map((line, index) => {
         if (index <= document.headerLine || line.startsWith('\\')) return ' '.repeat(line.length);
         const match = matchCommitmentKeyword(line);
         return match ? ' '.repeat(match.written.length) + line.slice(match.written.length) : line;
@@ -102,7 +103,7 @@ export function highlightBook(source: string) {
     const starts = [0];
     for (let index = 0; index < source.length; index++) if (source[index] === '\n') starts.push(index + 1);
     let line = 0;
-    for (const reference of referencesIn(source)) {
+    for (const reference of referencesIn(source, true)) {
         while (line + 1 < starts.length && starts[line + 1]! <= reference.index) line++;
         const start = reference.index - starts[line]!;
         spans.push({ line, start, end: start + reference.raw.length, kind: 'reference' });

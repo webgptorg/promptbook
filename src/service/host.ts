@@ -852,6 +852,19 @@ export class ServiceHost {
             case 'task-change':
             case 'task-notify':
                 return await applyControlAction(agenda, method, params, this.browserControls, this.computer);
+            // Only the authenticated host channel handles these commands. Never echo a schema error containing input.
+            case 'integration-list':
+                return agenda.integrations.view();
+            case 'integration-manage': {
+                const { ManageProjectIntegrationsBody } = await import('../vendor/project-integrations.js');
+                let operation;
+                try {
+                    operation = ManageProjectIntegrationsBody.parse(params);
+                } catch {
+                    throw new PtbkError('Invalid integration input.', { kind: 'usage' });
+                }
+                return await agenda.integrations.manage(operation);
+            }
             case 'tool-operation':
                 return await applyToolAction(agenda, params, typeof params.via === 'string' ? params.via : 'cli', () => this.computer.stop());
             case 'tool-recheck':

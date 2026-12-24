@@ -1,3 +1,4 @@
+import { PROJECT_INTEGRATIONS_CAPABILITY, PROJECT_INTEGRATION_ROUTES, type ManageProjectIntegrationsBody } from '../../vendor/project-integrations.js';
 import { legacyReplySteps, replyStep } from '../../chats/reply-steps.js';
 import { AccessDenied, DESKTOP_OWNER, newOpaqueId } from '../web/access.js';
 import { createHash } from 'node:crypto';
@@ -12,7 +13,8 @@ import type { ChatSummary } from '../../chats/store.js';
 import { PtbkError, errorMessage } from '../../common/errors.js';
 import { toProjectRelative } from '../../common/fs.js';
 import { Mutex } from '../../common/mutex.js';
-import { ENGINE_VERSION } from '../../common/version.js';
+import { ENGINE_BUILD_COMMIT, ENGINE_VERSION } from '../../common/version.js';
+import { runningEnginePublicationTime } from '../../project/release-metadata.js';
 import type { ProjectHarnessRecovery } from '../../onboarding/recovery.js';
 import { completedOnboarding } from '../../onboarding/contract.js';
 import { projectSetupCopy } from '../../onboarding/project-setup-copy.js';
@@ -380,7 +382,7 @@ export class EngineApi {
     /** The capabilities available at this stage of the engine's lifecycle. */
     private get capabilities(): readonly { readonly id: string; readonly version: number }[] {
         const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : []), ...(this.deps.aiTools?.managementAvailable ? [{ id: 'ai-tool-management', version: 1 }] : [])];
-        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, ...(this.deps.agenda.actions ? [EXTERNAL_ACTIVITY_CAPABILITY, EXTERNAL_ACTIVITY_CARDS_CAPABILITY] : []), SCHEDULER_STATUS_CAPABILITY, { id: 'chat-attachments', version: 1 },
+        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, ...(this.deps.agenda.integrations ? [PROJECT_INTEGRATIONS_CAPABILITY] : []), ...(this.deps.agenda.actions ? [EXTERNAL_ACTIVITY_CAPABILITY, EXTERNAL_ACTIVITY_CARDS_CAPABILITY] : []), SCHEDULER_STATUS_CAPABILITY, { id: 'chat-attachments', version: 1 },
             ...(typeof this.deps.agenda.prioritizeEngineUpdate === 'function' ? [ENGINE_UPDATE_PRIORITY_CAPABILITY] : []),
             ...(this.hasBookEditor ? [{ id: 'book-editor', version: 1 }] : []),
             ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }, ...(this.deps.walletLive.hasDesktop ? [{ id: 'wallet-desktop', version: 1 }] : [])] : []),
@@ -395,10 +397,10 @@ export class EngineApi {
         const transport: ContractTransport = (route, parsed, signal) => this.dispatch(AI_TOOL_ROUTES.find(candidate => candidate.id === route.id) ?? route, parsed, signal, actor, access);
         const handler = createEngineApiHttpHandler(transport);
         const routePath = new URL(request.url).pathname;
-        const additionalRoute = [...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...EXTERNAL_ACTIVITY_ROUTES, ...SCHEDULER_STATUS_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES, ...AI_TOOL_ROUTES.filter(route => route.path === '/ai-tool-management')].find(route =>
+        const additionalRoute = [...PROJECT_INTEGRATION_ROUTES, ...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...EXTERNAL_ACTIVITY_ROUTES, ...SCHEDULER_STATUS_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES, ...AI_TOOL_ROUTES.filter(route => route.path === '/ai-tool-management')].find(route =>
             route.method === request.method && routePath === api.ENGINE_API_PREFIX + route.path);
         if (additionalRoute) {
-            const bounded = additionalRoute.body ? await boundBody(request, 4_096) : request;
+            const bounded = additionalRoute.body ? await boundBody(request, additionalRoute.id === 'manageProjectIntegrations' ? 2 * 1024 * 1024 : 4_096) : request;
             return bounded ? await serveEngineApiRoute(transport, additionalRoute, {}, bounded) : problemResponse('payload-too-large');
         }
         for (const route of BROWSER_HANDOFF_ROUTES) {
@@ -487,6 +489,7 @@ export class EngineApi {
             if (audit) await access.recordAudit(audit.action, actor, audit.kind, audit.param ? String(params?.[audit.param] ?? '') : undefined, 'denied', code);
             return fail(code, code === 'forbidden' && route.permission ? { requiredPermission: route.permission } : {});
         };
+        if (PROJECT_INTEGRATION_ROUTES.includes(route) && actor.role !== 'owner') return await deny('forbidden');
         if (route.permission && !actor.permissions.includes(route.permission as never)) return await deny('forbidden');
         if (!this.deps.agenda && route.capability?.id === 'files' && !actor.permissions.includes('settings.manage')) return fail('forbidden', { requiredPermission: 'settings.manage' });
         if (route.stepUp && !actor.stepUpFresh) return await deny('step-up-required');
@@ -529,6 +532,7 @@ export class EngineApi {
         if (error instanceof AccessDenied) return fail(error.code);
         if (error instanceof PtbkError) {
             const kind = error.details.kind;
+            if (route.id === 'manageProjectIntegrations' && kind === 'authentication') return fail('wallet-not-ready');
             if (route.capability?.id === 'wallet' && this.deps.agenda?.wallet.readiness !== 'ready') return fail('wallet-not-ready');
             if (kind === 'not-found') return fail('not-found');
             if (kind === 'conflict') return fail(route.id === 'createAgent' || route.id === 'deleteAgent' ? 'unavailable' : 'revision-conflict');
@@ -1094,9 +1098,14 @@ export class EngineApi {
     }
 
     /** The security overview: versions, update state, certificate, relays, hostnames, the last heartbeat. */
-    private security(): Record<string, unknown> {
+    private async security(): Promise<Record<string, unknown>> {
         const facts = this.deps.security();
-        const update = engineUpdateStatus(this.deps.agenda?.engineUpdate);
+        const engineUpdate = this.deps.agenda?.engineUpdate;
+        const update = engineUpdateStatus(engineUpdate);
+        const verified = engineUpdate?.lastOutcome;
+        const installedAt = verified?.outcome === 'verified' && verified.to === ENGINE_VERSION &&
+            Number.isFinite(Date.parse(verified.at)) ? new Date(verified.at).toISOString() : null;
+        const publishedAt = await runningEnginePublicationTime();
         const relayStatus = (state: string): 'connected' | 'connecting' | 'disconnected' => (state === 'connected' ? 'connected' : state === 'connecting' ? 'connecting' : 'disconnected');
         const certificateStatus = (): 'valid' | 'pending' | 'expiring' | 'expired' | 'error' | null => {
             if (!facts?.certificateState) return null;
@@ -1111,7 +1120,7 @@ export class EngineApi {
         if (facts?.ctEnabled) destinations.add('crt.sh');
         const heartbeat = facts?.heartbeat;
         return {
-            engine: { version: ENGINE_VERSION, releaseLogIndex: null, releaseLogEntryUuid: null },
+            engine: { version: ENGINE_VERSION, releaseLogIndex: null, releaseLogEntryUuid: null, commit: ENGINE_BUILD_COMMIT, publishedAt: publishedAt ?? null, installedAt },
             update,
             ui: this.deps.ui(),
             tls: { certificateSha256: facts?.certificate?.sha256 ?? '0'.repeat(64), notAfter: facts?.certificate?.notAfter ?? new Date(0).toISOString(), lastCtCheck: facts?.lastCtCheck ?? null },
@@ -1146,6 +1155,13 @@ export class EngineApi {
             }
             const { chat } = await this.agenda.discussReport(body as { at: string });
             return ok({ chatId: chat });
+        },
+        getProjectIntegrations: async () => ok(this.agenda.integrations.view()),
+        manageProjectIntegrations: async ({ body, actor, access }) => {
+            const request = body as ManageProjectIntegrationsBody;
+            const result = await access.commitAiToolManagement(actor, () => this.agenda.integrations.manage(request));
+            if (request.op !== 'test' && request.op !== 'preview') await access.recordAudit('settings.update', actor);
+            return ok(result);
         },
         listAiTools: async () => await this.deps.aiTools!.list(),
         listManagedAiTools: async () => await this.deps.aiTools!.inventory(),
@@ -1517,7 +1533,7 @@ export class EngineApi {
             await this.agenda.setAutoUpdate(policy === 'auto');
             return ok({ policy, pinnedVersion: null });
         },
-        getSecurityOverview: async () => ok(this.security()),
+        getSecurityOverview: async () => ok(await this.security()),
         // External actions have their own durable audit history, not the generic platform event feed.
         listExternalActivity: async ({ query }) => {
             const view = await this.agenda.actions.activity(parseActionViewQuery((name) => query[name]));
