@@ -631,7 +631,7 @@ export type BrowserDetailView = {
  */
 export type ToolView = {
     readonly name: string;
-    readonly type: 'BROWSER' | 'HARNESS' | 'INFERENCE_RUNTIME' | 'COMPUTER_CONTROL';
+    readonly type: 'BROWSER' | 'HARNESS' | 'INFERENCE_RUNTIME' | 'COMPUTER_CONTROL' | 'MCP' | 'SKILL';
     readonly variant: string;
     /** Display name of the adapter (e.g. OpenAI Codex). */
     readonly variantLabel: string;
@@ -844,6 +844,8 @@ export type ServiceSnapshot = {
     readonly health?: HealthView;
     /** The project's Wallet: readiness, login labels and pending login requests (never a secret). */
     readonly wallet?: WalletView;
+    /** Owner actions and optional import suggestions. Keep names, URLs, commands and credentials out of snapshots. */
+    readonly integrationAttention?: { readonly count: number; readonly key: string; readonly imports: readonly string[] };
     /** Saved external-action records (newest first, bounded) and their persistence (absent from older engines). */
     readonly actions?: ActionLogView;
     /** Chatter's latest saved project brief from `report.book` and its shared generation state (reading never generates). */

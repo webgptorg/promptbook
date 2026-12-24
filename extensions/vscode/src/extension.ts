@@ -12,11 +12,11 @@ export function activate(context: vscode.ExtensionContext): void {
         color: new vscode.ThemeColor('textLink.foreground'),
         rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
     });
-    /** Color the same complete references used by navigation, including in split and newly visible editors. */
+    /** Color Book and integration references, including in split and newly visible editors. */
     const colorReferences = (editor: vscode.TextEditor): void => {
         const { document } = editor;
         const ranges = document.languageId === 'book' && !document.isClosed
-            ? referencesIn(document.getText()).map((reference) => new vscode.Range(
+            ? referencesIn(document.getText(), true).map((reference) => new vscode.Range(
                 document.positionAt(reference.index), document.positionAt(reference.index + reference.raw.length),
             )) : [];
         editor.setDecorations(referenceColor, ranges);

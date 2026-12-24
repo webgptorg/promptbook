@@ -5,6 +5,16 @@ import type { ReportView } from '../engine/report.js';
 import type { BrowserDetailView, ExecutionContextView, ExecutionDetailView, HealthView, PauseReasonView, ServiceSnapshot, SyncView, ToolView, ToolsView } from '../engine/snapshot.js';
 import type { Style } from './ansi.js';
 
+/** Project integrations have a separate protected CLI. Import suggestions alone require no operator response.
+ * @private terminal tools view
+ */
+export function integrationHint(snapshot: ServiceSnapshot): string | undefined {
+    const info = snapshot.integrationAttention;
+    if (info?.count) return `${info.count} integration request${info.count === 1 ? '' : 's'} · ptbk integration list`;
+    if (info?.imports.length) return 'Import available from ' + info.imports.join(', ') + ' · ptbk integration list';
+    return undefined;
+}
+
 /**
  * One lifecycle action offered for the current service state (terminal key, CLI command and API action).
  *

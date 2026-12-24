@@ -101,9 +101,14 @@
         "registry": "https://registry.npmjs.org/"
     },
     "dependencies": {
+        "@modelcontextprotocol/client": "2.6.0",
         "@scure/bip39": "2.4.0",
         "franc": "6.2.0",
-        "qr": "0.7.2"
+        "ipaddr.js": "2.5.0",
+        "qr": "0.7.2",
+        "smol-toml": "1.9.1",
+        "undici": "7.30.5",
+        "yaml": "2.9.1"
     },
     "optionalDependencies": {
         "@lydell/node-pty": "1.2.0-beta.18"

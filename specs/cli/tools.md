@@ -2,7 +2,7 @@
 
 [Main specification](../_main.md) · [Configuration](configuration.md) · [Tool management](tool-management.md) · [Live tool use](tool-runtime.md) · [Computer Control](computer-control.md)
 
-`ptbk.json.tools` is an ordered JSON array of pluggable project resources. Its types are **`BROWSER`**, **`HARNESS`**, **`INFERENCE_RUNTIME`** and **`COMPUTER_CONTROL`**. They share the same external configuration/management model; their internal adapters may differ. There is no longer a singleton browser setting separate from the harness inventory. **Local models** presents inference runtimes as a separate resource category within Tools.
+`ptbk.json.tools` is an ordered JSON array of pluggable project resources. Its types are **`BROWSER`**, **`HARNESS`**, **`INFERENCE_RUNTIME`**, **`COMPUTER_CONTROL`**, **`MCP`** and **`SKILL`**. They share the same external configuration/management model; their internal adapters may differ. There is no longer a singleton browser setting separate from the harness inventory. **Local models** presents inference runtimes as a separate resource category within Tools.
 
 ## Common fields and identity
 
@@ -11,6 +11,76 @@ Every tool has required `type`, `variant` and `name`, optional free-text `descri
 `isEnabled: false` retains configuration and credentials but removes that instance from new selections. Enable/disable are the normal reversible actions; removal permanently removes the configuration record, not browser profiles, native account data, inference software or model weights. Browser/harness and dependent runtime use retained under [in-use rules](tool-runtime.md) may continue after an acknowledged change. Computer Control is immediately revocable: disable/remove stops its observation and inputs, including already acquired use. Supported, configured, enabled, installed, usable and currently used are different states.
 
 Each type/variant has its own typed settings and validation under the [shared domain contract](../coding-standards/shared-logic.md). Do not accept arbitrary incompatible fields as though they worked. Unknown variants or ambiguous names use automatic repair, not silent selection of a different tool.
+
+## External MCP servers and skills
+
+A project owner manages these records in **Settings → MCP servers and skills** or with [ptbk integration](integration-access.md). Both use the same tool writer. The configuration is shared with the project. Wallet keys, reviews and pending decisions stay out of version control.
+
+```json
+{
+    "tools": [
+        {
+            "type": "MCP",
+            "variant": "HTTP",
+            "name": "sales-crm",
+            "isEnabled": true,
+            "url": "https://crm.example.com/mcp",
+            "credential": "sales-reader"
+        },
+        {
+            "type": "MCP",
+            "variant": "STDIO",
+            "name": "local-invoices",
+            "isEnabled": true,
+            "command": "node",
+            "args": ["/opt/company/invoices.mjs"],
+            "envKey": "INVOICES_TOKEN",
+            "credential": "invoice-access"
+        },
+        {
+            "type": "SKILL",
+            "variant": "LOCAL",
+            "name": "invoice-review",
+            "isEnabled": true,
+            "url": "./skills/invoice-review"
+        }
+    ]
+}
+```
+
+These entries supplement existing harnesses. Use `HTTP` for Streamable HTTP, `SSE` for a legacy HTTP/SSE server and `STDIO` for a process on the **engine host**. A `SKILL` record accepts `HTTP` or `LOCAL`. Its `url` points to a standard `SKILL.md` or its directory. A remote directory URL ends with a slash. A project can also use direct addresses and inline procedures in Books.
+
+```book
+AGENT Accounts assistant
+USE {Sales CRM}
+USE MCP @LocalInvoices
+SKILL {Invoice review}
+```
+
+[USE](../book-language/commitments/use.md) sets a preference. A task may select another enabled project integration without changing its agent. The project Wallet supplies credentials at the destination. Reachability and access remain subject to the server's own checks. All agents of this project share access. A tool list in a Book cannot isolate accounts.
+
+### Discovery and execution
+
+A task running on an MCP-capable harness can call `integration_search` to see the project's available integrations and its own preferences. Searching is local. The task selects a result by name and calls `integration_call` with an explicit action.
+
+| Action | Effect |
+| --- | --- |
+| `list` | Read advertised tools, argument schemas, prompts, resources and available MCP skills, or inspect a skill's files and dependency hints. |
+| `tool` | Validate the named tool's arguments against the server's schema and call it once. |
+| `resource` | Read a resource URI on the selected server. |
+| `prompt` | Fetch a named prompt with string arguments. |
+| `skill` | Read a [skill](../book-language/commitments/skill.md) or one of its files. [SKILL MCP](../book-language/commitments/skill-mcp.md) uses the negotiated MCP Skills extension. |
+| `script` | Request one execution of reviewed script bytes and arguments from a local or URL skill. |
+
+Connections are opened on demand for each operation and closed afterwards. Each operation has a deadline. Task cancellation also interrupts the connection. The engine records numeric progress and declines server-initiated interactive forms. An owner sees a notice for requests requiring manual input. Servers that require a continuous session spanning several calls, subscriptions or interactive approval inside an MCP form may require a separate workflow. Check for external effects before repeating any interrupted operation.
+
+### Host trust
+
+- A Book cannot start an arbitrary process. Approve a configured local command, its arguments and its Wallet binding on the host. Trust the installed program and any dependencies it executes. Approval applies to a command line, so changing a program in place can change what runs. Prefer an installed, pinned executable.
+- Approve private network destinations and external local skill directories separately. Plain HTTP is limited to approved loopback services. Redirects and link-local addresses are blocked. Legacy SSE can announce a same-origin POST endpoint. An approved service and its same-origin handlers must be trusted with the configured credential.
+- Only use public data in command arguments. Imports discard environment and header values and can omit unrecognized arguments. Review the disabled suggestions before saving and enabling them.
+- Script approval covers the exact code, arguments and task. Review the code for access to host files and the network. A temporary directory and a minimal environment do not provide an OS sandbox.
+- Missing declarations and access problems appear in the owner's attention list. A task that explicitly requests a missing integration, credential or script review can checkpoint with `waiting-for-user`. Independent work continues. Direct addresses that need owner approval or credentials must first be saved as project integrations.
 
 ## Browser records
 

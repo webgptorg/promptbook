@@ -1,3 +1,4 @@
+import { integrationDeclarations, type IntegrationDeclaration } from '../integrations/declarations.js';
 import { lstat, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { PtbkError, errorMessage } from '../common/errors.js';
@@ -95,7 +96,7 @@ export type ExecutionHooks = {
     /** Absolute paths written by concurrent authoring (never attributed to the task). */
     readonly excludedPaths: () => ReadonlySet<string>;
     /** Additional tools (project browser, external-action records); a human-only step becomes a chat waiting for the user, like `ask_user`. */
-    readonly extraTools?: (context: { readonly chats: ReturnType<typeof taskChats>; readonly agent: string; readonly onUserChat: (chat: { chat: string; awaited: number }) => void; readonly onWalletWait: (action: string) => void; readonly trace: TaskTrace; readonly attempt: string; readonly occurrence?: string; readonly methodology?: MethodologyEvidence }) => BridgeTool[];
+    readonly extraTools?: (context: { readonly declarations: IntegrationDeclaration[]; readonly signal: AbortSignal; readonly chats: ReturnType<typeof taskChats>; readonly agent: string; readonly onUserChat: (chat: { chat: string; awaited: number }) => void; readonly onWalletWait: (action: string) => void; readonly trace: TaskTrace; readonly attempt: string; readonly occurrence?: string; readonly methodology?: MethodologyEvidence }) => BridgeTool[];
     /** What this task already recorded as external actions (given to each attempt for reconciliation before retries). */
     readonly actionContext?: () => Promise<string | undefined>;
     /** The currently reserved browser handoff of this run, even if the user's takeover interrupted the turn. */
@@ -103,7 +104,7 @@ export type ExecutionHooks = {
     /** State of this exact handoff. An unknown ID on restart is not a return. */
     readonly browserHandoff?: (id: string) => { readonly ready: boolean; readonly feedback?: string } | undefined;
     /** State of a Wallet login request this run waits for (undefined: unknown, which never blocks). */
-    readonly walletAction?: (id: string) => { readonly state: 'pending' | 'resolved' | 'dismissed'; readonly origin: string } | undefined;
+    readonly walletAction?: (id: string) => { readonly state: 'pending' | 'resolved' | 'dismissed'; readonly origin: string; readonly integration?: true; readonly feedback?: string } | undefined;
     /** Finalizes evidence that belongs in the result commit (browser recordings of this task). */
     readonly finalizeEvidence?: (trace: TaskTrace) => Promise<void>;
     /** Opt-in synchronization attempt before the result commit (fetch only; never a prerequisite). */
@@ -576,10 +577,10 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
         const request = hooks.walletAction?.(record.waitingWallet);
         if (request?.state === 'pending') return { kind: 'awaiting-wallet', action: record.waitingWallet, origin: request.origin };
         await trace.event('wallet-settled', { runId: record.runId, action: record.waitingWallet, state: request?.state ?? 'unknown' });
-        const feedback =
+        const feedback = request?.feedback ?? (
             request?.state === 'resolved'
                 ? `The owner added the login for ${request.origin} to the Wallet. Open the site's login page again in your browser and call wallet_login: the Wallet signs in automatically.`
-                : `The owner dismissed the Wallet login request${request ? ` for ${request.origin}` : ''}. Continue without that login if the task allows it; otherwise report the task as blocked with the reason.`;
+                : `The owner dismissed the Wallet login request${request ? ` for ${request.origin}` : ''}. Continue without that login if the task allows it; otherwise report the task as blocked with the reason.`);
         await save({ phase: 'executing', waitingWallet: undefined, feedback });
     }
     // The supervisor resumes a prerequisite wait once its tasks are settled (and states their outcome as feedback).
@@ -662,7 +663,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
                         onConsultation: (consultation) => hooks.emit({ type: 'consultation', ...consultation }),
                         usage: { file: taskUsageFile(trace.directory), parent: { kind: 'task', name: task.title } },
                     }),
-                    ...(hooks.extraTools?.({ chats, agent: agent.name, onUserChat: (chat) => (pending.chat = chat), onWalletWait: (action) => (pending.wallet = action), trace, attempt: attemptLabel, occurrence: record.occurrence, methodology: knowledge.evidence }) ?? []),
+                    ...(hooks.extraTools?.({ declarations: integrationDeclarations(taskAgent), signal: environment.forceSignal, chats, agent: agent.name, onUserChat: (chat) => (pending.chat = chat), onWalletWait: (action) => (pending.wallet = action), trace, attempt: attemptLabel, occurrence: record.occurrence, methodology: knowledge.evidence }) ?? []),
                 );
                 if (hooks.claimFiles) tools.push(claimFilesTool(hooks.claimFiles));
                 if (hooks.createPrerequisite) {
@@ -687,7 +688,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
                 tasksDirectory: toProjectRelative(project.root, environment.tasksDirectory),
                 context: context !== undefined && contextFile ? { name: contextFile, content: context } : undefined,
                 check: check ?? undefined,
-                tools: { team: tools.some((tool) => tool.name === 'consult'), askUser: tools.some((tool) => tool.name === 'ask_user'), prerequisite: tools.some((tool) => tool.name === 'create_prerequisite_task'), browser: tools.some((tool) => tool.name.startsWith('browser_')), browserHandoff: tools.some((tool) => tool.name === 'browser_offer_handoff'), computer: tools.some((tool) => tool.name.startsWith('computer_')), claimFiles: tools.some((tool) => tool.name === 'claim_files'), wallet: tools.some((tool) => tool.name === 'wallet_login'), actions: tools.some((tool) => tool.name === 'record_external_action') },
+                tools: { integrations: tools.some((tool) => tool.name === 'integration_search'), team: tools.some((tool) => tool.name === 'consult'), askUser: tools.some((tool) => tool.name === 'ask_user'), prerequisite: tools.some((tool) => tool.name === 'create_prerequisite_task'), browser: tools.some((tool) => tool.name.startsWith('browser_')), browserHandoff: tools.some((tool) => tool.name === 'browser_offer_handoff'), computer: tools.some((tool) => tool.name.startsWith('computer_')), claimFiles: tools.some((tool) => tool.name === 'claim_files'), wallet: tools.some((tool) => tool.name === 'wallet_login'), actions: tools.some((tool) => tool.name === 'record_external_action') },
                 actions: tools.some((tool) => tool.name === 'record_external_action') ? await hooks.actionContext?.() : undefined,
                 feedback: record.feedback,
                 attempt,
@@ -890,10 +891,11 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
             if (pending.wallet && (!report || report.status === 'waiting-for-user')) {
                 // The run checkpoints without a chat question: the owner answers in the Wallet's protected interface.
                 await save({ phase: 'awaiting-user', waitingWallet: pending.wallet, attempt: attempt - 1 });
-                const origin = hooks.walletAction?.(pending.wallet)?.origin;
-                hooks.emit({ type: 'phase', phase: 'awaiting-user', detail: `Wallet login${origin ? ` for ${origin}` : ''}` });
+                const request = hooks.walletAction?.(pending.wallet);
+                const origin = request?.origin;
+                hooks.emit({ type: 'phase', phase: 'awaiting-user', detail: `${request?.integration ? 'Integration access' : 'Wallet login'}${origin ? ` for ${origin}` : ''}` });
                 await trace.event('awaiting-wallet', { runId: record.runId, action: pending.wallet, origin: origin ?? null });
-                await finishResult('awaiting-user', `Waiting for a website login${origin ? ` for ${origin}` : ''} that the owner adds in the Wallet.`);
+                await finishResult('awaiting-user', request?.integration ? 'Waiting for integration access through the protected project controls.' : `Waiting for a website login${origin ? ` for ${origin}` : ''} that the owner adds in the Wallet.`);
                 return { kind: 'awaiting-wallet', action: pending.wallet, origin };
             }
             if (pending.prerequisites.length && lastResult.outcome === 'completed' && (!report || report.status === 'waiting-for-task')) {

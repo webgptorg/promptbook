@@ -49,6 +49,7 @@ function attentionOf(snapshot: Omit<ServiceSnapshot, 'attention'>, domain: Dashb
             // browser whose automatic recovery is exhausted. Tool records with problems go to Fixer.
             const blocked = [...(snapshot.browsers ?? []), ...(snapshot.browser && !snapshot.browsers?.length ? [snapshot.browser] : [])].filter((browser) => browser.recovery?.state === 'blocked');
             const requests = [...(snapshot.tools?.waiting && !snapshot.tools.waiting.automatic ? [`waiting:${snapshot.tools.waiting.reason}`] : []), ...blocked.map((browser) => `browser:${browser.name}:${browser.lastFailure?.at ?? ''}`)];
+            if (snapshot.integrationAttention?.count) requests.push('integrations:' + snapshot.integrationAttention.key);
             return requests.length ? { key: requests.join('|'), tone: blocked.length ? 'error' : 'warning' } : undefined;
         }
         case 'sync':

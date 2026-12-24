@@ -1,3 +1,5 @@
+- Connect task agents to external MCP servers over Streamable HTTP, legacy SSE or approved local processes. Use standard Agent Skills through `SKILL` and `SKILL MCP`. Choose preferred services with `USE` and `USE MCP`, including inherited and task-specific preferences. `USE REST` is reserved for a later release.
+- Manage integrations from compatible Apps and `ptbk integration`. Preview imports, approve sources and scripts, and keep project API keys, bearer tokens and OAuth grants in the encrypted Wallet. Waiting tasks can resume after the owner supplies access.
 - Expose the durable external activity log to compatible App versions, using the Console’s existing views and impact calculations. Project managers can inspect recorded effects without retrying them.
 
 - Show real live task phases and the most recent display-safe harness activity in the App’s Working now list; keep waiting or silent work honest and update it through existing task events.

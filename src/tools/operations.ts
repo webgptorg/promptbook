@@ -1,3 +1,4 @@
+import { INTEGRATION_FIELDS } from '../integrations/config.js';
 import { rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { PtbkError, errorMessage } from '../common/errors.js';
@@ -31,6 +32,11 @@ import { parseTools, serializeTool } from './normalize.js';
  * @private shared tool management
  */
 export type ToolDraft = {
+    readonly command?: string;
+    readonly url?: string;
+    readonly args?: readonly string[];
+    readonly envKey?: string;
+    readonly credential?: string;
     readonly type: string;
     readonly variant: string;
     readonly name: string;
@@ -58,6 +64,7 @@ export type ToolDraft = {
  * @private shared tool management
  */
 export type ToolChanges = {
+    readonly integration?: Pick<ToolDraft, (typeof INTEGRATION_FIELDS)[number] | 'isEnabled'>;
     /** Internal credential-maintenance operation: a successful explicit sign-in can enable the record atomically. */
     readonly enable?: true;
     readonly variant?: string;
@@ -199,6 +206,9 @@ export function recordFromDraft(draft: ToolDraft): ToolRecord {
     if (type === 'COMPUTER_CONTROL') {
         for (const field of ['authentication', 'apiKeyEnv', 'accountProfile', 'baseUrl', 'profileSource', 'profilePath', 'isHeadless', 'executable'] as const) if (draft[field] !== undefined) throw invalid(`The ${field} field does not apply to a COMPUTER_CONTROL tool.`);
     }
+    if (type === 'MCP' || type === 'SKILL') {
+        for (const key of INTEGRATION_FIELDS) if (draft[key] !== undefined) raw[key] = draft[key];
+    }
     const parsed = parseTools([raw]);
     const errors = parsed.problems.filter((problem) => problem.severity === 'error');
     if (errors.length || !parsed.tools[0]) throw invalid(`The ${toolTypeLabel(type)} tool "${name}" is invalid: ${errors.map((problem) => `${problem.location.replace(/^ptbk\.json › tools\[0\]\.?/, '') || 'record'} ${problem.message}`).join('; ')}.`);
@@ -214,6 +224,11 @@ function modifiedRecord(record: ToolRecord, changes: ToolChanges, rename?: strin
         const value = change === undefined ? current : change === null ? undefined : change;
         if (value !== undefined) draft[key] = value;
     };
+    if (record.type === 'MCP' || record.type === 'SKILL') {
+        const updated = changes.integration ?? record;
+        for (const key of INTEGRATION_FIELDS) optional(key, updated[key], undefined);
+        draft.isEnabled = updated.isEnabled ?? record.isEnabled;
+    } else if (changes.integration) throw invalid('Expected an integration.');
     optional('description', changes.description, record.description);
     if (record.type !== 'HARNESS' && changes.inferenceRuntime !== undefined) throw invalid(`--inference-runtime applies to a HARNESS tool, not a ${toolTypeLabel(record.type)}.`);
     if (record.type !== 'INFERENCE_RUNTIME' && changes.endpoint !== undefined) throw invalid('--endpoint applies to an INFERENCE_RUNTIME tool; a harness uses --base-url.');
@@ -396,7 +411,7 @@ function requirements(plan: Plan, operation: ToolOperation, tools: readonly Tool
     const baselineType = plan.type === 'INFERENCE_RUNTIME' ? 'HARNESS' : plan.type;
     const enabledBefore = tools.filter((tool) => tool.type === baselineType && isEffectivelyEnabled(tools, tool)).length;
     const enabledAfter = parsedAfter.filter((tool) => tool.type === baselineType && isEffectivelyEnabled(parsedAfter, tool)).length;
-    if (baselineType !== 'COMPUTER_CONTROL' && (operation.kind === 'disable' || operation.kind === 'remove') && enabledBefore > 0 && enabledAfter === 0 && !acknowledgements.confirmLastOfType) {
+    if ((baselineType === 'HARNESS' || baselineType === 'BROWSER') && (operation.kind === 'disable' || operation.kind === 'remove') && enabledBefore > 0 && enabledAfter === 0 && !acknowledgements.confirmLastOfType) {
         const label = toolTypeLabel(baselineType);
         const dependents = plan.type === 'INFERENCE_RUNTIME' ? dependentHarnesses(tools, plan.name).filter((tool) => tool.isEnabled).map((tool) => tool.name) : [];
         found.push({
@@ -531,7 +546,7 @@ export async function applyToolOperation(project: Project, request: ToolOperatio
             const expectedConfig = JSON.stringify(serializeTool(expected));
             for (const raw of [head.raw, working.raw]) {
                 const current = parseTools(toolsOf(raw)).tools.find(tool => tool.name === expected.name);
-                if (!current || JSON.stringify(serializeTool(current)) !== expectedConfig) throw new PtbkError('The tool changed while signing in. Reopen its current setup.', { kind: 'conflict' });
+                if (!current || JSON.stringify(serializeTool(current)) !== expectedConfig) throw new PtbkError(expected.type === 'HARNESS' ? 'The tool changed while signing in. Reopen its current setup.' : 'The integration changed. Reload its current settings.', { kind: 'conflict' });
             }
         }
         // The committed change is planned on HEAD; the same change is applied to the working copy, so someone else's

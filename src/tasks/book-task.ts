@@ -8,6 +8,7 @@ import { nameKey, nameReference, type Task, type TaskDiagnostic } from './model.
 import { parsePriority } from './priority.js';
 import { taskPurposeOf } from './purpose.js';
 import { taskDirectionOf } from './task-direction.js';
+import { INTEGRATION_KEYWORDS } from '../integrations/declarations.js';
 
 /**
  * Control commitments a task recognizes.
@@ -255,7 +256,8 @@ export function originalRoutingModel(task: Pick<Task, 'routing' | 'notes'>): Mod
  */
 export function taskInstructionSource(task: Pick<Task, 'source' | 'text'>): string {
     if (task.source.kind !== 'book') return task.text.replace(/^TASK DONE .*$/gm, '').trim();
-    return replaceCommitments(task.text, ['TASK DONE', 'TASK CHANGE', 'TASK REOPEN'], []).trim();
+    // The per-run role already contains the composed integration instructions with addresses redacted.
+    return replaceCommitments(task.text, ['TASK DONE', 'TASK CHANGE', 'TASK REOPEN', ...INTEGRATION_KEYWORDS], []).trim();
 }
 
 /**
