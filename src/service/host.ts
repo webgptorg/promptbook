@@ -852,6 +852,24 @@ export class ServiceHost {
             case 'task-change':
             case 'task-notify':
                 return await applyControlAction(agenda, method, params, this.browserControls, this.computer);
+            // Only the authenticated host channel handles these commands. Never echo a schema error containing input.
+            case 'integration-list':
+                return agenda.integrations.view();
+            case 'integration-manage': {
+                const { ManageProjectIntegrationsBody } = await import('../vendor/project-integrations.js');
+                let operation;
+                try {
+                    operation = ManageProjectIntegrationsBody.parse(params);
+                } catch {
+                    throw new PtbkError('Invalid integration input.', { kind: 'usage' });
+                }
+                return await agenda.integrations.manage(operation);
+            }
+            case 'integration-reject':
+                if (typeof params.id !== 'string' || !await agenda.wallet.integration.reject(params.id)) {
+                    throw new PtbkError('No pending integration credential request has that ID.', { kind: 'not-found' });
+                }
+                return { message: 'Declined the credential request.' };
             case 'tool-operation':
                 return await applyToolAction(agenda, params, typeof params.via === 'string' ? params.via : 'cli', () => this.computer.stop());
             case 'tool-recheck':

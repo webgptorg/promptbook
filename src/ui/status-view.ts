@@ -22,7 +22,7 @@ function flow(items: readonly string[], width: number, separator: string): strin
 }
 import { activityLabel, framedBadge, inlineBadge } from './badges.js';
 import { groupSupportingWork, type TaskInventoryItem } from '../tasks/views.js';
-import { briefRecoveryParts, browserDetailLines, executionDetailLines, executionOneLine, sessionRowLine, healthDetailLines, healthOneLine, lifecycleActions, lifecycleExplanation, lifecycleSummary, pauseReasonLines, syncCompactLines, syncDetailLines, toolRow, toolsCompactLines } from './details.js';
+import { briefRecoveryParts, browserDetailLines, executionDetailLines, executionOneLine, sessionRowLine, healthDetailLines, healthOneLine, integrationHint, lifecycleActions, lifecycleExplanation, lifecycleSummary, pauseReasonLines, syncCompactLines, syncDetailLines, toolRow, toolsCompactLines } from './details.js';
 import { renderBriefMarkdown } from './brief-markdown.js';
 import { renderPanel, sideBySide, type PanelTone } from './panels.js';
 import { symbols, type TerminalProfile } from './terminal.js';
@@ -116,8 +116,12 @@ export function renderStatusRaw(snapshot: ServiceSnapshot, options: StatusViewOp
     if (snapshot.service.persistenceNote) lines.push(`Persistence: ${snapshot.service.persistenceNote}`);
     lines.push(`Observed: ${snapshot.observedAt} (snapshot)`, '');
     const waiting = snapshot.chats.waiting;
-    lines.push(`NEEDS YOUR ATTENTION (${waiting.length})`);
-    if (!waiting.length) lines.push('- nothing');
+    const integrations = integrationHint(snapshot);
+    if (integrations && !snapshot.integrationAttention?.count) lines.push(integrations, '');
+    const count = waiting.length + (snapshot.integrationAttention?.count ?? 0);
+    lines.push(`NEEDS YOUR ATTENTION (${count})`);
+    if (!count) lines.push('- nothing');
+    if (integrations && snapshot.integrationAttention?.count) lines.push('- ' + integrations);
     for (const chat of waiting) {
         lines.push(`- ${chat.awaiting?.sender ?? chat.agent ?? 'An agent'} waits for you in the chat {${chat.name}}`);
         if (chat.awaiting) lines.push(`  ${chat.awaiting.text.replace(/\n/g, '\n  ')}`);
@@ -225,8 +229,13 @@ export function renderStatusPretty(snapshot: ServiceSnapshot, terminal: Terminal
         if (chat.awaiting?.choices?.length) attention.push(`   ${style.muted('Choices:')} ${chat.awaiting.choices.map((choice, choiceIndex) => `${style.accent(`[${choiceIndex + 1}]`)} ${choice}`).join('  ')}`);
         attention.push(`   ${style.muted(`Answer: ptbk answer "${chat.name}"`)}${chat.links.length ? style.muted(` · ${chat.links.join(', ')}`) : ''}`);
     }
-    if (attention.length) output.push(...renderPanel({ title: `${marks.warn} Needs your attention (${waiting.length})`, titleRight: `${snapshot.chats.total} chats · ${snapshot.chats.unread} unread`, lines: attention, width: total, tone: 'attention', unicode, style }));
+    const integrations = integrationHint(snapshot);
+    if (integrations && snapshot.integrationAttention?.count) attention.push(style.warning(integrations));
+    const totalAttention = waiting.length + (snapshot.integrationAttention?.count ?? 0);
+    if (attention.length) output.push(...renderPanel({ title: `${marks.warn} Needs your attention (${totalAttention})`, titleRight: `${snapshot.chats.total} chats · ${snapshot.chats.unread} unread`, lines: attention, width: total, tone: 'attention', unicode, style }));
     else output.push(style.muted(`  ${marks.ok} Nothing needs your attention.${snapshot.chats.total ? ` ${snapshot.chats.total} chat(s)${snapshot.chats.unread ? `, ${snapshot.chats.unread} unread message(s)` : ''}.` : ''}`));
+
+    if (integrations && !snapshot.integrationAttention?.count) output.push(style.muted('  ' + integrations));
 
     // System: the live state, every pause reason, compact health and the equivalent lifecycle commands.
     const controlActions = lifecycleActions(snapshot);

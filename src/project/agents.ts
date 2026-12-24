@@ -7,6 +7,7 @@ import { engineKnowledge, expertInstructions } from './expert.js';
 import { loadSettings } from './config.js';
 import { projectLanguageLabel } from './language.js';
 import { projectAt } from './workspace.js';
+import { INTEGRATION_KEYWORDS, matchesIntegrationWithdrawal } from '../integrations/declarations.js';
 
 /**
  * Lookup tier of a project agent definition (tier 1 are the engine system agents); see `BookTier`.
@@ -415,7 +416,8 @@ function applyDeletions(instructions: EffectiveInstruction[], path: string, diag
         const text = comparable(instruction.text);
         const candidates = result
             .map((item, index) => ({ item, index }))
-            .filter(({ item }) => (!keyword || item.keyword === keyword) && comparable(item.text) === text);
+            .filter(({ item }) => (!keyword || item.keyword === keyword) && (INTEGRATION_KEYWORDS.some((key) => key === item.keyword)
+                ? matchesIntegrationWithdrawal(item.keyword, item.text, instruction.text) : comparable(item.text) === text));
         if (candidates.length === 0) {
             diagnostics.push({ path, line: 0, message: `DELETE "${instruction.text}" matches no earlier commitment.`, severity: 'warning' });
         } else if (new Set(candidates.map(({ item }) => item.keyword)).size > 1) {
@@ -472,7 +474,7 @@ export async function validateAgents(catalog: AgentCatalog): Promise<AgentDiagno
 
 
 /** Composes explicit task/chat knowledge and imports with the speaking agent's own context. @private Book resolution */
-export async function withBookKnowledge(agent: EffectiveAgent, catalog: AgentCatalog, document: Pick<BookDocument, 'name' | 'commitments'>, path: string): Promise<EffectiveAgent> {
+export async function withBookKnowledge(agent: EffectiveAgent, catalog: AgentCatalog, document: Pick<BookDocument, 'name' | 'commitments'> & Partial<Pick<BookDocument, 'kind'>>, path: string): Promise<EffectiveAgent> {
     const commitments = knowledgeCommitments(document);
     if (!commitments.length) return agent;
     const diagnostics: AgentDiagnostic[] = [];

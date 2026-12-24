@@ -1,3 +1,4 @@
+import { PROJECT_INTEGRATIONS_CAPABILITY, PROJECT_INTEGRATION_ROUTES, type ManageProjectIntegrationsBody } from '../../vendor/project-integrations.js';
 import { legacyReplySteps, replyStep } from '../../chats/reply-steps.js';
 import { AccessDenied, DESKTOP_OWNER, newOpaqueId } from '../web/access.js';
 import { createHash } from 'node:crypto';
@@ -380,7 +381,7 @@ export class EngineApi {
     /** The capabilities available at this stage of the engine's lifecycle. */
     private get capabilities(): readonly { readonly id: string; readonly version: number }[] {
         const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : []), ...(this.deps.aiTools?.managementAvailable ? [{ id: 'ai-tool-management', version: 1 }] : [])];
-        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, ...(this.deps.agenda.actions ? [EXTERNAL_ACTIVITY_CAPABILITY] : []), SCHEDULER_STATUS_CAPABILITY, { id: 'chat-attachments', version: 1 },
+        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, ...(this.deps.agenda.integrations ? [PROJECT_INTEGRATIONS_CAPABILITY] : []), ...(this.deps.agenda.actions ? [EXTERNAL_ACTIVITY_CAPABILITY] : []), SCHEDULER_STATUS_CAPABILITY, { id: 'chat-attachments', version: 1 },
             ...(typeof this.deps.agenda.prioritizeEngineUpdate === 'function' ? [ENGINE_UPDATE_PRIORITY_CAPABILITY] : []),
             ...(this.hasBookEditor ? [{ id: 'book-editor', version: 1 }] : []),
             ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }, ...(this.deps.walletLive.hasDesktop ? [{ id: 'wallet-desktop', version: 1 }] : [])] : []),
@@ -395,10 +396,10 @@ export class EngineApi {
         const transport: ContractTransport = (route, parsed, signal) => this.dispatch(AI_TOOL_ROUTES.find(candidate => candidate.id === route.id) ?? route, parsed, signal, actor, access);
         const handler = createEngineApiHttpHandler(transport);
         const routePath = new URL(request.url).pathname;
-        const additionalRoute = [...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...EXTERNAL_ACTIVITY_ROUTES, ...SCHEDULER_STATUS_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES, ...AI_TOOL_ROUTES.filter(route => route.path === '/ai-tool-management')].find(route =>
+        const additionalRoute = [...PROJECT_INTEGRATION_ROUTES, ...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...EXTERNAL_ACTIVITY_ROUTES, ...SCHEDULER_STATUS_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES, ...AI_TOOL_ROUTES.filter(route => route.path === '/ai-tool-management')].find(route =>
             route.method === request.method && routePath === api.ENGINE_API_PREFIX + route.path);
         if (additionalRoute) {
-            const bounded = additionalRoute.body ? await boundBody(request, 4_096) : request;
+            const bounded = additionalRoute.body ? await boundBody(request, additionalRoute.id === 'manageProjectIntegrations' ? 2 * 1024 * 1024 : 4_096) : request;
             return bounded ? await serveEngineApiRoute(transport, additionalRoute, {}, bounded) : problemResponse('payload-too-large');
         }
         for (const route of BROWSER_HANDOFF_ROUTES) {
@@ -487,6 +488,7 @@ export class EngineApi {
             if (audit) await access.recordAudit(audit.action, actor, audit.kind, audit.param ? String(params?.[audit.param] ?? '') : undefined, 'denied', code);
             return fail(code, code === 'forbidden' && route.permission ? { requiredPermission: route.permission } : {});
         };
+        if (PROJECT_INTEGRATION_ROUTES.includes(route) && actor.role !== 'owner') return await deny('forbidden');
         if (route.permission && !actor.permissions.includes(route.permission as never)) return await deny('forbidden');
         if (!this.deps.agenda && route.capability?.id === 'files' && !actor.permissions.includes('settings.manage')) return fail('forbidden', { requiredPermission: 'settings.manage' });
         if (route.stepUp && !actor.stepUpFresh) return await deny('step-up-required');
@@ -529,6 +531,7 @@ export class EngineApi {
         if (error instanceof AccessDenied) return fail(error.code);
         if (error instanceof PtbkError) {
             const kind = error.details.kind;
+            if (route.id === 'manageProjectIntegrations' && kind === 'authentication') return fail('wallet-not-ready');
             if (route.capability?.id === 'wallet' && this.deps.agenda?.wallet.readiness !== 'ready') return fail('wallet-not-ready');
             if (kind === 'not-found') return fail('not-found');
             if (kind === 'conflict') return fail(route.id === 'createAgent' || route.id === 'deleteAgent' ? 'unavailable' : 'revision-conflict');
@@ -1146,6 +1149,13 @@ export class EngineApi {
             }
             const { chat } = await this.agenda.discussReport(body as { at: string });
             return ok({ chatId: chat });
+        },
+        getProjectIntegrations: async () => ok(this.agenda.integrations.view()),
+        manageProjectIntegrations: async ({ body, actor, access }) => {
+            const request = body as ManageProjectIntegrationsBody;
+            const result = await access.commitAiToolManagement(actor, () => this.agenda.integrations.manage(request));
+            if (request.op !== 'test' && request.op !== 'preview') await access.recordAudit('settings.update', actor);
+            return ok(result);
         },
         listAiTools: async () => await this.deps.aiTools!.list(),
         listManagedAiTools: async () => await this.deps.aiTools!.inventory(),
