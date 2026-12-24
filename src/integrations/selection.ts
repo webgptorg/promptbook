@@ -25,6 +25,11 @@ function sourceKey(source: string, skill: boolean, root: string): string {
     return process.platform === 'win32' && isAbsolute(file) ? file.toLowerCase() : file;
 }
 
+/** Canonical target shared by a literal Book source and a subsequently configured alias. @private integrations */
+export function sourceAlias(source: string, skill: boolean, root: string): string {
+    return (skill ? 'skill-' : 'mcp-') + sha256(sourceKey(source, skill, root)).slice(0, 16);
+}
+
 /** A configured endpoint wins even if disabled, so a literal URL cannot bypass its policy. @private integrations */
 export function preference(items: Input[], entry: Declaration, root = process.cwd()): Preference | undefined {
     const skill = entry.keyword === 'SKILL';
@@ -43,10 +48,11 @@ export function preference(items: Input[], entry: Declaration, root = process.cw
         if ((item.kind === 'skill') !== skill) return { name, problem: 'Integration type does not match the Book.' };
         return { name: item.name, item, ...(entry.server ? { skill: entry.value } : {}) };
     }
-    const alias = (skill ? 'skill-' : 'mcp-') + sha256(entry.value).slice(0, 16);
+    let alias = (skill ? 'skill-' : 'mcp-') + sha256(entry.value).slice(0, 16);
     if (entry.kind === 'text') return { name: alias, item: { name: alias, kind: 'skill', enabled: true }, inline: entry.value, direct: true };
     if (entry.kind === 'path' && !skill) return { name: entry.keyword, problem: 'Register a local command as a named MCP server first.' };
     try {
+        alias = sourceAlias(entry.value, skill, root);
         const literal = asInput(asRecord({ name: alias, enabled: true, kind: skill ? 'skill' : 'http', url: entry.value }));
         const key = sourceKey(entry.value, skill, root);
         const choices = items.filter((item) => (item.kind === 'skill') === skill && item.url && sourceKey(item.url, skill, root) === key);

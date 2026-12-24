@@ -51,7 +51,7 @@ ptbk integration preview --source toml --file config.toml
 
 The engine detects supported host configuration files without reading their contents until preview. A supplied file travels through the local channel and may contain private information. Preview returns disabled candidates with public fields only. Review each definition, save the ones you want and reconnect access through Wallet. Use `ptbk integration dismiss` to hide the import suggestion.
 
-When a task needs missing or rejected access, its request appears in the list. Supply the credential for the matching integration or run `ptbk integration reject <request-id>` to decline. The task resumes with the outcome and must verify actual access before relying on it. Website sign-ins are independent.
+When a task needs missing or rejected access, its request appears in the list. Supply the credential for the matching integration or run `ptbk integration reject <request-id>` to decline. The same command declines requests to set up a source or run a skill script for that task. A locked Wallet with saved integration credentials requires unlocking before a managed source can be contacted, even when the source uses its name as an implicit credential alias. The task resumes with the outcome and must verify actual access before relying on it. Website sign-ins are independent.
 
 ## Rotate, remove and recover
 

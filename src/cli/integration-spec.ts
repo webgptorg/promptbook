@@ -44,7 +44,7 @@ export const INTEGRATION_COMMAND: CommandSpec = {
         command('remove', 'Remove the integration configuration.', 'name'),
         command('forget-credential', 'Remove a saved credential by Wallet alias, including after the integration has been removed.', 'alias'),
         command('approve-script', 'Approve one pending skill script request after examining it in the list.', 'request-id'),
-        command('reject', 'Decline one pending request for a Wallet credential.', 'request-id'),
+        command('reject', 'Decline a pending setup, script or Wallet access request.', 'request-id'),
         command('dismiss', 'Dismiss the suggestion to import detected local integrations.'),
     ],
 };

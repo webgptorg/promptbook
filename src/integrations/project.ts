@@ -16,7 +16,7 @@ import { asInput, asRecord } from './config.js';
 import { detectedImports, previewImports } from './imports.js';
 import { IntegrationProblem } from './mcp.js';
 import { IntegrationRuntime, type TaskContext } from './runtime.js';
-import { matches, preference, scanBooks } from './selection.js';
+import { matches, preference, scanBooks, sourceAlias } from './selection.js';
 import { fingerprint, IntegrationState, target } from './state.js';
 
 type Owner = {
@@ -63,22 +63,28 @@ export class ProjectIntegrationService {
     }
 
     /** A configuration wait is evaluated against current settings, including manual edits to ptbk.json. */
-    private ready(name: string): boolean {
+    private ready(id: string, name: string): boolean {
+        if (id.startsWith('setup:unlock:')) return !this.owner.wallet.hasLockedCredentials();
         const items = this.entries();
-        const choices = matches(items, name);
-        const item =
-            choices.length === 1
-                ? choices[0]
-                : items.find(
-                      (candidate) => candidate.url && name === (candidate.kind === 'skill' ? 'skill-' : 'mcp-') + sha256(candidate.url).slice(0, 16),
-                  );
-        return !!item?.enabled && !this.runtime.needsApproval(item);
+        const choices = id.startsWith('setup:direct:')
+            ? items.filter((candidate) => candidate.url && name === sourceAlias(candidate.url, candidate.kind === 'skill', this.owner.root))
+            : matches(items, name);
+        return choices.length === 1 && choices[0].enabled && !this.runtime.needsApproval(choices[0]);
     }
 
     public action(id: string) {
         if (!id.startsWith('setup:') && !id.startsWith('script:')) return undefined;
+        if (this.state.declined(id))
+            return {
+                state: 'dismissed' as const,
+                origin: 'project integration',
+                problem: 'missing' as const,
+                integration: true as const,
+                feedback: 'The owner declined this request. Continue without it or report the blocked step. Do not retry it.',
+            };
         const entry = this.state.notices().find((notice) => notice.id === id);
-        const waiting = entry && (id.startsWith('script:') || !this.ready(entry.name));
+        const waiting = entry && (id.startsWith('script:') || !this.ready(id, entry.name));
+        if (entry && !waiting) this.state.clear(id);
         return {
             state: waiting ? ('pending' as const) : ('resolved' as const),
             origin: 'project integration',
@@ -117,10 +123,12 @@ export class ProjectIntegrationService {
             }
         }
         for (const notice of this.state.notices()) {
-            if (notice.id.startsWith('setup:') && this.ready(notice.name)) continue;
+            if (notice.id.startsWith('setup:') && this.ready(notice.id, notice.name)) continue;
             add(notice.name, notice.message, notice.id);
         }
-        for (const request of this.owner.wallet.pending()) add(request.name, 'Wallet access required (' + request.problem + ').', request.id);
+        for (const request of this.owner.wallet.pending())
+            add(request.name, 'Wallet access required (' + request.problem + '). Tasks: ' + JSON.stringify(request.tasks), request.id);
+        const locked = this.owner.wallet.hasLockedCredentials();
         const items = records.map((item) => {
             const seen = this.runtime.observed(item);
             let status = !item.enabled
@@ -137,7 +145,7 @@ export class ProjectIntegrationService {
             if (
                 item.enabled &&
                 status !== 'needs-approval' &&
-                (item.credential || item.envKey || (bindings.has(item.name) && (item.kind !== 'skill' || /^https?:/.test(item.url!))))
+                (item.credential || item.envKey || ((locked || bindings.has(item.name)) && (item.kind !== 'skill' || /^https?:/.test(item.url!))))
             ) {
                 try {
                     if (bindings.get(item.credential ?? item.name) !== target(item)) status = 'needs-credential';
@@ -218,6 +226,12 @@ export class ProjectIntegrationService {
         if (request.op === 'dismiss') {
             this.state.dismiss();
             return { message: 'Import offer dismissed.' };
+        }
+        if (request.op === 'reject') {
+            if (request.id.startsWith('ic_')) {
+                if (!(await wallet.reject(request.id))) throw new PtbkError('No matching pending Wallet request.', { kind: 'not-found' });
+            } else this.state.reject(request.id);
+            return { message: 'Request declined.' };
         }
         if (request.op === 'approve-script') {
             this.state.approveScript(request.id);

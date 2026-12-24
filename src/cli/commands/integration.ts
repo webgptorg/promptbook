@@ -98,6 +98,7 @@ async function operation(context: CommandContext, client: ControlClient, op: str
         }
         case 'oauth-finish':
             return checked({ op, callbackUrl: await protectedInput(context, 'Complete OAuth callback URL') });
+        case 'reject':
         case 'approve-script':
             return checked({ op, id: name });
         case 'dismiss':
@@ -129,9 +130,7 @@ export default async function integration(context: CommandContext): Promise<numb
         }
         return EXIT.success;
     }
-    const result = op === 'reject'
-        ? await client.request<ProjectIntegrationResult>('integration-reject', { id: context.positionals[0] })
-        : await client.request<ProjectIntegrationResult>('integration-manage', await operation(context, client, op), 120_000);
+    const result = await client.request<ProjectIntegrationResult>('integration-manage', await operation(context, client, op), 120_000);
     if (flag(context, 'json')) printJson(result);
     else {
         context.terminal.write(result.message + '\n');

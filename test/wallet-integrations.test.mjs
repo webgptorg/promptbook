@@ -77,18 +77,21 @@ test('Rotation, backup recovery, locked requests and confirmed reset include int
     const migrated = fixture(root, 'second');
     await migrated.wallet.initialize();
     assert.equal(migrated.access.check('company', target), 'locked');
+    assert.equal(migrated.access.hasLockedCredentials(), true, 'an implicit credential must not become anonymous after transfer');
     assert.deepEqual(migrated.access.list(), []);
     const wait = await migrated.access.request({ name: 'company', target, task: 'report' });
     assert.equal(migrated.wallet.action(wait).problem, 'locked');
     await assert.rejects(migrated.wallet.restore(first.words.join(' ')), /do not belong/);
     await migrated.wallet.restore(replacement.words.join(' '));
     assert.equal(migrated.wallet.action(wait).state, 'resolved');
+    assert.equal(migrated.access.hasLockedCredentials(), false);
     assert.equal((await migrated.access.resolve('company', target)).value, input.value);
     const other = fixture(root, 'third');
     await other.wallet.initialize();
     await other.wallet.beginReset({ confirm: 'RESET' });
     await other.wallet.confirmSetup();
     assert.deepEqual(other.access.list(), []);
+    assert.equal(other.access.hasLockedCredentials(), false);
     await assert.rejects(readFile(path), { code: 'ENOENT' });
 });
 
@@ -100,6 +103,7 @@ test('A malformed credential file cannot be silently replaced or erased by rotat
     await writeFile(path, 'invalid');
     const rebooted = fixture(root);
     await rebooted.wallet.initialize();
+    assert.equal(rebooted.access.hasLockedCredentials(), true, 'unreadable credentials must fail closed');
     await assert.rejects(rebooted.access.save(input), /Restore/);
     await rebooted.wallet.beginRotation();
     await assert.rejects(rebooted.wallet.confirmRotation(), /Restore/);
@@ -285,4 +289,22 @@ test('Recovery settles a request if the engine stopped between storing the crede
     await recovered.wallet.initialize();
     assert.equal(recovered.wallet.action(id).state, 'resolved');
     assert.deepEqual(recovered.access.pending(), []);
+});
+
+test('Public integrations remain available without Wallet setup or with only locked website logins', async t => {
+    const root = await temporaryDirectory(t);
+    const { access, wallet } = fixture(root);
+    await wallet.initialize();
+    assert.equal(access.check('public', target), 'locked');
+    assert.equal(access.hasLockedCredentials(), false);
+    await wallet.initialize({ provisionIfEmpty: true });
+    await wallet.save({ origin: 'https://service.test', username: 'admin', password: 'browser-only-password' });
+    const moved = fixture(root, 'second');
+    await moved.wallet.initialize();
+    assert.equal(moved.access.check('public', target), 'locked');
+    assert.equal(moved.access.hasLockedCredentials(), false);
+    await access.save(input);
+    await moved.wallet.initialize();
+    assert.equal(moved.access.hasLockedCredentials(), true);
+    assert.deepEqual(moved.access.list(), []);
 });

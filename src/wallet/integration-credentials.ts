@@ -232,6 +232,15 @@ export class IntegrationCredentials {
         return this.owner.key() ? this.read().map(view) : [];
     }
 
+    /**
+     * A locked integration envelope may contain an implicit binding for any managed source. Do not silently
+     * fall back to anonymous access while the authenticated alias list is unavailable. A missing envelope
+     * permits public sources even on hosts without a Wallet or with only a locked website-login store.
+     */
+    public hasLockedCredentials(): boolean {
+        return this.invalid || (this.encrypted !== undefined && !this.owner.key());
+    }
+
     /** A non-network readiness check. Actual service access still needs verification by the transport. */
     public check(name: string, target: string): 'resolved' | 'missing' | 'mismatch' | 'locked' {
         if (!this.owner.key()) return 'locked';

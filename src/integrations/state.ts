@@ -7,7 +7,7 @@ import type { SkillScriptRequest } from './skills.js';
 import { IntegrationProblem } from './mcp.js';
 
 type Notice = ProjectIntegrations['attention'][number];
-type State = { dismissed?: boolean; approvals: string[]; notices: Notice[]; scripts: string[] };
+type State = { declined?: string[]; dismissed?: boolean; approvals: string[]; notices: Notice[]; scripts: string[] };
 
 /** A credential is useful only at the remote endpoint or for this exact local command and environment binding. @private integrations */
 export function target(item: Input): string {
@@ -67,7 +67,19 @@ export class IntegrationState {
     public notices(): Notice[] {
         return this.state.notices.slice();
     }
+    public declined(id: string): boolean {
+        return this.state.declined?.includes(id) ?? false;
+    }
+    public reject(id: string): void {
+        if ((!id.startsWith('setup:') && !id.startsWith('script:')) || !this.state.notices.some((entry) => entry.id === id))
+            throw new IntegrationProblem('This request is no longer pending.');
+        this.store({
+            notices: this.state.notices.filter((entry) => entry.id !== id),
+            declined: [...(this.state.declined ?? []), id].slice(-512),
+        });
+    }
     public notice(entry: Notice): void {
+        if (this.declined(entry.id)) throw new IntegrationProblem('The owner already declined this request for this task. Do not retry it.');
         if (this.state.notices.some((item) => item.id === entry.id && item.message === entry.message)) return;
         if (this.state.notices.length >= 512) throw new IntegrationProblem('Review pending integration requests first.');
         this.store({ notices: [...this.state.notices.filter((item) => item.id !== entry.id), entry] });

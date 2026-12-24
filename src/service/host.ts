@@ -865,11 +865,6 @@ export class ServiceHost {
                 }
                 return await agenda.integrations.manage(operation);
             }
-            case 'integration-reject':
-                if (typeof params.id !== 'string' || !await agenda.wallet.integration.reject(params.id)) {
-                    throw new PtbkError('No pending integration credential request has that ID.', { kind: 'not-found' });
-                }
-                return { message: 'Declined the credential request.' };
             case 'tool-operation':
                 return await applyToolAction(agenda, params, typeof params.via === 'string' ? params.via : 'cli', () => this.computer.stop());
             case 'tool-recheck':

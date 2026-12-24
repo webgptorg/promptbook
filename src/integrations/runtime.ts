@@ -18,6 +18,11 @@ export type TaskContext = {
     trace: TaskTrace;
 };
 
+/** A refusal applies only to the same task and request, including after a restart. */
+function setupId(context: TaskContext, name: string, kind: 'direct' | 'named' | 'unlock'): string {
+    return 'setup:' + kind + ':' + sha256(JSON.stringify([context.task, name]));
+}
+
 type Observation = { tools: string[]; skills: string[]; error?: boolean; privateHost?: boolean; challenge?: boolean };
 
 /** No raw server exception, echoed credential or oversized result enters the conversation. */
@@ -87,11 +92,15 @@ export class IntegrationRuntime {
             const message =
                 selected.problem ?? (!item?.enabled ? 'Configure and enable the integration.' : 'Owner approval is required for this source.');
             if (context && (selected.missing || item)) {
-                const id = 'setup:' + sha256(selected.name);
+                const id = setupId(context, selected.name, selected.direct ? 'direct' : 'named');
                 this.state.notice({
                     id,
                     name: selected.name,
-                    message: message + (selected.direct && item?.url ? ' Register ' + item.url + ' in project settings.' : ''),
+                    message:
+                        message +
+                        (selected.direct && item?.url ? ' Register ' + item.url + ' in project settings.' : '') +
+                        ' Task: ' +
+                        JSON.stringify(context.task),
                 });
                 this.changed();
                 context.onWalletWait(id);
@@ -104,8 +113,19 @@ export class IntegrationRuntime {
         const signal = AbortSignal.any([AbortSignal.timeout(45_000), ...(context ? [context.signal] : [])]);
         let credential: Credential | undefined;
         let denied = false;
+        const managed = !selected.direct && (item.kind !== 'skill' || /^https?:\/\//i.test(item.url!));
+        if (managed && !item.credential && !item.envKey && this.wallet.hasLockedCredentials()) {
+            const message = 'Unlock the project Wallet before using this integration.';
+            if (context) {
+                const id = setupId(context, item.name, 'unlock');
+                this.state.notice({ id, name: item.name, message: message + ' Task: ' + JSON.stringify(context.task) });
+                context.onWalletWait(id);
+                this.changed();
+            }
+            throw new IntegrationProblem(message + (context ? ' Return waiting-for-user.' : ''));
+        }
         try {
-            if (!selected.direct && (item.kind !== 'skill' || /^https?:\/\//i.test(item.url!))) {
+            if (managed) {
                 const binding = target(item);
                 const status = this.wallet.check(alias, binding);
                 if (item.credential || status === 'resolved' || status === 'mismatch' || (item.kind === 'stdio' && item.envKey)) {
@@ -206,11 +226,15 @@ export class IntegrationRuntime {
                 context.onWalletWait(id);
             }
             if (challenge && context && selected.direct && item.url) {
-                const id = 'setup:' + sha256(item.name);
+                const id = setupId(context, item.name, 'direct');
                 this.state.notice({
                     id,
                     name: item.name,
-                    message: 'Register this source and connect its Wallet credential in project settings. ' + item.url,
+                    message:
+                        'Register this source and connect its Wallet credential in project settings. ' +
+                        item.url +
+                        ' Task: ' +
+                        JSON.stringify(context.task),
                 });
                 context.onWalletWait(id);
             }

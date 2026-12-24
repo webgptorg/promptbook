@@ -46,12 +46,12 @@ async function fixture(t) {
     const integrations = create();
     await integrations.index(await AgentCatalog.load(root));
     const waits = [];
-    const bridge = (declarations = []) =>
+    const bridge = (declarations = [], task = 'tasks/issue.book') =>
         Object.fromEntries(
             integrations
                 .tools({
                     agent: 'Other',
-                    task: 'tasks/issue.book',
+                    task,
                     declarations,
                     signal: new AbortController().signal,
                     onWalletWait: (id) => waits.push(id),
@@ -197,6 +197,67 @@ test('Vanilla skill activation, optional dependency hints, file reads and one-us
     await integrations.manage({ op: 'approve-script', id: waits[1] });
     assert.match((await run()).text, /changed/);
     assert.equal((await run()).isError, true);
+    const rejected = waits.at(-1);
+    await integrations.manage({ op: 'reject', id: rejected });
+    assert.equal(integrations.action(rejected).state, 'dismissed');
+    const before = waits.length;
+    assert.match((await run()).text, /declined/);
+    assert.equal(waits.length, before);
     assert.equal(await readFile(join(folder, 'SKILL.md'), 'utf8'), manifest);
     assert.equal((await tools.integration_call({ integration: 'https://elsewhere.test', action: 'list' })).isError, true);
+});
+
+test('Registering and approving an equivalent URL under another name wakes only the matching direct wait', async (t) => {
+    const { integrations, bridge, waits } = await fixture(t);
+    const tools = bridge([parseIntegrationDeclaration('USE', 'http://localhost:3030')]);
+    const [found] = JSON.parse((await tools.integration_search({})).text);
+    assert.equal((await tools.integration_call({ integration: found.integration, action: 'list' })).isError, true);
+    assert.match(waits[0], /^setup:direct:/);
+    const target = { name: 'billing', kind: 'http', url: 'http://localhost:3030/', enabled: true };
+    await integrations.manage({ op: 'save', item: target });
+    assert.equal(integrations.action(waits[0]).state, 'pending');
+    await integrations.manage({ op: 'approve', name: target.name, item: target });
+    assert.equal(integrations.action(waits[0]).state, 'resolved');
+    assert.ok(!integrations.view().attention.some((entry) => entry.id === waits[0]));
+});
+
+test('Rejecting setup persists across restarts without suppressing a different task', async (t) => {
+    const { integrations, bridge, waits, create, call } = await fixture(t);
+    const requests = [parseIntegrationDeclaration('USE', '{Payroll}')];
+    const invoke = (task) => bridge(requests, task).integration_call({ integration: 'Payroll', action: 'list' });
+    assert.equal((await invoke()).isError, true);
+    assert.equal(integrations.action(waits[0]).state, 'pending');
+    assert.equal((await call({ op: 'reject', id: waits[0] })).status, 200);
+    assert.equal(create().action(waits[0]).state, 'dismissed');
+    assert.match((await invoke()).text, /declined/);
+    assert.equal(waits.length, 1);
+    await invoke('tasks/another.book');
+    assert.notEqual(waits[1], waits[0]);
+    assert.equal(integrations.action(waits[1]).state, 'pending');
+});
+
+test('The project API declines a pending Wallet request and reports that outcome to the task', async (t) => {
+    const { wallet, call } = await fixture(t);
+    const id = await wallet.integration.request({ name: 'crm', target: 'https://crm.test/mcp', agent: 'Sales', task: 'tasks/customer.book' });
+    const attention = (await call()).body.attention.find((entry) => entry.id === id);
+    assert.match(attention.message, /customer.book/);
+    assert.equal((await call({ op: 'reject', id })).status, 200);
+    assert.equal(wallet.action(id).state, 'dismissed');
+    assert.equal((await call({ op: 'reject', id })).status, 404);
+});
+
+test('An implicit credential binding cannot silently become anonymous while Wallet is locked', async (t) => {
+    const { integrations, wallet, bridge, waits } = await fixture(t);
+    const source = { name: 'billing', kind: 'http', url: 'https://billing.test/mcp', enabled: true };
+    await integrations.manage({ op: 'save', item: source });
+    let locked = true;
+    t.mock.method(wallet.integration, 'hasLockedCredentials', () => locked);
+    assert.equal(integrations.view().items[0].status, 'needs-credential');
+    const request = await bridge().integration_call({ integration: source.name, action: 'list' });
+    assert.match(request.text, /Unlock the project Wallet/);
+    assert.match(waits[0], /^setup:unlock:/);
+    assert.equal(integrations.action(waits[0]).state, 'pending');
+    locked = false;
+    assert.equal(integrations.action(waits[0]).state, 'resolved');
+    assert.equal(integrations.view().items[0].status, 'unchecked');
 });

@@ -30,6 +30,7 @@ export type ManageProjectIntegrationsBody =
     | { op: 'oauth-finish'; callbackUrl: string }
     | { op: 'preview'; source: 'claude' | 'codex' | 'cursor' | 'json' | 'toml'; content?: string }
     | { op: 'dismiss' }
+    | { op: 'reject'; id: string }
     | { op: 'approve-script'; id: string };
 export type ProjectIntegrationResult = { message: string; authorizationUrl?: string; candidates?: ProjectIntegrationInput[] };
 export declare const ManageProjectIntegrationsBody: { parse(value: unknown): ManageProjectIntegrationsBody };
