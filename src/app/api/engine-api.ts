@@ -12,7 +12,8 @@ import type { ChatSummary } from '../../chats/store.js';
 import { PtbkError, errorMessage } from '../../common/errors.js';
 import { toProjectRelative } from '../../common/fs.js';
 import { Mutex } from '../../common/mutex.js';
-import { ENGINE_VERSION } from '../../common/version.js';
+import { ENGINE_BUILD_COMMIT, ENGINE_VERSION } from '../../common/version.js';
+import { runningEnginePublicationTime } from '../../project/release-metadata.js';
 import type { ProjectHarnessRecovery } from '../../onboarding/recovery.js';
 import { completedOnboarding } from '../../onboarding/contract.js';
 import { projectSetupCopy } from '../../onboarding/project-setup-copy.js';
@@ -1094,9 +1095,14 @@ export class EngineApi {
     }
 
     /** The security overview: versions, update state, certificate, relays, hostnames, the last heartbeat. */
-    private security(): Record<string, unknown> {
+    private async security(): Promise<Record<string, unknown>> {
         const facts = this.deps.security();
-        const update = engineUpdateStatus(this.deps.agenda?.engineUpdate);
+        const engineUpdate = this.deps.agenda?.engineUpdate;
+        const update = engineUpdateStatus(engineUpdate);
+        const verified = engineUpdate?.lastOutcome;
+        const installedAt = verified?.outcome === 'verified' && verified.to === ENGINE_VERSION &&
+            Number.isFinite(Date.parse(verified.at)) ? new Date(verified.at).toISOString() : null;
+        const publishedAt = await runningEnginePublicationTime();
         const relayStatus = (state: string): 'connected' | 'connecting' | 'disconnected' => (state === 'connected' ? 'connected' : state === 'connecting' ? 'connecting' : 'disconnected');
         const certificateStatus = (): 'valid' | 'pending' | 'expiring' | 'expired' | 'error' | null => {
             if (!facts?.certificateState) return null;
@@ -1111,7 +1117,7 @@ export class EngineApi {
         if (facts?.ctEnabled) destinations.add('crt.sh');
         const heartbeat = facts?.heartbeat;
         return {
-            engine: { version: ENGINE_VERSION, releaseLogIndex: null, releaseLogEntryUuid: null },
+            engine: { version: ENGINE_VERSION, releaseLogIndex: null, releaseLogEntryUuid: null, commit: ENGINE_BUILD_COMMIT, publishedAt: publishedAt ?? null, installedAt },
             update,
             ui: this.deps.ui(),
             tls: { certificateSha256: facts?.certificate?.sha256 ?? '0'.repeat(64), notAfter: facts?.certificate?.notAfter ?? new Date(0).toISOString(), lastCtCheck: facts?.lastCtCheck ?? null },
@@ -1517,7 +1523,7 @@ export class EngineApi {
             await this.agenda.setAutoUpdate(policy === 'auto');
             return ok({ policy, pinnedVersion: null });
         },
-        getSecurityOverview: async () => ok(this.security()),
+        getSecurityOverview: async () => ok(await this.security()),
         // External actions have their own durable audit history, not the generic platform event feed.
         listExternalActivity: async ({ query }) => {
             const view = await this.agenda.actions.activity(parseActionViewQuery((name) => query[name]));

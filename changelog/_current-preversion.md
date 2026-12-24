@@ -1,3 +1,5 @@
+- Report the running engine source revision and npm publication time, and retain the verified UI release publication and installation times separately from update checks. Older installations with missing historical metadata remain explicitly unknown.
+
 - Expose the durable external activity log to compatible App versions, using the Console’s existing views and impact calculations. Project managers can inspect recorded effects without retrying them.
 
 - Show real live task phases and the most recent display-safe harness activity in the App’s Working now list; keep waiting or silent work honest and update it through existing task events.
