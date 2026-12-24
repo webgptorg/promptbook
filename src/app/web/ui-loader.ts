@@ -54,7 +54,7 @@ type Manifest = { readonly version: string; readonly commit: string; readonly en
 /**
  * The verdict of `verifyRelease`.
  */
-type Verdict = { readonly kind: string; readonly entry?: { readonly version: string; readonly commit: string; readonly artifacts: readonly Artifact[] }; readonly eligibleAt?: Date; readonly reason?: string; readonly revocationsIssuedAt?: string };
+type Verdict = { readonly kind: string; readonly entry?: { readonly version: string; readonly commit: string; readonly publishedAt: string; readonly artifacts: readonly Artifact[] }; readonly eligibleAt?: Date; readonly reason?: string; readonly revocationsIssuedAt?: string };
 
 /**
  * The provenance port of `verifyRelease`.
@@ -134,7 +134,14 @@ export type UiUpdatePolicy = { readonly kind: 'auto' } | { readonly kind: 'manua
 /**
  * An installed, verified bundle.
  */
-type InstalledBundle = { readonly version: string; readonly sha256: string; readonly logIndex: number; /** The bundle's directory name inside the loader directory. */ readonly directory: string; readonly manifest: Manifest };
+type InstalledBundle = { readonly version: string; readonly sha256: string; readonly logIndex: number; /** The bundle's directory name inside the loader directory. */ readonly directory: string; readonly manifest: Manifest; readonly publishedAt?: string; readonly installedAt?: string };
+
+/** Reads an optional persisted UTC timestamp, including from old or damaged loader state. */
+function releaseTimestamp(value: unknown): string | undefined {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(value)) return undefined;
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
+}
 
 /**
  * A bundle directory name the loader wrote (`<version>-<sha256 prefix>`): never a path.
@@ -603,8 +610,15 @@ export class UiLoader {
                 return false;
             case 'not-newer': {
                 const artifact = verdict.entry?.artifacts.find((candidate) => candidate.kind === 'ui');
-                if (this.state.active && verdict.entry && this.state.active.version === verdict.entry.version && this.state.active.sha256 === artifact?.sha256) this.record('up-to-date', verdict.entry.version);
-                else this.record('refused', version, { reason: 'not-newer' });
+                if (this.state.active && verdict.entry && this.state.active.version === verdict.entry.version && this.state.active.sha256 === artifact?.sha256 && this.state.active.manifest.commit === verdict.entry.commit) {
+                    const publishedAt = releaseTimestamp(verdict.entry.publishedAt);
+                    // Backfill older installed bundles only from the verified release matching the same artifact.
+                    if (publishedAt && this.state.active.publishedAt !== publishedAt) {
+                        this.state.active = { ...this.state.active, publishedAt };
+                        await this.save();
+                    }
+                    this.record('up-to-date', verdict.entry.version);
+                } else this.record('refused', version, { reason: 'not-newer' });
                 return false;
             }
             case 'delay-not-elapsed':
@@ -654,7 +668,7 @@ export class UiLoader {
             this.record('refused', version, { reason: refused ?? 'manifest' });
             return false;
         }
-        const bundle = await this.install(entry.version, artifact.sha256, logIndex, manifest, unpacked.files);
+        const bundle = await this.install(entry.version, artifact.sha256, logIndex, manifest, unpacked.files, entry.publishedAt);
         if (this.state.active && this.state.active.directory !== bundle.directory) {
             const dropped = this.state.previous;
             this.state.previous = this.state.active;
@@ -669,7 +683,7 @@ export class UiLoader {
     }
 
     /** Writes a verified bundle into a new read-only directory (staging, then rename). */
-    private async install(version: string, sha256: string, logIndex: number, manifest: Manifest, files: ReadonlyMap<string, Uint8Array>): Promise<InstalledBundle> {
+    private async install(version: string, sha256: string, logIndex: number, manifest: Manifest, files: ReadonlyMap<string, Uint8Array>, publishedAt: string): Promise<InstalledBundle> {
         const root = join(this.options.directory, UI_DIRECTORY);
         const staging = join(root, `staging-${randomBytes(6).toString('hex')}`);
         const name = `${version}-${sha256.slice(0, 12)}`;
@@ -687,7 +701,7 @@ export class UiLoader {
             await this.remove(staging);
             throw error;
         }
-        return { version, sha256, logIndex, directory: name, manifest };
+        return { version, sha256, logIndex, directory: name, manifest, publishedAt, installedAt: wholeSeconds(Date.now(), 'floor') };
     }
 
     /** Where an installed bundle's files are. */
@@ -753,6 +767,11 @@ export class UiLoader {
         return {
             version: active?.version ?? ENGINE_VERSION,
             bundleSha256: active?.sha256 ?? builtinPageSha256,
+            ...(active ? {
+                commit: /^[0-9a-f]{40}$/.test(active.manifest.commit) ? active.manifest.commit : null,
+                publishedAt: releaseTimestamp(active.publishedAt) ?? null,
+                installedAt: releaseTimestamp(active.installedAt) ?? null,
+            } : {}),
             releaseLogIndex: active?.logIndex ?? null,
             releaseLogEntryUuid: null,
             lastUpdateCheck: this.lastCheck ?? null,

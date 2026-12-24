@@ -4,6 +4,8 @@
 
 - Show real live task phases and the most recent display-safe harness activity in the App’s Working now list; keep waiting or silent work honest and update it through existing task events.
 
+- Report the running engine source revision and npm publication time, and retain the verified UI release publication and installation times separately from update checks. Older installations with missing historical metadata remain explicitly unknown.
+
 - Print the final project path and copyable dashboard command after attended App-paired initialization, and offer direct dashboard shortcuts for projects initialized within the last 24 hours in bare `ptbk`, without changing the current directory or starting a service implicitly.
 
 - Give chat agents and delegated tasks the actual content of uploaded text attachments and verified project paths for other files, not just Markdown links. Existing App and Console attachments remain usable after restart.
