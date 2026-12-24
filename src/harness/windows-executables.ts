@@ -71,9 +71,10 @@ async function register(plugin: ExecutableOwner, context: HarnessContext, path: 
     if (!isWindowsExecutable(path)) throw new PtbkError('Choose an absolute Windows path to an .exe, .com, .cmd or .bat file.', { kind: 'usage' });
     const check = await probeHarnessCommand(context, path, ['--version']);
     context.signal?.throwIfAborted();
-    if (!check.ok) throw new PtbkError(`The selected executable could not run --version: ${path}`, { kind: 'setup' });
+    const version = extractVersion(check.output);
+    if (!check.ok || (plugin.id === 'claude-code' && !version)) throw new PtbkError(`The selected executable could not run --version: ${path}`, { kind: 'setup' });
     await writeJsonAtomic(recordPath(plugin, context.env, kind), { path }, { mode: 0o600 });
-    return { path, version: extractVersion(check.output) };
+    return { path, version };
 }
 
 /**
@@ -147,7 +148,9 @@ export async function resolveHarnessExecutable(plugin: ExecutableOwner, context:
     let firstFailure;
     for await (const path of windowsHarnessCandidates(plugin, context.env)) {
         if (bounded.signal.aborted) break;
-        const versionProbe = await probeHarnessCommand(bounded, path, ['--version']);
+        const probe = await probeHarnessCommand(bounded, path, ['--version']);
+        // Some incomplete Claude launchers exit successfully without running the native CLI.
+        const versionProbe = plugin.id === 'claude-code' && !extractVersion(probe.output) ? { ...probe, ok: false } : probe;
         if (versionProbe.ok) return { path, versionProbe };
         firstFailure ??= { path, versionProbe };
     }
