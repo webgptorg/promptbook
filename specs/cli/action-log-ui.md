@@ -34,3 +34,7 @@ Show a 1,000-email batch as one important default row, then all 1,000 separate r
 Ten grouped impact-0 actions pass cutoff at impact 1 and all members remain inspectable. Ungrouping alone hides subthreshold rows until Show all; source data stays unchanged. Filter failed actions and show a truthful filtered subtotal. Verify all sort modes, 30-day ties, outcome-independent priority and no group rejuvenation by a fresh minor action. Rebuild cache and preserve totals, source records, navigation/selection and honest unavailable evidence. No inspection mutates source or external state.
 
 The signed App negotiates `external-activity@1` and uses the same engine-owned view and detail readers (`GET /api/v1/external-activity` and `GET /api/v1/external-activity/detail`). Both are read-only and require the project-wide `settings.manage` permission. Older Apps ignore the capability.
+
+## Planned cards
+
+Show the immutable intended effect (brief, destination, account, target, intended content) first, with status. Show execution methods, attempts and observed results separately; an untouched plan has no execution. Retain the complete audit record and existing verified links. Filter planned and in-progress as well as observed outcomes, keeping active plans/executions visible below the impact cutoff. The signed App negotiates additive `external-activity-cards@1`; the existing routes and permissions remain compatible with older clients.

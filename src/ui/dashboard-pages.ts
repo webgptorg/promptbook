@@ -227,7 +227,7 @@ export const lastActionView: { grouping: ActionGrouping; sort: ActionSort; showA
  *
  * @private terminal dashboard pages
  */
-export const ACTION_OUTCOME_FILTERS = ['failed', 'uncertain', 'pending', 'partial', 'success', 'not-performed'] as const;
+export const ACTION_OUTCOME_FILTERS = ['planned', 'in-progress', 'failed', 'uncertain', 'pending', 'partial', 'success', 'not-performed'] as const;
 
 /**
  * Names of the log's views in words.

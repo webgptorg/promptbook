@@ -3,7 +3,7 @@ import { errorMessage } from '../common/errors.js';
 import { readJsonIfExists, writeJsonAtomic } from '../common/fs.js';
 import { runProcess } from '../common/process.js';
 import { createRedactor } from '../common/redact.js';
-import { saveEngineAction } from '../engine/action-log.js';
+import { ActionLog, saveEngineAction, type ActionSubject } from '../engine/action-log.js';
 import { redactUrl } from '../engine/sync.js';
 import { commitPaths, git } from './git.js';
 import type { Project } from './workspace.js';
@@ -48,7 +48,23 @@ type PublicationRecord = {
     readonly createdAt?: string;
     /** Project-relative external-action record of the creation. */
     readonly action?: string;
+    /** Stable card id created before the request, independent of how the request runs. */
+    readonly actionId?: string;
 };
+
+/** Use the same planned-card store for engine-owned repository creation, even before the agenda exists. */
+function publicationActions(project: Project, repositoryRoot: string, env: NodeJS.ProcessEnv): ActionLog {
+    return new ActionLog({
+        project, env, timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', onChange: () => undefined, log: () => undefined,
+        persist: async (record) => {
+            await commitPaths({ projectRoot: project.root, repositoryRoot, paths: record.paths ?? [record.path], subject: 'Action - Create repository · GitHub', temporaryDirectory: project.runtime.temporary, env });
+            return 'committed';
+        },
+    });
+}
+
+/** Attribution of an initialization-owned action, with no fabricated task or agent. */
+const PUBLICATION_SUBJECT: ActionSubject = { taskName: '', source: '', agent: '', attempt: 'Initialization', trace: '', system: 'Initialization' };
 
 /**
  * Saves and commits the external-action record of a repository this setup created (an engine-owned operation, not a
@@ -62,6 +78,8 @@ async function recordRepositoryCreation(project: Project, repositoryRoot: string
         account: input.account,
         target: `github.com/${input.repository}`,
         content: `Created the ${input.visibility} repository github.com/${input.repository} as this project's synchronization destination (ptbk init).`,
+        brief: `Create the ${input.visibility} GitHub repository github.com/${input.repository} as this project's synchronization destination${input.account ? ` using ${input.account}` : ''}.`,
+        execution: 'GitHub CLI repository creation / verification',
         observed: input.observed,
         reference: `https://github.com/${input.repository}`,
     });
@@ -144,22 +162,50 @@ export async function publishProject(project: Project, repositoryRoot: string, c
             return { ok: false, message: `github.com/${repository} already exists and was not created by this setup; it is not reused implicitly. Choose another name, or supply it explicitly as another origin.` };
         }
         const visibility = record?.repository === repository ? record.visibility : choice.visibility;
+        const actions = publicationActions(project, repositoryRoot, env);
         if (!exists) {
             if (account.problem) return { ok: false, message: account.problem };
-            // The intent is saved before the consequential request.
-            await writeJsonAtomic(recordPath, { version: 1, provider: 'github', repository, visibility: choice.visibility, state: 'requested', requestedAt: new Date().toISOString() } satisfies PublicationRecord);
-            const created = await runProcess('gh', ['repo', 'create', repository, `--${choice.visibility}`], { cwd: repositoryRoot, env, timeoutMs: 60_000 });
-            if (created.exitCode !== 0) {
-                // A lost acknowledgement is checked against the service before anything is retried.
-                const after = await runProcess('gh', ['repo', 'view', repository, '--json', 'url'], { cwd: repositoryRoot, env, timeoutMs: 30_000 });
-                if (after.exitCode !== 0) return { ok: false, message: `Creating github.com/${repository} failed: ${(created.stderr.trim() || created.stdout.trim()).split('\n').pop() ?? ''}` };
+            // Prepare the concrete effect before choosing/using the GitHub CLI. A prior requested card is reused.
+            let actionId = record?.repository === repository ? record.actionId : undefined;
+            let action = actionId ? record?.action : undefined;
+            if (!actionId || !action) {
+                // Recover a planned card if a process stopped between writing it and saving publication.json.
+                const prior = (await actions.activity({ grouping: 'ungrouped', task: '.engine/initialization', showAll: true, limit: 100 })).rows.find(row => row.action?.target === `github.com/${repository}` && row.action.outcome === 'planned' && row.action.id);
+                if (prior?.action?.id) { actionId = prior.action.id; action = prior.action.path; }
+                else {
+                    const planned = await actions.plan(PUBLICATION_SUBJECT, { operation: 'Create repository', service: 'GitHub', account: account.login, target: `github.com/${repository}`, brief: `Create the ${visibility} GitHub repository github.com/${repository} as this project's synchronization destination${account.login ? ` using ${account.login}` : ''}.`, impact: 'unknown' });
+                    if (!planned.card) return { ok: false, message: planned.text };
+                    ({ id: actionId, path: action } = planned.card);
+                }
             }
-            const action = await recordRepositoryCreation(project, repositoryRoot, { repository, visibility: choice.visibility, account: account.login, observed: created.exitCode === 0 ? '`gh repo create` succeeded.' : 'The request reported a failure, but the repository exists afterwards.' }, env);
-            await writeJsonAtomic(recordPath, { version: 1, provider: 'github', repository, visibility: choice.visibility, state: 'created', createdAt: new Date().toISOString(), action } satisfies PublicationRecord);
+            await writeJsonAtomic(recordPath, { version: 1, provider: 'github', repository, visibility, state: 'requested', requestedAt: record?.requestedAt ?? new Date().toISOString(), actionId, action } satisfies PublicationRecord);
+            // A prior unknown result must not be replayed blindly: the existence check above may itself have failed.
+            const started = await actions.begin(PUBLICATION_SUBJECT, { id: actionId, execution: 'GitHub CLI (gh repo create)' });
+            if (started.isError) return { ok: false, message: started.text };
+            const created = await runProcess('gh', ['repo', 'create', repository, `--${visibility}`], { cwd: repositoryRoot, env, timeoutMs: 60_000 });
+            if (created.exitCode !== 0) {
+                const after = await runProcess('gh', ['repo', 'view', repository, '--json', 'url'], { cwd: repositoryRoot, env, timeoutMs: 30_000 });
+                if (after.exitCode !== 0) {
+                    const problem = (created.stderr.trim() || created.stdout.trim()).split('\n').pop() ?? '';
+                    // A clear rejected request can be retried after fixing it; a lost acknowledgement stays uncertain.
+                    const rejected = /(?:HTTP (?:400|401|403|422)\b|authentication required|not logged in)/i.test(problem);
+                    await actions.record(PUBLICATION_SUBJECT, { id: actionId, outcome: rejected ? 'failed' : 'uncertain', observed: problem || 'Repository creation was not confirmed.' });
+                    return { ok: false, message: `Creating github.com/${repository} failed: ${problem}` };
+                }
+            }
+            const reported = await actions.record(PUBLICATION_SUBJECT, { id: actionId, outcome: 'success', observed: created.exitCode === 0 ? '`gh repo create` succeeded.' : 'The request reported a failure, but the repository exists afterwards.', reference: `https://github.com/${repository}` });
+            if (reported.isError) return { ok: false, message: reported.text };
+            await writeJsonAtomic(recordPath, { version: 1, provider: 'github', repository, visibility, state: 'created', createdAt: new Date().toISOString(), actionId, action } satisfies PublicationRecord);
         } else if (record?.state === 'requested') {
-            // An earlier request's acknowledgement was lost: the repository exists, so the creation is recorded, not repeated.
-            const action = await recordRepositoryCreation(project, repositoryRoot, { repository, visibility, account: account.login, observed: 'Reconciled: the repository exists after an earlier request whose acknowledgement was lost.' }, env);
-            await writeJsonAtomic(recordPath, { ...record, state: 'created', createdAt: new Date().toISOString(), action } satisfies PublicationRecord);
+            // An earlier request's acknowledgement was lost: reconcile the same card, never create another effect.
+            if (record.actionId && record.action) {
+                const detail = await actions.read(record.action);
+                if (detail.summary.outcome !== 'success') await actions.record(PUBLICATION_SUBJECT, { id: record.actionId, outcome: 'success', observed: 'Reconciled: the repository exists after an earlier request whose acknowledgement was lost.', reference: `https://github.com/${repository}` });
+                await writeJsonAtomic(recordPath, { ...record, state: 'created', createdAt: new Date().toISOString() } satisfies PublicationRecord);
+            } else {
+                const action = await recordRepositoryCreation(project, repositoryRoot, { repository, visibility, account: account.login, observed: 'Reconciled: the repository exists after an earlier request whose acknowledgement was lost.' }, env);
+                await writeJsonAtomic(recordPath, { ...record, state: 'created', createdAt: new Date().toISOString(), action } satisfies PublicationRecord);
+            }
         }
         const url = `https://github.com/${repository}.git`;
         if (origin && origin !== url && origin !== `git@github.com:${repository}.git`) return { ok: false, message: `origin already points to ${redactUrl(origin)}; it was not replaced.` };

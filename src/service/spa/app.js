@@ -2249,7 +2249,7 @@
         render(state.snapshot);
         try {
             const record = await api(`/api/actions/record?path=${encodeURIComponent(path)}`);
-            if (state.actionRecord && state.actionRecord.path === path) state.actionRecord = { path, content: record.content, links: record.links || {} };
+            if (state.actionRecord && state.actionRecord.path === path) state.actionRecord = { path, content: record.content, brief: record.brief, intendedContent: record.intendedContent, execution: record.execution, links: record.links || {} };
         } catch (error) {
             if (state.actionRecord && state.actionRecord.path === path) state.actionRecord = { path, error: error.message };
         }
@@ -2287,7 +2287,7 @@
     const ACTIVITY_ORDERS = { smart: 'Smart (impact and age)', time: 'Time', impact: 'Impact' };
 
     /** The observed outcomes the log can filter by. */
-    const ACTIVITY_OUTCOMES = ['success', 'failed', 'pending', 'partial', 'uncertain', 'not-performed'];
+    const ACTIVITY_OUTCOMES = ['planned', 'in-progress', 'success', 'failed', 'pending', 'partial', 'uncertain', 'not-performed'];
 
     /** Rows asked for at a time. */
     const ACTIVITY_STEP = 200;
@@ -2412,7 +2412,13 @@
                     h('span', {}, outcomeBadge(item.outcome), item.pending ? h('span', { className: 'warn' }, ' · not committed yet') : null),
                 ),
                 h('div', { className: 'muted' }, [item.at ? time(item.at) : '', `impact ${totals.display}`, item.attempts > 1 ? `${item.attempts} attempts` : '', ...(item.system ? [`engine · ${item.system}`] : [item.agent || '', item.taskName || item.task])].filter(Boolean).join(' · ')),
-                isOpen ? h('pre', { className: 'log', 'aria-label': `Record ${item.path}` }, open.loading ? 'Loading…' : open.error ? `The record could not be read: ${open.error}` : open.content) : null,
+                item.brief && !isOpen ? h('div', {}, item.brief) : null,
+                isOpen && open.brief !== undefined && !open.loading && !open.error ? h('div', {},
+                    h('h3', {}, 'Intended effect'), h('pre', { className: 'log' }, open.brief),
+                    open.intendedContent === undefined ? null : h('pre', { className: 'log' }, open.intendedContent),
+                    h('h3', {}, 'Execution history'), h('pre', { className: 'log' }, open.execution || 'No execution attempt has been recorded yet.'),
+                    h('details', {}, h('summary', {}, 'Full audit record'), h('pre', { className: 'log', 'aria-label': `Record ${item.path}` }, open.content)),
+                ) : isOpen ? h('pre', { className: 'log', 'aria-label': `Record ${item.path}` }, open.loading ? 'Loading…' : open.error ? `The record could not be read: ${open.error}` : open.content) : null,
                 isOpen && open.links ? actionLinks(open.links) : null,
             );
         }
@@ -2442,7 +2448,7 @@
             { className: 'activity-controls', role: 'group', 'aria-label': 'View of the log' },
             top ? select('View', 'grouping', Object.entries(ACTIVITY_VIEWS), activity.grouping) : null,
             select('Order', 'sort', Object.entries(ACTIVITY_ORDERS), activity.sort),
-            select('Outcome', 'outcome', [['', 'Every outcome'], ...ACTIVITY_OUTCOMES.map((outcome) => [outcome, outcome === 'not-performed' ? 'not performed' : outcome])], activity.outcome),
+            select('Status', 'outcome', [['', 'Every outcome'], ...ACTIVITY_OUTCOMES.map((outcome) => [outcome, outcome === 'not-performed' ? 'not performed' : outcome])], activity.outcome),
             top ? h('button', { 'data-activity': 'show-all', 'aria-pressed': String(activity.showAll), onclick: () => changeActivity({ showAll: !activity.showAll }) }, activity.showAll ? 'Showing all impacts' : 'Show all') : null,
         );
         const pendingNotes = `${actions.pending ? ` · ${actions.pending} not committed` : ''}${actions.unresolved ? ` · ${actions.unresolved} without a reported outcome` : ''}`;

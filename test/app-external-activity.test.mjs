@@ -25,7 +25,9 @@ test('App external activity uses the actual saved action log and its view, with 
         const response = await api.handle(new Request(`https://engine.test/api/v1${path}`, { method }), { ...DESKTOP_OWNER, permissions }, {});
         return { status: response.status, body: await response.json() };
     };
-    assert.ok((await call('/engine')).body.capabilities.some(({ id, version }) => id === 'external-activity' && version === 1));
+    const info = await call('/engine');
+    assert.ok(info.body.capabilities.some(({ id, version }) => id === 'external-activity' && version === 1));
+    assert.ok(info.body.capabilities.some(({ id, version }) => id === 'external-activity-cards' && version === 1));
     const result = await call('/external-activity');
     assert.equal(result.status, 200, JSON.stringify(result.body));
     assert.equal(result.body.rows.length, 1);
@@ -47,4 +49,24 @@ test('App external activity uses the actual saved action log and its view, with 
     assert.equal((await call('/external-activity', denied)).status, 403);
     assert.equal((await call(`/external-activity/detail?path=${encodeURIComponent(path)}`, denied)).status, 403);
     assert.ok((await call('/external-activity', ALL_PERMISSIONS, 'POST')).status >= 400);
+    // A card written by the engine (not the read API) is visible before executing it.
+    const writer = new ActionLog({ project, env: {}, timeZone: () => 'UTC', persist: async () => 'committed', onChange: () => {}, log: () => {} });
+    const subject = { taskName: 'Publish an announcement', source: 'tasks/announcement.book', agent: '@Ada', attempt: '1', trace: 'traces/announcement/' };
+    const plan = await writer.plan(subject, { operation: 'Publish post', service: 'Social', target: 'Company profile', brief: 'Publish Hello on the company profile.', content: 'Hello', impact: 0 });
+    assert.ok(plan.card, plan.text);
+    const list = await call('/external-activity?outcome=planned');
+    assert.equal(list.status, 200, JSON.stringify(list.body));
+    assert.equal(list.body.rows[0].action.id, plan.card.id);
+    const cardPath = `/external-activity/detail?path=${encodeURIComponent(plan.card.path)}`;
+    const planned = await call(cardPath);
+    assert.equal(planned.status, 200, JSON.stringify(planned.body));
+    assert.equal(planned.body.brief, 'Publish Hello on the company profile.');
+    assert.equal(planned.body.execution, '');
+    await writer.begin(subject, { id: plan.card.id, execution: 'Browser' });
+    const running = await call('/external-activity?outcome=in-progress');
+    assert.equal(running.status, 200, JSON.stringify(running.body));
+    assert.equal(running.body.rows[0].action.id, plan.card.id);
+    const executing = await call(cardPath);
+    assert.equal(executing.body.brief, planned.body.brief);
+    assert.match(executing.body.execution, /Browser/);
 });

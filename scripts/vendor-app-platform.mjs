@@ -78,6 +78,8 @@ const focused = {
         source: [
             "import { EXTERNAL_ACTIVITY_ROUTES as routes } from '../../../packages/engine-api/src/capabilities/external-activity';",
             'export const EXTERNAL_ACTIVITY_CAPABILITY = routes.listExternalActivity.capability;',
+            "import { KNOWN_CAPABILITIES } from '../../../packages/engine-api/src/capabilities/capability';",
+            'export const EXTERNAL_ACTIVITY_CARDS_CAPABILITY = KNOWN_CAPABILITIES.externalActivityCards;',
             'export const EXTERNAL_ACTIVITY_ROUTES = Object.values(routes);',
         ],
     },
