@@ -1,4 +1,4 @@
-import { copyFile, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { PtbkError, errorMessage } from '../common/errors.js';
 import { ensureDirectory, isPathInside, pathExists, readJsonIfExists, writeJsonAtomic } from '../common/fs.js';
@@ -194,7 +194,7 @@ const INDEX_SAVE_MS = 5_000;
 /**
  * Version of the summary index; a change of the parsed fields invalidates every saved summary.
  */
-const INDEX_VERSION = 2;
+const INDEX_VERSION = 3;
 
 /**
  * Subdirectory of durable copies of the methodologies evaluations relied on. Their `.book.txt` name keeps every Book
@@ -725,8 +725,10 @@ export class ActionLog {
     private async recordPaths(): Promise<string[]> {
         const root = resolve(this.options.project.root, ACTIONS_DIRECTORY);
         const paths: string[] = [];
+        // A repository symlink is not an audit record, and must never turn the remote read API into a file reader.
+        if (!(await lstat(root).catch(() => undefined))?.isDirectory()) return paths;
         const files = async (directory: string): Promise<void> => {
-            for (const file of await readdir(join(root, directory)).catch(() => [] as string[])) if (file.endsWith('.md')) paths.push(`${ACTIONS_DIRECTORY}/${directory}/${file}`);
+            for (const file of await readdir(join(root, directory), { withFileTypes: true }).catch(() => [])) if (file.isFile() && file.name.endsWith('.md')) paths.push(`${ACTIONS_DIRECTORY}/${directory}/${file.name}`);
         };
         for (const directory of await readdir(root, { withFileTypes: true }).catch(() => [])) {
             if (!directory.isDirectory() || `${ACTIONS_DIRECTORY}/${directory.name}` === METHODOLOGY_DIRECTORY) continue;
@@ -782,7 +784,7 @@ export class ActionLog {
             if (known && known.mtimeMs === info.mtimeMs && known.size === info.size) continue;
             const content = await readFile(resolve(root, path), 'utf8').catch(() => undefined);
             if (content === undefined) continue;
-            index.set(path, { mtimeMs: info.mtimeMs, size: info.size, summary: parseActionRecord(path, content) });
+            index.set(path, { mtimeMs: info.mtimeMs, size: info.size, summary: parseActionRecord(path, this.redact(content)) });
             changed = true;
         }
         if (changed) {
@@ -837,11 +839,12 @@ export class ActionLog {
     public async read(path: string): Promise<ActionDetail> {
         const absolute = resolve(this.options.project.root, path);
         const root = resolve(this.options.project.root, ACTIONS_DIRECTORY);
-        if (!isPathInside(root, absolute) || !absolute.endsWith('.md')) throw new PtbkError(`${path} is not an external action record.`, { kind: 'usage' });
-        const content = await readFile(absolute, 'utf8').catch(() => undefined);
-        if (content === undefined) throw new PtbkError(`The action record ${path} no longer exists.`, { kind: 'not-found' });
         const relativePath = relative(this.options.project.root, absolute).split(sep).join('/');
-        const summary = parseActionRecord(relativePath, content);
+        if (!isPathInside(root, absolute) || relativePath !== path || !(await this.recordPaths()).includes(path)) throw new PtbkError('The external action record does not exist.', { kind: 'not-found' });
+        const raw = await readFile(absolute, 'utf8').catch(() => undefined);
+        if (raw === undefined) throw new PtbkError('The external action record no longer exists.', { kind: 'not-found' });
+        const content = this.redact(raw);
+        const summary = { ...parseActionRecord(relativePath, content), ...(this.pending.has(path) || this.uncommitted.has(path) ? { pending: true } : {}) };
         const task = summary.source ? await accessibleProjectPath(this.options.project.root, summary.source) : undefined;
         const evidence = summary.evidence ? await accessibleProjectPath(this.options.project.root, summary.evidence) : undefined;
         const receipt = safeReceipt(summary.reference);

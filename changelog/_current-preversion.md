@@ -1,3 +1,5 @@
+- Expose the durable external activity log to compatible App versions, using the Console’s existing views and impact calculations. Project managers can inspect recorded effects without retrying them.
+
 - Show real live task phases and the most recent display-safe harness activity in the App’s Working now list; keep waiting or silent work honest and update it through existing task events.
 
 - Print the final project path and copyable dashboard command after attended App-paired initialization, and offer direct dashboard shortcuts for projects initialized within the last 24 hours in bare `ptbk`, without changing the current directory or starting a service implicitly.
