@@ -199,6 +199,7 @@ export function outcomeText(outcome: string, style: TerminalProfile['style']): s
     if (outcome === 'failed') return style.error(outcome);
     if (outcome === 'partial' || outcome === 'uncertain' || outcome === 'pending') return style.warning(outcome);
     if (outcome === 'not-performed') return style.muted('not performed');
+    if (outcome === 'in-progress') return style.warning('in progress');
     return style.muted(outcome);
 }
 

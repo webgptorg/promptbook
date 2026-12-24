@@ -306,7 +306,7 @@ export function browserTools(fleet: Pick<BrowserScope, 'acquire'>, chats: TaskCh
                       {
                           name: 'wallet_create_login',
                           description:
-                              "When authorized work needs a new account on a website, or a password change or reset, fill the form's ordinary fields such as username and email, then call this as the last step. The Wallet generates a strong password, enters it (with the current one of a saved login when the form asks for it), submits the form and keeps it encrypted for the page's actual origin. Account creation is an external action. Call begin_external_action before this and record_external_action after it.",
+                              "When authorized work needs a new account on a website, or a password change or reset, fill the form's ordinary fields such as username and email, then call this as the last step. The Wallet generates a strong password, enters it (with the current one of a saved login when the form asks for it), submits the form and keeps it encrypted for the page's actual origin. Account creation is an external action. Call plan_external_action when planning it, begin_external_action with its id and execution method before this, and record_external_action with the same id after it.",
                           properties: {
                               username: { type: 'string', description: 'Username or email of the new login (required for a new one).' },
                               account: { type: 'string', description: 'Label or username of the saved login whose password changes; without it a new login is saved.' },

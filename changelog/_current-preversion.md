@@ -1,3 +1,5 @@
+- Create durable external activity cards as soon as a concrete effect is planned: keep the immutable brief, destination and impact separate from execution methods and attempt history; expose planned/in-progress status and the new card fields in the Console and App.
+
 - Expose the durable external activity log to compatible App versions, using the Console’s existing views and impact calculations. Project managers can inspect recorded effects without retrying them.
 
 - Show real live task phases and the most recent display-safe harness activity in the App’s Working now list; keep waiting or silent work honest and update it through existing task events.

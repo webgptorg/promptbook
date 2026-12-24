@@ -426,3 +426,66 @@ test('external activity: the detail links a harness session only while it is kno
     known.clear();
     assert.equal((await log.read(path)).links.harness, undefined);
 });
+
+test('external activity cards: planned intent is durable and immutable across execution tools and retries', async (t) => {
+    const directory = await temporaryDirectory(t, 'ptbk activity card');
+    const { log } = plainLog(directory);
+    const brief = 'Send from sales@example.test to client@example.test.\nSubject: Proposal\n\n## Exact body\nHello client';
+    const planned = await log.plan(subjectOf(), { operation: 'Send email', service: 'Mail', account: 'sales@example.test', target: 'client@example.test', brief, content: 'Subject: Proposal\nHello client', impact: 0 });
+    assert.equal(planned.isError, undefined, planned.text);
+    const [, path, id] = /^Planned (\S+) \(id (act-[a-z0-9]+)\)/.exec(planned.text);
+    const created = await log.read(path);
+    assert.equal(created.summary.outcome, 'planned');
+    assert.equal(created.summary.attempts, 0);
+    assert.equal(created.brief, brief);
+    assert.equal(created.execution, '');
+    assert.equal((await log.activity()).rows.length, 1, 'a planned low-impact card is visible');
+    assert.equal((await log.activity({ outcome: 'planned' })).rows[0].action.id, id);
+    assert.equal((await log.begin(subjectOf(), { id })).isError, true, 'explicit plan needs an execution method');
+    await log.begin(subjectOf(), { id, execution: 'Mail connector', impact: 8, brief: 'Do not change this' });
+    assert.equal((await log.read(path)).summary.outcome, 'in-progress');
+    assert.equal((await log.begin(subjectOf(), { id, execution: 'Browser' })).isError, true, 'unacknowledged request must be reconciled');
+    await log.record(subjectOf(), { id, outcome: 'failed', observed: 'Connector rejected the request.', execution: 'Connector API unavailable' });
+    await log.begin(subjectOf('2'), { id, execution: 'Browser', operation: 'Different action' });
+    await log.record(subjectOf('2'), { id, outcome: 'failed', observed: 'Browser form failed.' });
+    // The durable versioned card, not the local intent cache, is also sufficient to continue on a different host.
+    await rm(join(directory, '.ptbk', 'state', 'actions'), { recursive: true, force: true });
+    const restarted = plainLog(directory).log;
+    await restarted.begin(subjectOf('3'), { id, execution: 'Browser, retry form' });
+    await restarted.record(subjectOf('3'), { id, outcome: 'success', observed: 'Sent item verified.', account: 'other@example.test', target: 'other@example.test', impact: 9, brief: 'Changed', content: 'Changed' });
+    const detail = await restarted.read(path);
+    assert.equal(detail.summary.outcome, 'success');
+    assert.equal(detail.summary.id, id);
+    assert.equal(detail.summary.attempts, 3);
+    assert.equal(detail.summary.impact, 0);
+    assert.equal(detail.summary.account, 'sales@example.test');
+    assert.equal(detail.summary.target, 'client@example.test');
+    assert.equal(detail.brief, brief);
+    assert.equal(detail.intendedContent, created.intendedContent);
+    assert.match(detail.execution, /Mail connector[\s\S]*Connector rejected[\s\S]*Browser[\s\S]*Browser form failed[\s\S]*Browser, retry form[\s\S]*Sent item verified/);
+    assert.equal((await restarted.activity({ showAll: true })).totals.count, 1);
+    assert.equal((await restarted.begin(subjectOf(), { id, execution: 'Connector' })).isError, true);
+});
+
+test('external activity cards: cancelled plans and interrupted attempts retain truthful status', async (t) => {
+    const directory = await temporaryDirectory(t, 'ptbk activity cards recovery');
+    const { log } = plainLog(directory);
+    const plan = async (target) => {
+        const result = await log.plan(subjectOf(), { operation: 'Publish post', service: 'Social', target, brief: `Publish on ${target}: Hello` });
+        const [, path, id] = /^Planned (\S+) \(id (act-[a-z0-9]+)\)/.exec(result.text);
+        return { path, id };
+    };
+    const cancelled = await plan('profile A');
+    await log.record(subjectOf(), { id: cancelled.id, outcome: 'not-performed', observed: 'No longer needed.' });
+    const detail = await log.read(cancelled.path);
+    assert.equal(detail.summary.outcome, 'not-performed');
+    assert.equal(detail.summary.attempts, 0);
+    assert.equal(detail.execution, '');
+    const pending = await plan('profile B');
+    await log.begin(subjectOf(), { id: pending.id, execution: 'Browser' });
+    const untouched = await plan('profile C');
+    await log.settleInterrupted();
+    assert.equal((await log.read(pending.path)).summary.outcome, 'uncertain');
+    assert.equal((await log.read(untouched.path)).summary.outcome, 'planned');
+    assert.equal((await log.begin(subjectOf(), { id: pending.id, execution: 'API' })).isError, true);
+});

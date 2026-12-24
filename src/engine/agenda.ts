@@ -945,6 +945,7 @@ export class Agenda {
         }
         // Desktop Files batches resume their persistence (never the user operation); an interrupted one waits for review.
         await this.desktopFiles.recover().catch((error: unknown) => this.log(`The desktop Files journal could not be read: ${errorMessage(error)}`, 'warning'));
+        await this.actions.settleInterrupted().catch(() => undefined);
         await this.actions.refresh().catch(() => undefined);
         await this.actions.prune().catch(() => undefined);
         const report = await this.state.readReport().catch(() => undefined);
