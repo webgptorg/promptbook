@@ -287,7 +287,7 @@ function compareRows(sort: ActionSort): (a: ActionRow, b: ActionRow) => number {
  * Whether a row passes the cutoff. Unknown is not zero, so a row with unknown members stays visible.
  */
 function passesCutoff(row: ActionRow, cutoff: number): boolean {
-    return row.totals.unknown > 0 || (row.totals.impact !== undefined && row.totals.impact >= cutoff - SCORE_EPSILON);
+    return (row.totals.outcomes['planned'] ?? 0) > 0 || (row.totals.outcomes['in-progress'] ?? 0) > 0 || row.totals.unknown > 0 || (row.totals.impact !== undefined && row.totals.impact >= cutoff - SCORE_EPSILON);
 }
 
 /**

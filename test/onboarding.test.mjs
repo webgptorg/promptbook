@@ -238,6 +238,79 @@ test('skip can advance to another pending sign-in, but not discard the only rema
     assert.deepEqual((await readOnboarding(project)).harnesses, ['gemini']);
 });
 
+/** Fake only the npm download; use real Windows cmd launchers and the engine's actual install/registration code. */
+async function windowsClaudeNpmFixture(bin, home, { recover = false } = {}) {
+    const calls = join(home, 'claude-npm-calls.jsonl');
+    const good = join(bin, 'working-claude.cjs');
+    await writeFile(good, `
+const args = process.argv.slice(2);
+if (args[0] === '--version') console.log('2.1.346 (Claude Code)');
+else if (args.join(' ') === 'auth status --json') console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }));
+else if (args[0] === '-p') console.log(JSON.stringify({ type: 'result', result: 'PONG' }));
+else if (args[0] === '--help') console.log('Usage: claude --model <model>');
+else process.exit(1);
+`);
+    await writeFile(join(bin, 'npm.cmd'), `@echo off\r\n"${process.execPath}" "%~dp0npm.cjs" %*\r\n`);
+    await writeFile(join(bin, 'npm.cjs'), `
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+if (args[0] === '--version') { console.log('12.1.0'); process.exit(0); }
+const log = ${JSON.stringify(calls)};
+const count = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\\n').length : 0;
+fs.appendFileSync(log, JSON.stringify(args) + '\\n');
+if (args[0] !== 'install' || !args.includes('--global') || !args.includes('--include=optional') ||
+    !args.includes('--ignore-scripts=false') || !args.includes('--allow-scripts=@anthropic-ai/claude-code') ||
+    !args.includes('@anthropic-ai/claude-code')) process.exit(2);
+const prefix = args[args.indexOf('--prefix') + 1];
+// First npm exit is 0 but the launcher is still broken; the second fresh tree can recover.
+fs.copyFileSync(path.join(__dirname, ${recover} && count > 0 ? 'working-claude.cjs' : 'broken-claude.cjs'), path.join(prefix, 'claude.cjs'));
+fs.writeFileSync(path.join(prefix, 'claude.cmd'), ${JSON.stringify(`@echo off\r\n"${process.execPath}" "%~dp0claude.cjs" %*\r\n`)});
+`);
+    return calls;
+}
+
+/** A Windows version probe must never invoke the broken launcher for auth or inference. */
+async function brokenWindowsClaude(bin, marker) {
+    await writeFile(join(bin, 'broken-claude.cjs'), `
+if (process.argv[2] === '--version') console.error('claude.exe is not compatible with the version of Windows you are running.');
+else require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'unexpected');
+process.exit(1);
+`);
+    await writeFile(join(bin, 'claude.cmd'), `@echo off\r\n"${process.execPath}" "%~dp0broken-claude.cjs" %*\r\n`);
+}
+
+test('Windows onboarding automatically repairs a broken Claude launcher and verifies the replacement', { skip: process.platform !== 'win32' }, async (t) => {
+    const { home, project, draft } = await pending(t);
+    const { env } = await fakeHarness(t, home);
+    const bin = join(home, 'fake bin');
+    const marker = join(home, 'unexpected-sign-in');
+    await brokenWindowsClaude(bin, marker);
+    const calls = await windowsClaudeNpmFixture(bin, home, { recover: true });
+    const isolated = { ...env, USERPROFILE: home, HOME: home, LOCALAPPDATA: join(home, 'Local'), APPDATA: join(home, 'Roaming'), NVM_SYMLINK: '', NPM_CONFIG_PREFIX: '' };
+    const session = new OnboardingSession(project, draft, new OnboardingUploads(join(project.root, 'uploads')), isolated, async () => assert.fail());
+    t.after(() => session.stop());
+    await session.answer(answer(session.state(), { kind: 'text', text: '', fileIds: [] }));
+    await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['claude-code', 'openai-codex'] }));
+    await waitFor(() => session.state().prompt?.title === 'Project name');
+    const activity = session.state().activity;
+    assert.equal(activity.find(item => item.id === 'claude-code-install').status, 'done');
+    assert.equal(activity.find(item => item.id === 'claude-code-check').status, 'done');
+    assert.deepEqual((await readOnboarding(project)).harnesses, ['claude-code', 'openai-codex']);
+    const installs = (await readFile(calls, 'utf8')).trim().split('\n').map(JSON.parse);
+    assert.equal(installs.length, 2);
+    const prefixes = installs.map(args => args[args.indexOf('--prefix') + 1]);
+    assert.notEqual(prefixes[0], prefixes[1]);
+    await assert.rejects(stat(prefixes[0]), { code: 'ENOENT' });
+    await assert.rejects(stat(marker), { code: 'ENOENT' });
+    assert.match(await readFile(join(bin, 'broken-claude.cjs'), 'utf8'), /not compatible/);
+    const saved = JSON.parse(await readFile(join(env.PTBK_HOME, 'harness-executables', 'claude-code.installed.json'), 'utf8'));
+    assert.equal(saved.path, join(prefixes[1], 'claude.cmd'));
+    const after = await harnessPlugin('claude-code').inspect({ projectRoot: project.root, env: isolated });
+    assert.equal(after.executablePath, saved.path);
+    assert.equal(after.version, '2.1.346');
+});
+
 test('an unlaunchable Claude executable is an installation problem, not an account prompt', async (t) => {
     const { home, project, draft } = await pending(t);
     const { env } = await fakeHarness(t, home);
@@ -249,13 +322,15 @@ if (process.argv[2] === '--version') console.error('claude.exe is not compatible
 else require('node:fs').writeFileSync(process.env.CLAUDE_FIXTURE_UNEXPECTED_SIGN_IN, 'unexpected');
 process.exit(1);
 `);
+    let npmCalls;
     if (process.platform === 'win32') {
         await writeFile(join(bin, 'claude.cmd'), `@echo off\r\n"${process.execPath}" "%~dp0broken-claude.cjs" %*\r\n`);
+        npmCalls = await windowsClaudeNpmFixture(bin, home);
     } else {
         await writeFile(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o755 });
     }
     const session = new OnboardingSession(project, draft, new OnboardingUploads(join(project.root, 'uploads')),
-        { ...env, CLAUDE_FIXTURE_UNEXPECTED_SIGN_IN: marker }, async () => assert.fail());
+        { ...env, USERPROFILE: home, HOME: home, LOCALAPPDATA: join(home, 'Local'), APPDATA: join(home, 'Roaming'), NVM_SYMLINK: '', NPM_CONFIG_PREFIX: '', CLAUDE_FIXTURE_UNEXPECTED_SIGN_IN: marker }, async () => assert.fail());
     t.after(() => session.stop());
     await session.answer(answer(session.state(), { kind: 'text', text: '', fileIds: [] }));
     await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['claude-code', 'openai-codex'] }));
@@ -263,6 +338,11 @@ process.exit(1);
     const failed = session.state().activity.find(item => item.id === 'claude-code-check');
     assert.equal(failed.status, 'failed');
     assert.match(failed.detail, /Windows could not run.*claude --version/);
+    if (npmCalls) {
+        assert.equal(session.state().activity.find(item => item.id === 'claude-code-install').status, 'failed');
+        assert.equal((await readFile(npmCalls, 'utf8')).trim().split('\n').length, 2);
+        await assert.rejects(stat(join(env.PTBK_HOME, 'harness-executables', 'claude-code.installed.json')), { code: 'ENOENT' });
+    }
     await assert.rejects(stat(marker), { code: 'ENOENT' });
     assert.deepEqual((await readOnboarding(project)).harnesses, ['openai-codex']);
 });

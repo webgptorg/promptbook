@@ -1,3 +1,4 @@
+import { INTEGRATION_COMMAND } from './integration-spec.js';
 import type { CommandContext } from './context.js';
 import { RUNTIME_ACTIONS } from '../inference/types.js';
 import {
@@ -537,6 +538,7 @@ On a MacBook, --closed-lid also keeps it awake with the lid closed and no extern
         ],
         run: lazy(() => import('./commands/keep-awake.js')),
     },
+    INTEGRATION_COMMAND,
     {
         name: 'tool',
         category: 'Maintain',

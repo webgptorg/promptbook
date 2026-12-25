@@ -1,6 +1,14 @@
+- Automatically install or repair selected Claude Code on Windows when its npm launcher cannot start. Use a clean per-user prefix with native dependencies and postinstall enabled, retry once, and register only a verified executable.
+
+- Create durable external activity cards as soon as a concrete effect is planned: keep the immutable brief, destination and impact separate from execution methods and attempt history; expose planned/in-progress status and the new card fields in the Console and App.
+
+- Connect task agents to external MCP servers over Streamable HTTP, legacy SSE or approved local processes. Use standard Agent Skills through `SKILL` and `SKILL MCP`. Choose preferred services with `USE` and `USE MCP`, including inherited and task-specific preferences. `USE REST` is reserved for a later release.
+- Manage integrations from compatible Apps and `ptbk integration`. Preview imports, approve sources and scripts, and keep project API keys, bearer tokens and OAuth grants in the encrypted Wallet. Waiting tasks can resume after the owner supplies access.
 - Expose the durable external activity log to compatible App versions, using the Console’s existing views and impact calculations. Project managers can inspect recorded effects without retrying them.
 
 - Show real live task phases and the most recent display-safe harness activity in the App’s Working now list; keep waiting or silent work honest and update it through existing task events.
+
+- Report the running engine source revision and npm publication time, and retain the verified UI release publication and installation times separately from update checks. Older installations with missing historical metadata remain explicitly unknown.
 
 - Print the final project path and copyable dashboard command after attended App-paired initialization, and offer direct dashboard shortcuts for projects initialized within the last 24 hours in bare `ptbk`, without changing the current directory or starting a service implicitly.
 

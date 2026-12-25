@@ -1,9 +1,10 @@
-import { open, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, open, readFile, realpath, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { homedir } from 'node:os';
+import { promptbookAppData } from '../common/app-data.js';
 import { ensureDirectory, isPathInside } from '../common/fs.js';
 import { isProcessAlive, runProcess, which, type ProcessResult } from '../common/process.js';
-import { compareVersions } from '../common/semver.js';
+import { compareVersions, extractVersion } from '../common/semver.js';
 import type { HarnessContext, HarnessInspection, HarnessLoginMethod, HarnessPlugin, LoginLocation } from './types.js';
 import { harnessLoginExecutable, recordInstalledWindowsHarness, resolveHarnessExecutable } from './windows-executables.js';
 
@@ -97,6 +98,8 @@ async function npmInstallationPrefix(plugin: HarnessPlugin, context: HarnessCont
         const roots = new Set<string>();
         const active = await npmGlobalRoot(context);
         if (active) roots.add(active);
+        // A registered Windows npm shim can be outside the current Node installation's global prefix.
+        if (process.platform === 'win32') roots.add(join(dirname(executablePath), 'node_modules'));
         for (let path = dirname(real); dirname(path) !== path; path = dirname(path)) {
             if (basename(path) === 'node_modules' && (basename(dirname(path)) === 'lib' || process.platform === 'win32')) roots.add(path);
         }
@@ -128,6 +131,62 @@ async function codexHomebrewUpdater(plugin: HarnessPlugin, context: HarnessConte
 }
 
 /**
+ * A Windows Claude launcher that exists but cannot start needs installation, not authentication.
+ * Keep other platforms and adapters' existing installation/consent behaviour unchanged.
+ * @private harness maintenance
+ */
+export function needsHarnessInstallation(inspection: HarnessInspection | undefined): boolean {
+    return !inspection?.installed || (process.platform === 'win32' && inspection.id === 'claude-code' && inspection.problem === 'unstartable');
+}
+
+/** The native binary is an optional dependency linked by Claude Code's postinstall script. npm 12 requires an explicit allowlist. */
+async function windowsClaudeInstallOptions(context: HarnessContext): Promise<string[]> {
+    const npm = await runProcess('npm', ['--version'], { cwd: context.projectRoot, env: context.env, signal: context.signal, timeoutMs: 20_000 });
+    const version = npm.exitCode === 0 ? extractVersion(npm.stdout) : undefined;
+    return ['--include=optional', '--ignore-scripts=false', ...(version && Number(version.split('.')[0]) >= 12 ? ['--allow-scripts=@anthropic-ai/claude-code'] : [])];
+}
+
+/**
+ * Installs Claude Code into a fresh per-user npm prefix, never into the stale Node runtime or a project.
+ * npm can return success while leaving its placeholder executable. Only publish a verified launcher;
+ * a second clean attempt avoids reusing the partially installed tree. Leave other installations and account data alone.
+ */
+async function installWindowsClaude(plugin: HarnessPlugin, context: HarnessContext, onOutput?: (line: string) => void): Promise<MaintenanceResult> {
+    const existing = await resolveHarnessExecutable(plugin, context);
+    const version = existing.versionProbe?.ok ? extractVersion(existing.versionProbe.output) : undefined;
+    if (existing.path && version) return { id: plugin.id, outcome: 'installed', diagnostic: `Verified ${plugin.displayName} ${version} at ${existing.path}.`, version };
+    const directory = await ensureDirectory(join(promptbookAppData(context.env), 'harness-installations', plugin.id));
+    const options = await windowsClaudeInstallOptions(context);
+    let diagnostic = 'No runnable executable was installed.';
+    for (let attempt = 0; attempt < 2; attempt++) {
+        context.signal?.throwIfAborted();
+        const prefix = await mkdtemp(join(directory, 'npm-'));
+        let verified = false;
+        try {
+            const result = await runProcess('npm', ['install', '--global', '--prefix', prefix, ...options, plugin.npmPackage!], {
+                cwd: context.projectRoot, env: context.env, signal: context.signal, timeoutMs: 3 * 60_000,
+                onStdoutLine: onOutput, onStderrLine: onOutput,
+            });
+            context.signal?.throwIfAborted();
+            if (result.exitCode !== 0) {
+                diagnostic = `npm could not install ${plugin.displayName}: ${(result.spawnError ?? result.stderr.trim().split('\n').slice(-3).join(' ')) || `exit ${String(result.exitCode)}`}.`;
+                continue;
+            }
+            const installed = await recordInstalledWindowsHarness(plugin, context, prefix);
+            verified = true;
+            return { id: plugin.id, outcome: 'installed', diagnostic: `Verified ${plugin.displayName} ${installed.version} at ${installed.path}.`, version: installed.version };
+        } catch (error) {
+            context.signal?.throwIfAborted();
+            diagnostic = error instanceof Error ? error.message : 'The new Claude Code launcher could not be verified.';
+        } finally {
+            // Only our failed, never-registered installation is disposable.
+            if (!verified) await rm(prefix, { recursive: true, force: true }).catch(() => undefined);
+        }
+    }
+    return { id: plugin.id, outcome: 'failed', diagnostic: `Automatic Claude Code installation failed after two attempts. ${diagnostic}` };
+}
+
+/**
  * Installs a harness globally through npm and verifies the executable afterwards.
  *
  * @private harness maintenance
@@ -135,6 +194,7 @@ async function codexHomebrewUpdater(plugin: HarnessPlugin, context: HarnessConte
 export async function installHarness(plugin: HarnessPlugin, context: HarnessContext, onOutput?: (line: string) => void): Promise<MaintenanceResult> {
     if (!plugin.npmPackage) return { id: plugin.id, outcome: 'unsupported', diagnostic: `${plugin.displayName} is not distributed through npm; install it from ${plugin.homepage}.` };
     const locked = await withMachineLock(`harness-${plugin.id}`, async () => {
+        if (process.platform === 'win32' && plugin.id === 'claude-code') return await installWindowsClaude(plugin, context, onOutput);
         const result = await runProcess('npm', ['install', '--global', plugin.npmPackage!], {
             cwd: context.projectRoot,
             env: context.env,
@@ -346,7 +406,7 @@ export async function updateHarness(plugin: HarnessPlugin, inspection: HarnessIn
         let command: [string, string[]];
         const prefix = await npmInstallationPrefix(plugin, context, executablePath);
         const brew = prefix ? undefined : await codexHomebrewUpdater(plugin, context, executablePath);
-        if (prefix) command = ['npm', ['install', '--global', '--prefix', prefix, `${plugin.npmPackage}@latest`]];
+        if (prefix) command = ['npm', ['install', '--global', '--prefix', prefix, ...(process.platform === 'win32' && plugin.id === 'claude-code' ? await windowsClaudeInstallOptions(context) : []), `${plugin.npmPackage}@latest`]];
         else if (brew) command = [brew, ['upgrade', '--cask', 'codex']];
         else if (plugin.selfUpdateArgs) command = [executablePath, [...plugin.selfUpdateArgs]];
         else return { id: plugin.id, outcome: 'unsupported', diagnostic: `${plugin.displayName} at ${executablePath} has no recognized updater. Update this executable through its original installer (${plugin.homepage}), then check again. Installing another copy elsewhere on PATH will not update this one.` };

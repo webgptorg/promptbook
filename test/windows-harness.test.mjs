@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { searchPath } from '../dist/common/process.js';
-import { harnessLoginMethods, loginHarness } from '../dist/harness/maintenance.js';
+import { harnessLoginMethods, loginHarness, needsHarnessInstallation } from '../dist/harness/maintenance.js';
 import { functionalCheck } from '../dist/harness/preparation.js';
 import { harnessPlugin } from '../dist/harness/registry.js';
 import { registerWindowsHarnessExecutable } from '../dist/harness/windows-executables.js';
@@ -62,6 +62,7 @@ test('Windows skips a broken harness launcher and uses the same working path for
     const before = await plugin.inspect(selected);
     assert.equal(before.executablePath, working.executablePath, before.summary);
     assert.equal(before.problem, 'signed-out');
+    assert.equal(needsHarnessInstallation(before), false, 'a working but signed-out installation must not be reinstalled');
     const [method] = await harnessLoginMethods(plugin, selected, 'local');
     assert.deepEqual(method.args, ['auth', 'login', '--claudeai']);
     const login = await loginHarness(plugin, selected, method, { location: 'local', service: selected });

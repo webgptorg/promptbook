@@ -34,6 +34,16 @@ test('reference navigation retains exact CRLF/UTF-16 offsets and skips emails, c
     for (const item of refs) assert.equal(source.slice(item.index, item.index + item.raw.length), item.raw);
 });
 
+test('integration targets are highlighted without navigating to unrelated same-name Books', () => {
+    const source = 'AGENT Auditor\r\nUSE @Billing for @Writer\r\nSKILL MCP\r\n{Company Files} {Review invoices}\r\nDELETE USE @Billing\r\nTEAM @Billing';
+    assert.deepEqual(language.referencesIn(source).map((item) => item.raw), ['@Writer', '@Billing']);
+    assert.equal(language.referenceAt(source, source.indexOf('@Billing')), undefined);
+    assert.equal(language.referenceAt(source, source.lastIndexOf('@Billing')).name, 'Billing');
+    assert.equal(language.highlightBook(source).filter((item) => item.kind === 'reference').length, 6);
+    assert.ok(language.keywordCompletions('TASK Review\nSK', 1, 2).some((item) => item.keyword === 'SKILL MCP'));
+    assert.ok(!language.keywordCompletions('CHAT Review\nUS', 1, 2).some((item) => item.keyword === 'USE MCP'));
+});
+
 test('shared highlighting sees newly added commitments and leaves fenced keyword-like content literal', () => {
     const source = 'TASK Export\nTASK PURPOSE CONTENT\nGOAL Ask @Writer\n```\nRULE literal\n```';
     const spans = language.highlightBook(source);

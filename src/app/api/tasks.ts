@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { findAgentReferences, normalizeAgentName, parseReferenceValue, referenceName } from '../../book/references.js';
 import { parseDateTime } from '../../common/time.js';
+import { maskIntegrationReferences } from '../../integrations/declarations.js';
 import type { Agenda } from '../../engine/agenda.js';
 import type { Task as Definition } from '../../tasks/model.js';
 import { findTask } from '../../tasks/sources.js';
@@ -133,7 +134,7 @@ function links(task: Definition | undefined, snapshot: Snapshot, id: Id): unknow
         result.push({ direction, target: { type: kind, [`${kind}Id`]: resolved ? kind === 'chat' ? name : id(key) : null, name: name.slice(0, 512) } });
     };
     const sources = [
-        ...snapshot.books.map(book => ({ ...book, text: book.document.lines.join('\n') })),
+        ...snapshot.books.map(book => ({ ...book, text: maskIntegrationReferences(book.document.lines.join('\n'), book.document) })),
         ...snapshot.tasks.filter(task => task.source.kind === 'markdown').map(task => ({ normalized: task.key, name: task.title, kind: 'task', text: task.text })),
     ];
     for (const book of sources) {

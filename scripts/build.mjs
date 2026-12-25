@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { cp, copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
+import { cp, copyFile, mkdir, readdir, rm, stat, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -25,6 +25,16 @@ try {
 }
 await copyFile(join(root, 'src', 'package.json'), join(dist, 'package.json'));
 await writeAppBuild(new URL('../dist/', import.meta.url), process.env.PTBK_BUILD_PROFILE ?? 'development');
+// Release artifacts carry the exact checked-out source commit, not a mutable runtime environment variable or branch.
+if (process.env.PTBK_BUILD_PROFILE === 'staging' || process.env.PTBK_BUILD_PROFILE === 'production') {
+    const { stdout } = await execute('git', ['rev-parse', 'HEAD'], { cwd: root });
+    const commit = stdout.trim();
+    if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error('Invalid source commit for the engine release.');
+    const versionFile = join(dist, 'common', 'version.js');
+    const source = await readFile(versionFile, 'utf8');
+    if (!source.includes('ENGINE_BUILD_COMMIT = null;')) throw new Error('The engine build commit template changed.');
+    await writeFile(versionFile, source.replace('ENGINE_BUILD_COMMIT = null;', `ENGINE_BUILD_COMMIT = "${commit}";`));
+}
 // Computer Control belongs to the engine, including npm/CLI installs; native sources never depend on Electron.
 await cp(join(root, 'src', 'computer', 'native'), join(dist, 'computer', 'native'), { recursive: true });
 // Native macOS builds compile locally; the Linux npm publisher receives the same tagged artifact from its macOS job.

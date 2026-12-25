@@ -175,6 +175,14 @@ export function parseInvocation(argv: readonly string[], commands: readonly Comm
         if (next) throw usageError(`Unknown subcommand "${next}" of ptbk ${resolved.path.join(' ')}.`, resolved.path.join(' '), suggestionText(next, resolved.spec.subcommands));
         return { kind: 'help', path: resolved.path, raw };
     }
+    if (resolved.path[0] === 'integration' && ['credential', 'oauth-finish'].includes(resolved.path[1] ?? '')) {
+        // A mistaken positional token or callback URL must never be copied into an error message.
+        try {
+            return parseCommandArguments(resolved.spec, resolved.path, head, resolved.consumed, tail);
+        } catch {
+            throw usageError('Check the arguments. Pass the protected value via standard input or a concealed prompt.', resolved.path.join(' '));
+        }
+    }
     return parseCommandArguments(resolved.spec, resolved.path, head, resolved.consumed, tail);
 }
 

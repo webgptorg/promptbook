@@ -6,7 +6,7 @@ import type { DashboardDomain, DomainAttention, ServiceSnapshot } from '../engin
 import type { UsageTotals } from '../engine/usage.js';
 import { fit, stringWidth, truncate, wrap } from './ansi.js';
 import { activityLabel, inlineBadge } from './badges.js';
-import { briefRecoveryParts, hasManualPause, healthPauseReasons, lifecycleActions } from './details.js';
+import { briefRecoveryParts, hasManualPause, healthPauseReasons, integrationHint, lifecycleActions } from './details.js';
 import { renderPanel, sideBySide, type PanelTone } from './panels.js';
 import type { HitBox, PointerLegendPainter } from './pointer-targets.js';
 import { symbols, type TerminalProfile } from './terminal.js';
@@ -199,6 +199,7 @@ export function outcomeText(outcome: string, style: TerminalProfile['style']): s
     if (outcome === 'failed') return style.error(outcome);
     if (outcome === 'partial' || outcome === 'uncertain' || outcome === 'pending') return style.warning(outcome);
     if (outcome === 'not-performed') return style.muted('not performed');
+    if (outcome === 'in-progress') return style.warning('in progress');
     return style.muted(outcome);
 }
 
@@ -312,7 +313,9 @@ export function tileLines(snapshot: ServiceSnapshot, tile: HomeTile, terminal: T
                 return items.length && usable === 0 ? style.warning(text) : text;
             };
             const inUse = tools.items.filter((item) => item.inUse).map((item) => (item.retained ? `${item.name} (old configuration, current work only)` : item.name));
+            const hint = integrationHint(snapshot);
             return [
+                ...(hint ? [snapshot.integrationAttention?.count ? style.warning(hint) : style.muted(hint)] : []),
                 `${summary('HARNESS', 'Harnesses')} ${style.muted(marks.dot)} ${summary('BROWSER', 'Browsers')} ${style.muted(marks.dot)} ${summary('COMPUTER_CONTROL', 'Desktop')}${tools.items.some((item) => item.type === 'INFERENCE_RUNTIME') ? ` ${style.muted(marks.dot)} ${summary('INFERENCE_RUNTIME', 'Local models')}` : ''}`,
                 ...(tools.localJob?.state === 'running' ? [style.muted(`${tools.localJob.label}: ${tools.localJob.stage}`)] : []),
                 ...(tools.waiting ? [style.warning(`new work waits: ${tools.waiting.reason}`)] : []),

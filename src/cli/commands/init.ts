@@ -60,7 +60,7 @@ import { kebabIdentifier } from '../../common/naming.js';
 import { WalletSubEngine, type WalletImportPreview, type WalletVerification } from '../../wallet/wallet.js';
 import { temporaryLoginContext } from '../../browser/temporary-login.js';
 import { confirmRecoveryWords, walletImportFlow, walletTestFlow } from '../../ui/wallet-forms.js';
-import { checkHarnessVersion, installHarness, loginLocation, updateHarness } from '../../harness/maintenance.js';
+import { checkHarnessVersion, installHarness, loginLocation, needsHarnessInstallation, updateHarness } from '../../harness/maintenance.js';
 import { attendHarnessSignIn, serviceProblemOf } from '../../ui/harness-sign-in.js';
 import { persistentServiceEnvironment } from '../../service/records.js';
 import type { HarnessAvailability, HarnessInspection, HarnessPlugin } from '../../harness/types.js';
@@ -1232,9 +1232,9 @@ export async function initializeProject(context: CommandContext, options: { proj
         let plan = await discover();
         // The local connection needs the harness executable (shared, global), not its hosted login.
         const plugin = harnessPlugin(harnessPluginId(plan.harness))!;
-        if (!(await plugin.inspect({ projectRoot: await nearestExisting(state.root), env: context.env }).catch(() => undefined))?.installed) {
+        if (needsHarnessInstallation(await plugin.inspect({ projectRoot: await nearestExisting(state.root), env: context.env }).catch(() => undefined))) {
             let install = flag(context, 'install-harnesses') !== false;
-            if (interactive && flag(context, 'install-harnesses') === undefined) {
+            if (interactive && flag(context, 'install-harnesses') === undefined && !(process.platform === 'win32' && plugin.id === 'claude-code')) {
                 shown.add('harnesses');
                 install = answered(await confirm(terminal, { frame: frame('harnesses', 'Local models need a harness'), question: `Local models run through ${plugin.displayName}, which is not installed. Install it globally${plugin.npmPackage ? ` (npm install --global ${plugin.npmPackage})` : ''}? No cloud login is needed for local use.`, defaultYes: true }));
             }
@@ -1389,9 +1389,10 @@ export async function initializeProject(context: CommandContext, options: { proj
             const service = { projectRoot, env: instanceEnvironment(plugin, tool, credential, persistentServiceEnvironment(context.env)), tool };
             const setupContext = process.platform === 'win32' ? service : context2;
             let inspection = await plugin.inspect(setupContext);
-            if (!inspection.installed) {
-                let install = flag(context, 'install-harnesses') === true;
-                if (interactive && flag(context, 'install-harnesses') === undefined) {
+            if (needsHarnessInstallation(inspection)) {
+                const automaticClaude = process.platform === 'win32' && plugin.id === 'claude-code';
+                let install = automaticClaude ? flag(context, 'install-harnesses') !== false : flag(context, 'install-harnesses') === true;
+                if (interactive && flag(context, 'install-harnesses') === undefined && !automaticClaude) {
                     shown.add('harnesses');
                     install = answered(await confirm(terminal, { frame: frame('harnesses', `${plugin.displayName} is missing`), question: `${plugin.displayName} is not installed. Install it globally${plugin.npmPackage ? ` (npm install --global ${plugin.npmPackage})` : ''}?`, defaultYes: true }));
                 }
