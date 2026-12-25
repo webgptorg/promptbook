@@ -35,7 +35,7 @@ import { PROJECT_BRIEF_ROUTES } from '../../vendor/project-brief.js';
 import { BROWSER_HANDOFF_ROUTES } from '../../vendor/browser-handoff.js';
 import { HARNESS_AVAILABILITY_RESPONSES } from '../../vendor/harness-availability.js';
 import { AI_TOOL_ROUTES } from '../../vendor/ai-tools.js';
-import { ENGINE_UPDATE_PRIORITY_CAPABILITY, ENGINE_UPDATE_PRIORITY_ROUTES, engineUpdateNotPending } from '../../vendor/engine-update-priority.js';
+import { ENGINE_UPDATE_MANUAL_CAPABILITY, ENGINE_UPDATE_PRIORITY_CAPABILITY, ENGINE_UPDATE_PRIORITY_ROUTES, engineUpdateNotPending } from '../../vendor/engine-update-priority.js';
 import type { AccessStore, Actor, MemberProfileChange, Permission, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
 import { EngineApiState, textDigest, type AgentVisibility } from './state.js';
 import { AppBookHistory, type AppBookRevision } from './book-history.js';
@@ -384,6 +384,7 @@ export class EngineApi {
         const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : []), ...(this.deps.aiTools?.managementAvailable ? [{ id: 'ai-tool-management', version: 1 }] : [])];
         if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, ...(this.deps.agenda.integrations ? [PROJECT_INTEGRATIONS_CAPABILITY] : []), ...(this.deps.agenda.actions ? [EXTERNAL_ACTIVITY_CAPABILITY, EXTERNAL_ACTIVITY_CARDS_CAPABILITY] : []), SCHEDULER_STATUS_CAPABILITY, { id: 'chat-attachments', version: 1 },
             ...(typeof this.deps.agenda.prioritizeEngineUpdate === 'function' ? [ENGINE_UPDATE_PRIORITY_CAPABILITY] : []),
+            ...(typeof this.deps.agenda.requestPrioritizedEngineUpdate === 'function' && this.deps.agenda.engineUpdate.isSupported ? [ENGINE_UPDATE_MANUAL_CAPABILITY] : []),
             ...(this.hasBookEditor ? [{ id: 'book-editor', version: 1 }] : []),
             ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }, ...(this.deps.walletLive.hasDesktop ? [{ id: 'wallet-desktop', version: 1 }] : [])] : []),
             ...(this.deps.browserLive && this.deps.hasBrowser?.() ? [{ id: 'browser-tab', version: 1 }] : [])];
@@ -1181,6 +1182,13 @@ export class EngineApi {
             const result = await this.deps.updates!.checkNow();
             await access.recordAudit('updates.ui-check', actor, undefined, undefined, result.kind === 'ok' ? 'success' : 'failed', result.kind === 'problem' ? result.problem.code : undefined);
             return result;
+        },
+        requestEngineUpdate: async ({ body, actor, access }) => {
+            const { version } = body as { version: string };
+            const accepted = await this.agenda.requestPrioritizedEngineUpdate(version);
+            const problem = accepted ? undefined : engineUpdateNotPending();
+            await access.recordAudit('updates.engine-prioritize', actor, undefined, undefined, accepted ? 'success' : 'failed', problem?.code);
+            return problem ? { kind: 'problem', problem } : ok(null);
         },
         prioritizeEngineUpdate: async ({ body, actor, access }) => {
             const { version } = body as { version: string };

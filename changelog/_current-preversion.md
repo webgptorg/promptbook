@@ -1,3 +1,5 @@
+- Let authorized App users approve and prioritize a specific engine update in manual mode using passkey step-up, without changing the saved policy or interrupting active tasks.
+
 - Automatically install or repair selected Claude Code on Windows when its npm launcher cannot start. Use a clean per-user prefix with native dependencies and postinstall enabled, retry once, and register only a verified executable.
 
 - Create durable external activity cards as soon as a concrete effect is planned: keep the immutable brief, destination and impact separate from execution methods and attempt history; expose planned/in-progress status and the new card fields in the Console and App.

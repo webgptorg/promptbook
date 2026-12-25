@@ -93,6 +93,8 @@ The paired engine implements `ai-tools@1` independently from initialization. The
 
 `updates@1` exposes the actual armed UI check deadline, the engine update lookup time, and Check now. Check now uses the scheduled verification policy, coalesces concurrent checks, enforces a per-engine one-minute request interval, and refuses under manual policy. It cannot approve a delayed release. Completed checks emit `updates.changed`; tool transitions emit `ai-tool.changed` only to members who still hold the read permission.
 
+The independent `engine-update-manual@1` capability enables **Update now** for a confirmed engine release in manual mode. The typed route requires settings management permission and fresh passkey step-up, approves only that version, and uses the existing maintenance scheduler (active work finishes, new work waits). It does not change automatic-update policy or show host commands.
+
 The TLS origin checks public certificate logs hourly. It compares DER SubjectPublicKeyInfo hashes, not issuer names, serials or certificate fingerprints, against keys the engine retained before issuance. Its own key history survives renewal and restart. Bounded or failed log lookups are reported as failed checks, never a clean result. Findings appear in the existing Security panel and local engine log. Email and push delivery depend on the App notification transport. `PTBK_CT_WATCH=off` explicitly disables the lookup; the conformance development CA does not query public logs.
 
 The engine owner defines Reborn behavior. The App/integration team proposes a
