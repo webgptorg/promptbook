@@ -142,3 +142,62 @@ test('initial check: npm version history, channel selection and disabled-policy 
     assert.ok(log.some((entry) => entry.args.join(' ') === 'view ptbk versions --json'));
     assert.ok(log.every((entry) => entry.args[0] === 'view'), 'checks never install anything');
 });
+
+test('manual App approval targets exactly one release and cannot replace the package or restart while work is active', async (t) => {
+    if (process.platform === 'win32') return t.skip('fake npm uses a POSIX wrapper');
+    const directory = await temporaryDirectory(t, 'ptbk manual update boundary');
+    const tools = join(directory, 'tools');
+    const root = join(directory, 'project');
+    const project = projectAt(root);
+    const installation = join(root, 'node_modules', 'ptbk');
+    const from = '0.500.0-1';
+    const target = '0.500.0';
+    await mkdir(tools);
+    await mkdir(installation, { recursive: true });
+    await mkdir(project.runtime.state, { recursive: true });
+    await copyFile(join(ROOT, 'test/fixtures/fake-npm.mjs'), join(tools, 'fake-npm.mjs'));
+    await writeFile(join(tools, 'npm.json'), JSON.stringify({ versions: [from, target] }));
+    await writeFile(join(tools, 'npm'), `#!/bin/sh\nexec "${process.execPath}" "${join(tools, 'fake-npm.mjs')}" "$@"\n`);
+    await chmod(join(tools, 'npm'), 0o755);
+    await writeFile(join(installation, 'package.json'), JSON.stringify({ name: 'ptbk', version: from }));
+    await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'manual-test', dependencies: { ptbk: from } }));
+    const env = { ...process.env, PTBK_HOME: join(directory, 'ptbk-home'), PATH: `${tools}${delimiter}${process.env.PATH}` };
+    const policy = { isAutoUpdateEnabled: false, source: 'ptbk.json' };
+    let active = true;
+    let restarts = 0;
+    const options = { project, env, mode: 'daemon', version: from, installation: { root: installation, version: from, scope: 'local', ownerProject: root }, policy: () => policy, work: () => ({ active: active ? 1 : 0, paused: false, setupBlocked: false }), log() {}, changed() {}, commit: async () => undefined };
+    const updater = new EngineUpdater(options);
+    const installs = async () => (await readFile(join(tools, 'npm.log'), 'utf8')).trim().split('\n').map(JSON.parse).filter(({ args }) => args[0] === 'install');
+    await updater.lookupIfDue(true);
+    assert.equal(updater.view().available, target);
+    assert.equal(updater.isDue, false);
+    assert.equal(await updater.requestPrioritizedInstall(from), false);
+    assert.equal(await updater.requestPrioritizedInstall(target), true);
+    assert.equal(await updater.requestPrioritizedInstall(target), true);
+    assert.equal(updater.wantsWindow, true, 'the agenda holds admissions for the next maintenance slot');
+    assert.equal(updater.view().target, target);
+    const hooks = { reserve: true, canContinue: () => true, stillFree: () => !active, restart: () => { restarts++; } };
+    await updater.run(hooks);
+    assert.deepEqual(await installs(), [], 'active work prevents package replacement');
+    assert.equal(restarts, 0);
+    assert.equal(updater.view().prioritized, true);
+
+    // Registry changes never turn the approval into permission to install an unapproved version.
+    await writeFile(join(tools, 'npm.json'), JSON.stringify({ versions: [from, target, '0.500.1'] }));
+    active = false;
+    let checks = 0;
+    await updater.run({ ...hooks, stillFree: () => ++checks < 3 });
+    assert.deepEqual(await installs(), [], 'the final work check also prevents replacement');
+    assert.equal(restarts, 0);
+
+    await updater.run(hooks);
+    assert.equal(restarts, 1);
+    assert.equal((await installs()).length, 1);
+    assert.ok((await installs())[0].args.includes(`ptbk@${target}`));
+    const replacement = new EngineUpdater({ ...options, version: target });
+    await replacement.load();
+    await replacement.confirmServing();
+    assert.equal(replacement.view().lastOutcome.outcome, 'verified');
+    assert.equal(replacement.view().policy.isAutoUpdateEnabled, false);
+    assert.equal(replacement.isDue, false);
+});

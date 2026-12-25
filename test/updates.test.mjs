@@ -263,9 +263,16 @@ test('engine self-update: a low-priority system task updates the local installat
     assert.deepEqual([result?.kind, result?.outcome, result?.title], ['engine', 'completed', `Update Promptbook ${FROM} → ${TARGET}`], 'the run shares the results feed with ordinary task outcomes');
 });
 
-test('a prioritized engine update lets active work finish and installs before newly queued work', { timeout: 180_000 }, async (t) => {
+for (const manual of [false, true]) test(`a prioritized ${manual ? 'manual' : 'automatic'} engine update lets active work finish and installs before newly queued work`, { timeout: 180_000 }, async (t) => {
     if (process.platform === 'win32') return t.skip('the fake npm is a POSIX shell wrapper');
     const { project, env: baseEnv, bin, npmLog, status, control } = await locallyInstalledProject(t, { versions: [FROM, TARGET] });
+    if (manual) {
+        const path = join(project, 'ptbk.json');
+        const config = JSON.parse(await readFile(path, 'utf8'));
+        config.updates = { isAutoUpdateEnabled: false };
+        await writeFile(path, `${JSON.stringify(config, null, 4)}\n`);
+        await git(project, ['commit', '-q', '-m', 'Keep automatic updates off', '--', 'ptbk.json']);
+    }
     const barrier = join(dirname(project), 'active work barrier');
     await writeFile(barrier, 'hold a live turn through prioritization');
     const env = { ...baseEnv, FAKE_CODEX_SLOW_MS: '0', FAKE_CODEX_WORK_BARRIER: barrier };
@@ -280,13 +287,21 @@ test('a prioritized engine update lets active work finish and installs before ne
     assert.equal(started.code, 0, started.output);
     await waitFor(async () => (await status()).harnessSessions?.open.some((session) => session.work.kind === 'task' && session.work.task.startsWith(activeTask) && session.state === 'working'), { message: 'the active task to reach its harness' });
     const offer = await control('update-check');
-    assert.equal(offer.target, TARGET);
-    assert.equal(offer.canPrioritize, true);
-    assert.equal((await control('update-prioritize', { version: FROM })).applied, false, 'a stale release cannot be prioritized');
-    const request = await run(bin, ['update', '--now', '--json'], { cwd: project, env });
-    assert.equal(request.code, 0, request.output);
-    assert.equal(JSON.parse(request.stdout).applied, true);
-    assert.equal((await control('update-prioritize', { version: TARGET })).applied, true, 'the same request may be retried');
+    if (manual) {
+        assert.equal(offer.target, undefined);
+        assert.equal(offer.available, TARGET);
+        assert.equal((await control('update-install', { version: FROM })).applied, false, 'a stale release cannot be approved');
+        assert.equal((await control('update-install', { version: TARGET })).applied, true);
+        assert.equal((await control('update-install', { version: TARGET })).applied, true, 'the same approval may be retried');
+    } else {
+        assert.equal(offer.target, TARGET);
+        assert.equal(offer.canPrioritize, true);
+        assert.equal((await control('update-prioritize', { version: FROM })).applied, false, 'a stale release cannot be prioritized');
+        const request = await run(bin, ['update', '--now', '--json'], { cwd: project, env });
+        assert.equal(request.code, 0, request.output);
+        assert.equal(JSON.parse(request.stdout).applied, true);
+        assert.equal((await control('update-prioritize', { version: TARGET })).applied, true, 'the same request may be retried');
+    }
     const prioritized = await control('update-view');
     assert.equal(prioritized.prioritized, true);
     assert.equal(prioritized.canPrioritize, false);
@@ -300,6 +315,7 @@ test('a prioritized engine update lets active work finish and installs before ne
         return snapshot?.engine?.version === TARGET && snapshot.update?.lastOutcome?.outcome === 'verified' ? snapshot : undefined;
     }, { message: 'the prioritized version to install and restart' });
     assert.equal(installed.update.prioritized, false);
+    if (manual) assert.equal(JSON.parse(await readFile(join(project, 'ptbk.json'), 'utf8')).updates.isAutoUpdateEnabled, false);
     await waitFor(async () => await committed(project, queuedTask), { message: 'new work to resume after the update' });
     const history = await subjects(project);
     const updateIndex = history.indexOf(`ptbk: Update Promptbook engine ${FROM} → ${TARGET}`);

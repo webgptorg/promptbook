@@ -545,6 +545,22 @@ export class EngineUpdater {
         return true;
     }
 
+    /**
+     * Approves the exact currently offered release under manual policy and gives it the next safe maintenance slot.
+     * The browser has already verified the operator; never select a different release or alter the saved policy.
+     * Installation still rechecks the registry, runtime compatibility, active work and shared installation peers.
+     */
+    public async requestPrioritizedInstall(version: string): Promise<boolean> {
+        if (this.limitation || !this.record.checkedAt || this.record.lookupProblem || this.options.policy().isAutoUpdateEnabled) return false;
+        if (this.requestedTarget === version && this.prioritizedTarget === version) return true;
+        if (this.replacing) return false;
+        if (this.selection(true).target !== version || this.selection().target !== undefined) return false;
+        this.requestedTarget = version;
+        await this.save({ prioritizedTarget: version });
+        this.options.wake?.();
+        return true;
+    }
+
     /** Queues a locally approved update on the same maintenance path as automatic updates. */
     public async requestInstall(): Promise<EngineUpdateRequest> {
         const limitation = this.limitation;

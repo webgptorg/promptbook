@@ -1647,6 +1647,12 @@ export class Agenda {
         return await this.updater.requestInstall();
     }
 
+    /** Approves and prioritizes one exact manually offered release; never interrupts admitted work. */
+    public async requestPrioritizedEngineUpdate(version: string): Promise<boolean> {
+        if (this.stopRequested) return false;
+        return await this.updater.requestPrioritizedInstall(version);
+    }
+
     /** Schedules the selected pending update at the next safe opportunity. */
     public async prioritizeEngineUpdate(version: string): Promise<boolean> {
         if (this.stopRequested) return false;

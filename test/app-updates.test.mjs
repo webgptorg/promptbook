@@ -125,6 +125,7 @@ test('the browser sees a queued engine release and can raise its priority indepe
     const at = new Date(NOW).toISOString();
     let update = { current: '0.119.0-150', installation: { scope: 'local', root: '/host/private' }, phase: 'idle', reason: '', policy: automatic, isSupported: true };
     const requested = [];
+    const manualRequests = [];
     let wake;
     let ready;
     const waiting = new Promise((resolve) => { ready = resolve; });
@@ -134,6 +135,12 @@ test('the browser sees a queued engine release and can raise its priority indepe
             requested.push(version);
             if (update.target !== version) return false;
             update = { ...update, canPrioritize: false, prioritized: true };
+            return true;
+        },
+        requestPrioritizedEngineUpdate: async (version) => {
+            manualRequests.push(version);
+            if (update.policy.isAutoUpdateEnabled || update.available !== version || !update.isSupported) return false;
+            update = { ...update, target: version, canPrioritize: false, prioritized: true };
             return true;
         },
         currentRevision: 0,
@@ -162,6 +169,7 @@ test('the browser sees a queued engine release and can raise its priority indepe
     const capabilities = (await read('/engine')).capabilities;
     assert.ok(capabilities.some(({ id, version }) => id === 'engine-update-priority' && version === 1));
     assert.ok(!capabilities.some(({ id }) => id === 'updates'));
+    assert.ok(capabilities.some(({ id, version }) => id === 'engine-update-manual' && version === 1));
     update = { ...update, checkedAt: at, lookupProblem: 'npm is offline' };
     assert.equal((await read('/security')).update.checkedAt, null, 'a failed attempt is not a successful check');
 
@@ -201,9 +209,26 @@ test('the browser sees a queued engine release and can raise its priority indepe
     assert.equal((await read('/security')).update.policy, 'manual');
     assert.equal((await read('/settings')).updatePolicy.policy, 'manual');
     assert.equal((await call('/security', 'GET', { ...DESKTOP_OWNER, permissions: [] })).status, 403);
-    assert.equal((await call('/updates/engine/install', 'POST')).status, 404);
+    const install = '/updates/engine/install';
+    assert.equal((await call(install, 'POST', { ...DESKTOP_OWNER, permissions: [] }, body)).status, 403);
+    const stepUp = await call(install, 'POST', { ...DESKTOP_OWNER, stepUpFresh: false }, body);
+    assert.equal(stepUp.status, 401);
+    assert.equal((await stepUp.json()).code, 'step-up-required');
+    assert.equal((await call(install, 'POST', DESKTOP_OWNER, { ...body, force: true })).status, 400);
+    assert.deepEqual(manualRequests, [], 'no rejected authorization or invalid body reaches the updater');
+    assert.equal((await call(install, 'POST', DESKTOP_OWNER, { version: '0.119.0-165' })).status, 409);
+    assert.equal((await call(install, 'POST', DESKTOP_OWNER, body)).status, 204);
+    assert.deepEqual(manualRequests, ['0.119.0-165', '0.119.0-166']);
+    assert.equal((await read('/security')).update.prioritized, true);
+    assert.equal((await read('/security')).update.policy, 'manual');
+    const saved = JSON.parse(await readFile(join(directory, 'access.json'), 'utf8'));
+    assert.ok(saved.audit.some(entry => entry.action === 'updates.engine-prioritize' && entry.outcome === 'denied'));
+    assert.ok(saved.audit.some(entry => entry.action === 'updates.engine-prioritize' && entry.outcome === 'success'));
 
     update = { ...update, phase: 'unsupported', installation: { scope: 'bundled', root: '/host/bundle' }, isSupported: false };
+    delete update.target;
+    assert.ok(!(await read('/engine')).capabilities.some(({ id }) => id === 'engine-update-manual'));
+    assert.equal((await call(install, 'POST', DESKTOP_OWNER, body)).status, 404);
     const bundled = (await read('/security')).update;
     assert.equal(bundled.availableVersion, '0.119.0-166');
     assert.equal(bundled.command, null, 'never suggest replacing a bundled copy via npm');

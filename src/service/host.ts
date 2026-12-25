@@ -964,8 +964,13 @@ export class ServiceHost {
                 return agenda.engineUpdate;
             case 'update-check':
                 return await agenda.checkEngineUpdate();
-            case 'update-install':
-                return await agenda.requestEngineUpdate();
+            case 'update-install': {
+                const { version } = params;
+                if (version === undefined) return await agenda.requestEngineUpdate();
+                if (typeof version !== 'string' || !version) throw new PtbkError('update-install needs an offered engine version.', { kind: 'usage' });
+                const applied = await agenda.requestPrioritizedEngineUpdate(version);
+                return { applied, version, outcome: applied ? 'Update queued for safe installation.' : 'This version is no longer available for manual installation.' };
+            }
             case 'update-prioritize': {
                 const { version } = params;
                 if (typeof version !== 'string' || !version) throw new PtbkError('update-prioritize needs a pending engine version.', { kind: 'usage' });
