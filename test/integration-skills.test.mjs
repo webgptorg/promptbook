@@ -151,3 +151,21 @@ test('scripts require explicit approval of the exact snapshot and preserve liter
     assert.deepEqual(JSON.parse(stdout), { args });
     await assert.rejects(skill.runScript(path, args, async () => false), /not approved/);
 });
+
+test('approved JavaScript skills run when the system temporary directory has a symlink alias', { skip: process.platform === 'win32' }, async (t) => {
+    const { root, folder } = await fixture(t);
+    const physical = join(root, 'physical-temp');
+    const alias = join(root, 'alias-temp');
+    await mkdir(physical);
+    await symlink(physical, alias, 'dir');
+    const skill = await loadSkill({ root, source: folder });
+    const previous = process.env.TMPDIR;
+    try {
+        process.env.TMPDIR = alias;
+        const stdout = await skill.runScript('scripts/verify.mjs', ['literal'], async () => true);
+        assert.deepEqual(JSON.parse(stdout), { args: ['literal'] });
+    } finally {
+        if (previous === undefined) delete process.env.TMPDIR;
+        else process.env.TMPDIR = previous;
+    }
+});

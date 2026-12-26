@@ -213,7 +213,9 @@ async function executeScript(path: string, bytes: Buffer, args: readonly string[
     const argv = [...args];
     if (!code.trim() || code.includes('\0') || typeof approve !== 'function' || await approve({ path, args: [...argv], hash: sha256(bytes), code }) !== true) throw new Error('Skill script was not approved.');
     signal?.throwIfAborted();
-    const directory = await mkdtemp(join(tmpdir(), 'ptbk-skill-'));
+    // Node's file permission check resolves the entry point's real path. On macOS TMPDIR often has a
+    // /var symlink prefix, so create the private snapshot under the canonical directory, not the alias.
+    const directory = await mkdtemp(join(await realpath(tmpdir()), 'ptbk-skill-'));
     try {
         const file = join(directory, 'run' + extension);
         await writeFile(file, bytes, { mode: 0o600, flag: 'wx' });

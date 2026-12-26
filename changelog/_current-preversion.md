@@ -1,3 +1,5 @@
+- Fix approved JavaScript Agent Skills on hosts where the temporary directory uses a symlink alias (including macOS), while retaining the restricted Node file permission boundary.
+
 - Make the VS Code release terminals and branch-pulling script non-interactive for clean Git merges; stop on actual merge conflicts instead of opening the commit message editor.
 
 - Let authorized App users approve and prioritize a specific engine update in manual mode using passkey step-up, without changing the saved policy or interrupting active tasks.
