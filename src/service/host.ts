@@ -501,12 +501,14 @@ export class ServiceHost {
                     const desktop = await computerDocument(request);
                     if (desktop) return actor.role === 'owner' ? desktop : new Response('Only the engine owner can access its desktop.', { status: 403, headers: { 'cache-control': 'no-store' } });
                     return (await harnessTerminalPage(request, actor, recovery)) ?? (await loader.serve(request)) ??
-                        (actor.role === 'owner' && recovery.state().status !== 'completed' ? await onboardingPage(request) : undefined) ?? engineHomePage(request, actor, { name: this.agenda.snapshot().project.name || 'Promptbook engine', engineId: view()?.engineId });
+                        (actor.role === 'owner' && recovery.state().status !== 'completed' ? await onboardingPage(request) : undefined) ?? engineHomePage(request, actor, { name: this.agenda.snapshot().project.name || 'Promptbook engine', engineId: view()?.engineId, ui: loader.availability() });
                 },
                 ...(CONFORMANCE_BUILD ? { certificateSource: 'dev-ca' as const } : {}),
             },
         });
         try {
+            // The installed UI is loaded before the web origin opens, so a restart never serves the fallback page.
+            await loader.load();
             await this.appConnection.start();
             await loader.start();
         } catch (error) {

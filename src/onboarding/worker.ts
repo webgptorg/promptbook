@@ -88,6 +88,7 @@ export async function runOnboardingWorker(staging: Project, launch: LaunchMetada
         });
         loader = ui;
         connection = app;
+        await ui.load();
         await app.start();
         await ui.start();
     }

@@ -1,5 +1,7 @@
 - Fix approved JavaScript Agent Skills on hosts where the temporary directory uses a symlink alias (including macOS), while retaining the restricted Node file permission boundary.
 
+- Keep the engine UI available: load the last verified UI before the engine's web origin opens (no fallback page after a restart), retry a missing UI after 30 s, then 1, 2, 5, 10 and every 15 minutes instead of hourly (with every signature, provenance, revocation and compatibility check), and make the fallback page say why no UI is served (installing, safety delay, store unreachable, refused release, manual policy, unconfigured build) and reload itself into the App once the UI is installed.
+
 - Make the VS Code release terminals and branch-pulling script non-interactive for clean Git merges; stop on actual merge conflicts instead of opening the commit message editor.
 
 - Let authorized App users approve and prioritize a specific engine update in manual mode using passkey step-up, without changing the saved policy or interrupting active tasks.

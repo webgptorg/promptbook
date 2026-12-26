@@ -269,6 +269,25 @@ test('engine page: escaped, for documents only, read-only methods', async () => 
     assert.equal(engineHomePage(request('/', { method: 'POST' }), actor, { name: 'A' }).status, 405);
     assert.equal(engineHomePage(request('/app.js'), actor, { name: 'A' }).status, 404);
     assert.equal(engineHomePage(request('/agents/1', { accept: 'text/html' }), actor, { name: 'A' }).status, 200);
+    assert.doesNotMatch(body, /http-equiv="refresh"/);
+});
+
+test('engine page: says why no UI is served and reloads itself only while one can still arrive', async () => {
+    const actor = { displayName: 'Ann', role: 'owner' };
+    const page = async (ui) => await engineHomePage(request('/', { accept: 'text/html' }), actor, { name: 'A', ui }).text();
+    const ui = (state, extra = {}) => ({ state, reason: null, eligibleAt: null, nextCheckAt: null, ...extra });
+    const retrying = await page(ui('retrying', { nextCheckAt: '2026-12-26T10:00:30Z' }));
+    assert.match(retrying, /<meta http-equiv="refresh" content="10">/);
+    assert.match(retrying, /could not reach the UI release store/);
+    assert.match(retrying, /2026-12-26T10:00:30Z/);
+    assert.match(await page(ui('installing')), /http-equiv="refresh"/);
+    assert.match(await page(ui('waiting', { eligibleAt: '2026-12-26T10:05:00Z' })), /safety delay until 2026-12-26T10:05:00Z/);
+    assert.match(await page(ui('blocked', { reason: 'engine-api' })), /refused the available engine UI release \(engine-api\)/);
+    const manual = await page(ui('manual'));
+    assert.doesNotMatch(manual, /http-equiv="refresh"/);
+    assert.match(manual, /PTBK_UPDATE_POLICY=manual/);
+    assert.doesNotMatch(await page(ui('unconfigured')), /http-equiv="refresh"/);
+    assert.doesNotMatch(await page(ui('retrying')), /<script|style=/);
 });
 
 test('engine API state: folders, agent placement and request keys persist privately', async (t) => {

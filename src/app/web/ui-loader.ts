@@ -72,6 +72,12 @@ const LIMITS = { latestBytes: 1024, releaseBytes: 256 * 1024, revocationsBytes: 
 const CHECK_INTERVAL_MS = 60 * 60_000;
 
 /**
+ * Retry delays while no verified UI is served at all (the last one then repeats). An engine without any UI shows only
+ * its fallback page, so it must not wait for the hourly check; every retry still runs every verification step.
+ */
+const RECOVERY_RETRY_MS = [60_000 / 2, 60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000, 15 * 60_000] as const;
+
+/**
  * How many release payloads' first-seen times are kept (oldest dropped first).
  */
 const MAX_FIRST_SEEN = 1_000;
@@ -160,6 +166,26 @@ type LoaderState = { v: 1; active?: InstalledBundle; previous?: InstalledBundle;
  * @private App UI loader
  */
 export type UiUpdateCheckView = { readonly at: string; readonly outcome: 'up-to-date' | 'installed' | 'refused' | 'unavailable'; readonly version: string | null; readonly reason: string | null; readonly revocationReason: string | null; readonly eligibleAt: string | null };
+
+/**
+ * Why no verified UI is served (or that one is), as the engine's fallback page explains it to a signed-in member.
+ *
+ * - `ready`: a verified bundle is served.
+ * - `installing`: a check is running or has not run yet.
+ * - `waiting`: the newest release waits for its safety delay (`eligibleAt`).
+ * - `retrying`: the release store could not be reached; the next attempt is at `nextCheckAt`.
+ * - `blocked`: a release was refused (`reason`); the loader keeps retrying.
+ * - `manual`: `PTBK_UPDATE_POLICY=manual` and nothing is installed: the owner has to approve the first install.
+ * - `unconfigured`: this build has no UI trust policy or release store, so it never installs a UI by itself.
+ *
+ * @private App UI loader
+ */
+export type UiAvailability = {
+    readonly state: 'ready' | 'installing' | 'waiting' | 'retrying' | 'blocked' | 'manual' | 'unconfigured';
+    readonly reason: string | null;
+    readonly eligibleAt: string | null;
+    readonly nextCheckAt: string | null;
+};
 
 /**
  * Extensions the UI may serve, with fixed types (nothing in the bundle chooses a type).
@@ -257,9 +283,14 @@ export class UiLoader {
     private lastCheck?: UiUpdateCheckView;
     private timer?: NodeJS.Timeout;
     private delayTimer?: NodeJS.Timeout;
+    private recoveryTimer?: NodeJS.Timeout;
     private running?: Promise<void>;
+    private loading?: Promise<void>;
+    private scheduling = false;
     private periodicDue?: number;
     private delayedDue?: number;
+    private recoveryDue?: number;
+    private recoveryAttempt = 0;
     private lastRequested?: number;
     private changeRevision = 0;
     private readonly listeners = new Set<() => void>();
@@ -328,8 +359,35 @@ export class UiLoader {
         return new UiLoader({ ...options, policy, ...(releaseUrl ? { releaseUrl } : {}), ...(trust ? { trust } : {}) });
     }
 
-    /** Loads the installed bundles (each file re-checked) and runs the first check, then one every hour (not under `manual`). */
+    /**
+     * Loads the installed bundles (each file re-checked) and runs the first check, then one every hour (not under
+     * `manual`). While no bundle is served at all, failed checks are retried much sooner (see `RECOVERY_RETRY_MS`).
+     */
     public async start(): Promise<void> {
+        await this.load();
+        // Under `manual` nothing installs by itself: a check runs only when the owner asks for one (`check()`).
+        if (!this.enabled || this.options.policy.kind === 'manual' || this.scheduling || this.abort.signal.aborted) return;
+        this.scheduling = true;
+        this.periodicDue = Date.now() + CHECK_INTERVAL_MS;
+        this.timer = setInterval(() => {
+            this.periodicDue = Date.now() + CHECK_INTERVAL_MS;
+            void this.check();
+        }, CHECK_INTERVAL_MS);
+        this.timer.unref();
+        void this.check();
+    }
+
+    /**
+     * Loads the installed bundles from disk without contacting the store, so the last verified UI is served from the
+     * first request on. Call it before the engine's web origin accepts requests; `start()` calls it too (once).
+     */
+    public async load(): Promise<void> {
+        this.loading ??= this.loadInstalled();
+        await this.loading;
+    }
+
+    /** The local part of `load()`. */
+    private async loadInstalled(): Promise<void> {
         const directory = join(this.options.directory, UI_DIRECTORY);
         await ensurePrivateDirectory(directory);
         const text = await readPrivateFile(directory, 'state.json');
@@ -361,23 +419,17 @@ export class UiLoader {
         for (const entry of await readdir(directory, { withFileTypes: true })) {
             if (entry.isDirectory() && !kept.has(entry.name) && (entry.name.startsWith('staging-') || BUNDLE_DIRECTORY.test(entry.name))) await this.remove(join(directory, entry.name));
         }
-        // Under `manual` nothing installs by itself: a check runs only when the owner asks for one (`check()`).
-        if (!this.enabled || this.options.policy.kind === 'manual') return;
-        this.periodicDue = Date.now() + CHECK_INTERVAL_MS;
-        this.timer = setInterval(() => {
-            this.periodicDue = Date.now() + CHECK_INTERVAL_MS;
-            void this.check();
-        }, CHECK_INTERVAL_MS);
-        this.timer.unref();
-        void this.check();
     }
 
     /** Stops checking (a check in flight is aborted). */
     public async stop(): Promise<void> {
         clearInterval(this.timer);
         clearTimeout(this.delayTimer);
+        clearTimeout(this.recoveryTimer);
+        this.scheduling = false;
         this.periodicDue = undefined;
         this.delayedDue = undefined;
+        this.recoveryDue = undefined;
         this.abort.abort();
         await this.running;
     }
@@ -492,16 +544,60 @@ export class UiLoader {
         if (!this.enabled) return;
         if (this.running) return await this.running;
         clearTimeout(this.delayTimer);
+        clearTimeout(this.recoveryTimer);
         this.delayedDue = undefined;
+        this.recoveryDue = undefined;
         this.running = this.checkOnce(approveInitial).catch(() => {
             this.record('unavailable', null);
             this.options.log?.('The UI update check failed; the next scheduled check remains armed.', 'warning');
         }).finally(() => {
             this.running = undefined;
+            this.armRecovery();
             this.changeRevision++;
             for (const listener of this.listeners) listener();
         });
         await this.running;
+    }
+
+    /**
+     * While no verified bundle is served, arms a retry far sooner than the hourly check (backing off up to 15 minutes),
+     * unless a release-delay timer already decides the next check. Serving a bundle resets the backoff.
+     */
+    private armRecovery(): void {
+        clearTimeout(this.recoveryTimer);
+        this.recoveryDue = undefined;
+        if (this.state.active) {
+            this.recoveryAttempt = 0;
+            return;
+        }
+        if (!this.scheduling || this.abort.signal.aborted || this.delayedDue !== undefined) return;
+        const delay = RECOVERY_RETRY_MS[Math.min(this.recoveryAttempt, RECOVERY_RETRY_MS.length - 1)]!;
+        this.recoveryAttempt++;
+        this.recoveryDue = Date.now() + delay;
+        this.recoveryTimer = setTimeout(() => { this.recoveryDue = undefined; void this.check(); }, delay);
+        this.recoveryTimer.unref();
+    }
+
+    /** Why no verified UI is served, or that one is (for the engine's fallback page). */
+    public availability(): UiAvailability {
+        const nextCheckAt = this.nextCheckAt();
+        const view = (state: UiAvailability['state'], reason: string | null = null, eligibleAt: string | null = null): UiAvailability => ({ state, reason, eligibleAt, nextCheckAt });
+        if (this.options.trust && this.state.active) return view('ready');
+        if (!this.enabled) return view('unconfigured');
+        if (this.running) return view('installing');
+        if (this.options.policy.kind === 'manual') return view('manual', this.lastCheck?.reason ?? null);
+        const last = this.lastCheck;
+        if (!last) return view('installing');
+        if (last.outcome === 'unavailable') return view('retrying');
+        if (last.outcome === 'refused' && last.reason === 'delay-not-elapsed') return view('waiting', last.reason, last.eligibleAt);
+        if (last.outcome === 'refused') return view('blocked', last.reason);
+        return view('installing');
+    }
+
+    /** The earliest armed check, at whole seconds, or `null`. */
+    private nextCheckAt(): string | null {
+        const due = Math.min(this.periodicDue ?? Infinity, this.delayedDue ?? Infinity, this.recoveryDue ?? Infinity);
+        return Number.isFinite(due) ? wholeSeconds(due, 'ceil') : null;
     }
 
     /** Records the outcome of a check. */
@@ -775,7 +871,7 @@ export class UiLoader {
             releaseLogIndex: active?.logIndex ?? null,
             releaseLogEntryUuid: null,
             lastUpdateCheck: this.lastCheck ?? null,
-            nextCheckAt: this.periodicDue === undefined && this.delayedDue === undefined ? null : wholeSeconds(Math.min(this.periodicDue ?? Infinity, this.delayedDue ?? Infinity), 'ceil'),
+            nextCheckAt: this.nextCheckAt(),
         };
     }
 }

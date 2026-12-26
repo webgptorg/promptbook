@@ -7,8 +7,8 @@ import { harnessTerminalPage } from './harness-terminal.js';
 import type { UiLoader } from './ui-loader.js';
 
 /** Serves the platform's verified UI first, behind the caller's passkey gateway. @private App web origin */
-export async function onboardingDocuments(request: Request, actor: Actor, session: OnboardingSession, ui: Pick<UiLoader, 'serve'>, engineId: string): Promise<Response> {
-    return (await harnessTerminalPage(request, actor, session)) ?? (await ui.serve(request)) ?? (await onboardingPage(request)) ?? engineHomePage(request, actor, { name: projectSetupCopy.name, engineId });
+export async function onboardingDocuments(request: Request, actor: Actor, session: OnboardingSession, ui: Pick<UiLoader, 'serve'> & Partial<Pick<UiLoader, 'availability'>>, engineId: string): Promise<Response> {
+    return (await harnessTerminalPage(request, actor, session)) ?? (await ui.serve(request)) ?? (await onboardingPage(request)) ?? engineHomePage(request, actor, { name: projectSetupCopy.name, engineId, ui: ui.availability?.() });
 }
 
 /**

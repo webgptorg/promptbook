@@ -13,9 +13,11 @@ const HOUR = 3_600_000;
 const NOW = Date.parse('2026-11-28T12:00:00Z');
 
 /** Isolates scheduling from the already-tested signature verifier and release-store transport. */
-async function fixture(t, policy = {kind:'auto'}) {
+async function fixture(t, policy = {kind:'auto'}, installed = true) {
     const directory = await temporaryDirectory(t,'UI update timers');
     const loader = new UiLoader({directory,env:{},policy,releaseUrl:'https://store.example/',trust:{policy:{},provenance:{}}});
+    // An already served bundle keeps the hourly cadence; without one, the recovery retries apply.
+    if (installed) { loader.state.active = {version:'1.0.0',sha256:'0'.repeat(64),logIndex:1,directory:'1.0.0-000000000000',manifest:{files:[]}}; loader.intact = async () => true; }
     let checks = 0;
     loader.checkOnce = async () => { checks++; loader.record('up-to-date','1.0.0'); };
     t.after(() => loader.stop());
@@ -64,6 +66,54 @@ test('UP-03/04: an eligibility timer runs after sleep and does not consume the p
     assert.ok(Date.parse(loader.status('').nextCheckAt)<=Date.now()+HOUR);
 });
 
+test('UP-15: without any served UI a failed check retries with backoff instead of waiting an hour, and stops once installed', async t => {
+    const {loader,checks} = await fixture(t,{kind:'auto'},false);
+    t.mock.timers.enable({apis:['Date','setTimeout','setInterval'],now:NOW});
+    loader.checkOnce = async () => { checks.count = (checks.count ?? 0) + 1; loader.record('unavailable',null); };
+    await loader.start(); await loader.running;
+    assert.equal(loader.availability().state,'retrying');
+    assert.equal(Date.parse(loader.status('').nextCheckAt),NOW+30_000);
+    t.mock.timers.tick(30_000); await loader.running;
+    assert.equal(Date.parse(loader.status('').nextCheckAt),NOW+30_000+60_000);
+    t.mock.timers.tick(60_000); await loader.running;
+    t.mock.timers.tick(120_000); await loader.running;
+    assert.equal(checks.count,4);
+    assert.equal(Date.parse(loader.status('').nextCheckAt),Date.now()+300_000);
+    loader.checkOnce = async () => { loader.state.active = {version:'1.1.0',sha256:'1'.repeat(64),logIndex:2,directory:'1.1.0-111111111111',manifest:{files:[]}}; loader.record('installed','1.1.0'); };
+    t.mock.timers.tick(300_000); await loader.running;
+    assert.equal(loader.availability().state,'ready');
+    assert.equal(Date.parse(loader.status('').nextCheckAt),NOW+HOUR);
+    assert.equal(checks(),0);
+});
+
+test('UP-16: a refused release without any served UI is reported and retried; manual and unconfigured loaders do not retry', async t => {
+    const {loader} = await fixture(t,{kind:'auto'},false);
+    t.mock.timers.enable({apis:['Date','setTimeout','setInterval'],now:NOW});
+    loader.checkOnce = async () => loader.record('refused','1.1.0',{reason:'engine-api'});
+    await loader.start(); await loader.running;
+    assert.deepEqual(loader.availability(),{state:'blocked',reason:'engine-api',eligibleAt:null,nextCheckAt:new Date(NOW+30_000).toISOString().replace('.000Z','Z')});
+    const manual = await fixture(t,{kind:'manual'},false);
+    await manual.loader.start();
+    assert.equal(manual.loader.availability().state,'manual');
+    assert.equal(manual.loader.status('').nextCheckAt,null);
+    const directory = await temporaryDirectory(t,'UI unconfigured');
+    const bare = new UiLoader({directory,env:{},policy:{kind:'auto'}});
+    await bare.start(); t.after(() => bare.stop());
+    assert.equal(bare.availability().state,'unconfigured');
+});
+
+test('UP-17: load() serves the installed UI before start() contacts the store, and runs only once', async t => {
+    const {loader,checks} = await fixture(t);
+    let intact = 0;
+    loader.intact = async () => { intact++; return true; };
+    await loader.load(); await loader.load();
+    assert.equal(checks(),0);
+    assert.equal(loader.availability().state,'ready');
+    await loader.start(); await loader.running;
+    assert.equal(intact,1);
+    assert.equal(checks(),1);
+});
+
 test('UP-05/07/10/11: check-now respects delay, manual policy and a shared rate limit; joins a running check', async t => {
     const {loader,checks} = await fixture(t);
     t.mock.timers.enable({apis:['Date','setTimeout','setInterval'],now:NOW});
@@ -90,7 +140,7 @@ test('UP-05/07/10/11: check-now respects delay, manual policy and a shared rate 
 });
 
 test('UP-08/12/13: the API enforces permissions, audits and emits updates to a setup-shell event stream', async t => {
-    const {directory,loader} = await fixture(t);
+    const {directory,loader} = await fixture(t,{kind:'auto'},false);
     const access = await AccessStore.open(directory);
     const engine = new EngineApi({projectRoot:directory,stateDirectory:directory,engineId:()=> 'aaaaaaaaaaaaaaaaaaaaaaaaaa',hostname:()=> 'engine.example',dashboardUrl:()=>undefined,security:()=>undefined,ui:()=>loader.status('0'.repeat(64)),updates:loader});
     const actor = {memberId:'owner',sessionId:'session',displayName:'Owner',role:'owner',permissions:ALL_PERMISSIONS,stepUpFresh:true,client:{ip:'127.0.0.1',userAgent:'test'}};
