@@ -13,3 +13,7 @@ A closed agent receives no automatic teaching changes. Recheck the current learn
 The same constraints preserve [anchors](../concepts/anchoring.md): automatic learning, repair and core-template reconciliation may evolve unprotected methods, but cannot change the meaning of a user-fixed goal/rule or rewrite its own restrictions. The user retains ordinary authorized editing.
 
 System agents have no editable project source to teach. Teacher itself must be closed. Deduplicate follow-ups and preserve their relationship across retries/restart. See [consistency](consistency.md) and [traces](../cli/traces.md).
+
+## Human decisions
+
+Persistent human choices belong in [Decision Books](../cli/decisions.md), not copied into an agent’s source as independent learned authority. Ordinary learning (tone, technical knowledge, workflow) still operates as before. Teacher may identify stale or conflicting precedent and ask the human to revise it; it must not fabricate or attribute a new human answer to itself.

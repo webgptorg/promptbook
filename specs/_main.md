@@ -154,6 +154,7 @@ The Windows installer is an additional release artifact, not a second engine or 
 - [Local realtime voice](cli/voice-chats.md) covers continuous speech in the same chat, committed audio and call-owned media.
 - [Voice presentation](cli/voice-chat-ui.md) covers call controls, audio and captions in terminal and desktop chat.
 - [Human interactions](cli/user-interactions.md): Ordinary attributed questions and once-only replies.
+- [Decisions](cli/decisions.md): Engine-owned human decision inbox and reusable precedent.
 - [Channels](cli/channels.md): Terminal, CLI, browser and API.
 
 ## Agents and work

@@ -72,6 +72,15 @@ const focused = {
             'export const PROJECT_INTEGRATION_ROUTES = Object.values(routes);',
         ],
     },
+    '--decisions-only': {
+        name: 'decisions',
+        minify: true,
+        source: [
+            "import { DECISION_ROUTES as routes } from '../../../packages/engine-api/src/capabilities/decisions';",
+            'export const DECISIONS_CAPABILITY = routes.listDecisions.capability;',
+            'export const DECISION_ROUTES = Object.values(routes);',
+        ],
+    },
     '--external-activity-only': {
         name: 'external-activity',
         minify: true,

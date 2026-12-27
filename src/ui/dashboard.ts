@@ -1,3 +1,4 @@
+import type { Decision, DecisionMutation } from '../decisions/store.js';
 import type { HarnessUsageSnapshot } from '../harness/usage.js';
 import type { ActionView } from '../engine/action-impact.js';
 import type { ActionSummary } from '../engine/action-log.js';
@@ -1506,7 +1507,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
         keepSelection(page, context);
         const keys = pageItemKeys(page, context);
         const count = keys.length;
-        const list = ['harnesses', 'tools', 'local-models', 'wallet', 'agents', 'chats', 'tasks', 'usage', 'actions', 'history', 'files'].includes(page.kind);
+        const list = ['harnesses', 'tools', 'local-models', 'wallet', 'agents', 'chats', 'decisions', 'tasks', 'usage', 'actions', 'history', 'files'].includes(page.kind);
         const room = Math.max(1, terminal.rows() - 5);
         if (event.type === 'key') {
             if (event.name === 'escape') {
@@ -1545,6 +1546,34 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                 if (page.kind === 'history') {
                     const sha = keys[page.focus];
                     if (sha) openInspected<Extract<DashboardPage, { kind: 'commit' }>>({ kind: 'commit', scroll: 0, sha }, 'history-commit', { sha }, (target, value) => (target.detail = value as CommitDetailView));
+                    return;
+                }
+                if (page.kind === 'decisions') {
+                    const name = pageItemKeys(page, context)[page.focus];
+                    if (!name) return;
+                    void outside(async () => {
+                        const items = await source.inspect('decisions-list') as Decision[];
+                        const item = items.find(value => value.name === name);
+                        if (!item) return;
+                        terminal.write(`${item.name}\n${item.summary}\n\n${item.context}\n\n${item.options.map(value => value.key + ': ' + value.label + ' — ' + value.detail).join('\n')}\n`);
+                        const operation = await selectOne(terminal, { frame:{title:'Decision',step:item.name}, question:'Action', choices:[{value:'answer',label:'Answer or revise'},{value:'comment',label:'Comment'},{value:'defer',label:'Defer'},{value:'revoke',label:'Revoke'},{value:'archive',label:'Archive'},{value:'reopen',label:'Reopen'}] });
+                        if (operation === CANCELLED) return;
+                        const input: DecisionMutation = {name:item.name,revision:item.revision,kind:operation as DecisionMutation['kind']};
+                        if (operation === 'answer' || operation === 'comment') {
+                            const value = await composeText(terminal,{frame:{title:'Decision',step:item.name},question:operation==='answer'?'Option keys (comma-separated) or custom answer':'Comment',required:true});
+                            if (value === CANCELLED) return;
+                            if (operation==='comment') Object.assign(input,{comment:value});
+                            else {
+                                const keys=value.split(',').map(key=>key.trim());
+                                Object.assign(input,keys.every(key=>item.options.some(option=>option.key===key))?{choices:keys}:{answer:value});
+                                const future=await selectOne(terminal,{frame:{title:'Decision'},question:'Apply in the future?',choices:[{value:'yes',label:'Yes'},{value:'no',label:'Only this time'}]});
+                                if(future===CANCELLED)return;
+                                Object.assign(input,{future:future==='yes'});
+                            }
+                        }
+                        await source.inspect('decisions-mutate',input);
+                        notify('Decision updated.');
+                    });
                     return;
                 }
                 if (page.kind === 'files') {
@@ -1704,6 +1733,9 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                 else if (key === 't' && evidence) openInspected<Extract<DashboardPage, { kind: 'files' }>>({ kind: 'files', scroll: 0, focus: 0, path: evidence }, 'files-list', { path: evidence }, (target, value) => (target.view = value as FolderView));
                 return;
             }
+            case 'decisions':
+                if (key === 'h') { page.history = !page.history; page.focus = 0; page.scroll = 0; draw(); }
+                return;
             case 'chats':
                 if (key === 'n') void startNewChat();
                 else if (key === 'a') openWaiting();

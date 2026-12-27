@@ -10,6 +10,8 @@ import { findTask } from './sources.js';
  *
  * @private task eligibility
  */
+export const DECISION_WAIT = '\u0000decision';
+
 export const WALLET_WAIT = '\u0000wallet';
 
 /** A task's browser checkpoint is resolved by the controlling user, never a chat reply. @private task eligibility */
@@ -155,6 +157,7 @@ export async function evaluateTask(task: Task, tasks: readonly Task[], context: 
     if (recovery) return { kind: 'needs-recovery', reason: recovery };
     const chat = context.awaitingUser.get(task.key);
     if (chat === BROWSER_HANDOFF_WAIT) return { kind: 'awaiting-user', reason: 'Waiting for browser handoff. If the tab was lost, recover the task explicitly.', chat };
+    if (chat === DECISION_WAIT) return { kind: 'awaiting-user', reason: 'Waiting for a human decision.', chat };
     if (chat === WALLET_WAIT) return { kind: 'awaiting-user', reason: 'Waiting for a website login the owner adds in the Wallet.', chat };
     if (chat) return { kind: 'awaiting-user', reason: `Waiting for your reply in the chat {${chat}}.`, chat };
     const prerequisites = context.prerequisites?.get(task.key);

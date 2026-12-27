@@ -31,6 +31,7 @@ export const TILE_TITLES: Readonly<Record<HomeTile, string>> = {
     system: 'System',
     health: 'Health',
     chats: 'Chats',
+    decisions: 'Decisions',
     tasks: 'Tasks',
     agents: 'Agents',
     tools: 'Tools',
@@ -50,7 +51,7 @@ export const TILE_TITLES: Readonly<Record<HomeTile, string>> = {
  */
 export function homeTiles(snapshot: ServiceSnapshot): HomeTile[] {
     // No standalone Results/Activity tile: System keeps the operational log, each task its own outcomes.
-    return ['harnesses', 'system', 'health', 'chats', 'tasks', 'agents', 'tools', 'wallet', 'usage', 'actions', 'history', 'files', 'app', ...(snapshot.sync ? (['sync'] as const) : [])];
+    return ['harnesses', 'system', 'health', 'chats', 'tasks', ...(snapshot.decisions ? (['decisions'] as const) : []), 'agents', 'tools', 'wallet', 'usage', 'actions', 'history', 'files', 'app', ...(snapshot.sync ? (['sync'] as const) : [])];
 }
 
 /**
@@ -267,6 +268,7 @@ export function tileLines(snapshot: ServiceSnapshot, tile: HomeTile, terminal: T
                 style.muted(wallet.state === 'locked' ? 'W open · restore it there' : 'W open'),
             ];
         }
+        case 'decisions': return [snapshot.decisions?.pending ? style.warning(`${snapshot.decisions.pending} waiting for you`) : style.muted('No pending decisions'), style.muted('Enter to review')];
         case 'chats': {
             const waiting = waitingChatTargets(snapshot);
             const first = snapshot.chats.waiting[0];

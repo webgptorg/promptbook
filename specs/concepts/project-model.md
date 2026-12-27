@@ -2,21 +2,43 @@
 
 [Main specification](../_main.md) · [Book language](../book-language/_index.md) · [Resolution](../book-language/references.md)
 
-## The three project entities
+## The four project Book entities
 
-A Promptbook project is a Git-backed collection of agents, tasks and chats. Each entity has one readable `.book` whose opening `AGENT <name>`, `TASK <name>` or `CHAT <name>` declares its kind and human-readable name. Subsequent commitments develop that entity. All kinds share syntax/parser, with different engine semantics. Filename/directory are storage and lookup hints, not identity or a substitute for kind. There is no separate generated entity ID; normalized name content is its logical reference.
+A Promptbook project is a Git-backed graph of agents, tasks, chats and decisions. Each entity has a readable `.book` whose opening `AGENT <name>`, `TASK <name>`, `CHAT <name>` or `DECISION <name>` declares its kind and normalized logical identity. They share the parser, not their execution semantics. A filename is a storage hint.
 
-- **Agent — who:** a persistent teachable role/instructions that may execute tasks and participate in chats.
-- **Task — what:** bounded work with an owner, conditions, result/checks and evidence, possibly recurring, executed through the ordinary lifecycle.
-- **Chat — conversation and record:** persistent participants/exchanges for questions, decisions, status, consultation and requesting work. It is not executable and may exist without a task.
+- **Agent — who:** persistent role, instructions and capabilities.
+- **Task — what:** bounded or recurring executable work, with one primary responsible agent (additional collaborators may be linked).
+- **Chat — conversation:** durable communications among humans and agents; independent of task existence.
+- **Decision — human judgment:** a structured request for a choice, its evidence, human resolution and reusable precedent, independent of chat length.
+- **External activity — what happened:** a durable Markdown audit record for one logical external effect, generally under a task; not a fifth Book entity. Engine/system effects may have no ordinary task.
 
-The opening commitment establishes the entity; later commitments build its role, assignment or conversation, not further entities inside it. This differs from the graph of references. Language extensions do not require separate grammars for every kind.
+```mermaid
+erDiagram
+    AGENT ||--o{ TASK : "primary responsibility"
+    AGENT }o--o{ AGENT : "team"
+    AGENT }o--o{ CHAT : "participates"
+    AGENT }o--o{ DECISION : "escalates or applies"
+    TASK }o--o{ TASK : "depends or relates"
+    TASK }o--o{ CHAT : "origin and discussion"
+    TASK }o--o{ DECISION : "affected work"
+    CHAT }o--o{ DECISION : "discusses"
+    TASK o|--o{ EXTERNAL_ACTIVITY : "records"
+    DECISION }o--o{ EXTERNAL_ACTIVITY : "informs effect"
+```
 
-References between any entities form a directed graph, not a hierarchy: chats/tasks can refer to many of one another, agents to agents, and each kind to either other kind. Shared deterministic resolution applies. A link alone neither schedules work nor grants authority/reciprocity. UIs can display outgoing/incoming edges.
+| Relationship | Cardinality | Runtime meaning |
+| --- | --- | --- |
+| Agent–Task | one primary agent per assigned task; many tasks per agent | Agent executes the task; unassigned tasks await routing. Other agents can consult. |
+| Agent–Chat | M:N | Participants; a chat can exist without any task. |
+| Task–Chat | M:N | Origin, discussion, status, consultation. |
+| Agent–Decision | M:N; at least one escalating agent | Responsibility and scope of human precedent. |
+| Task–Decision | M:N, optional | Explicitly affected unfinished work waits; unrelated work continues. |
+| Chat–Decision | M:N, optional | Structured decision is linked from a conversation, never embedded as the sole record. |
+| Task–External activity | 1:N, except system activity without an ordinary task | An actual or planned external effect and attempts have one owning task. |
+| Decision–External activity | M:N, optional | An effect may depend on several decisions; one decision may inform several effects. |
+| Generic Book LINK | M:N | References alone neither schedule work nor grant authority. |
 
-Every resolved name selects exactly one Book. Conflicting/copied definitions are not merged; collisions are visible maintenance issues without automatically invalidating ordinary resolution. [Generated task/chat names](../cli/generated-names.md) proactively include creation date/time and normalized checks, without new identity fields or language validity restrictions. Task [trace directories](../cli/traces.md) separately copy the literal source filename without its extension; that storage convenience is not logical identity.
-
-These are the three **project Book entities**. The engine can also define [system tasks](../cli/system-tasks.md), such as self-update, without a project Book. They share task scheduling/observation rather than adding a fourth Book entity; tasks performed by core agents remain ordinary tasks.
+The entity graph is not a hierarchy; the normalized name resolver is shared. Duplicates are maintenance issues, never merged as approvals. System tasks can exist without a Book and do not add another Book kind. See [decisions](../cli/decisions.md) for lifecycle and authority.
 
 ## Work and conversation
 

@@ -149,6 +149,7 @@ export type DashboardPage =
     | { readonly kind: 'tool'; scroll: number; readonly name: string; /** A retained revision's entry (absent: the saved tool). */ readonly revision?: string; usage?: HarnessUsageSnapshot; usageLoading?: boolean; usageRequestedAt?: number }
     | { readonly kind: 'local-models'; scroll: number; focus: number; selected?: string }
     | { readonly kind: 'agents'; scroll: number; focus: number; selected?: string; detail: boolean; sort: TeamSortField }
+    | { readonly kind: 'decisions'; scroll: number; focus: number; selected?: string; history: boolean }
     | { readonly kind: 'chats'; scroll: number; focus: number; selected?: string }
     | { readonly kind: 'tasks'; scroll: number; focus: number; selected?: string; sort: TaskSortField; descending: boolean; filter: TaskFilter; detail: boolean; showSupporting: boolean }
     | { readonly kind: 'usage'; scroll: number; focus: number; selected?: string; grouping: UsagePageGrouping; inclusive: boolean; filter: UsageFilter; view?: UsageSummary; problem?: string }
@@ -328,6 +329,7 @@ export function pageForTile(tile: HomeTile): DashboardPage {
             return { kind: 'wallet', scroll: 0, focus: 0 };
         case 'agents':
             return { kind: 'agents', scroll: 0, focus: 0, detail: false, sort: 'activity' };
+        case 'decisions': return { kind: 'decisions', scroll: 0, focus: 0, history: false };
         case 'chats':
             return { kind: 'chats', scroll: 0, focus: 0 };
         case 'tasks':
@@ -935,6 +937,11 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
             if (!view) return { title: `Files › ${page.path}`, context: 'Read-only', body: [style.muted('Loading…')], legend: back };
             return { title: `Files › ${view.path}`, context: `${view.kind} · ${formatBytes(view.size)} · read-only (formatting never changes the file)`, body: fileLines(view, terminal, Math.max(20, width - 2)), legend: `↑↓ scroll · ${back}` };
         }
+        case 'decisions': {
+            const items = (snapshot.decisions?.items ?? []).filter(item => page.history ? item.status !== 'pending' : item.status === 'pending');
+            const body = items.map((item, index) => `${choice(index)} [${item.impact ?? '?'}] ${item.summary} · ${item.agents.join(', ')} · ${item.status}`);
+            return {title:'Decisions',context:`${snapshot.decisions?.pending ?? 0} pending · ${page.history?'History':'Inbox'}`,body:body.length?body:['No decisions here.'],anchor:page.focus,legend:'↑↓ choose · Enter review · H history · Esc back'};
+        }
         case 'chats': {
             const chats = snapshot.chats.recent;
             const browser = pendingBrowserHandoffs(snapshot).filter((handoff) => handoff.chat || handoff.chatId);
@@ -1157,6 +1164,7 @@ export function pageItemKeys(page: DashboardPage, context: Pick<PageContext, 'sn
             return runtimeItems(context.snapshot).map((item) => item.name);
         case 'agents':
             return teamOrder(context.snapshot, page.sort, context.inventory).map((agent) => agent.key);
+        case 'decisions': return (context.snapshot.decisions?.items ?? []).filter(item => page.history ? item.status !== 'pending' : item.status === 'pending').map(item => item.name);
         case 'chats':
             return context.snapshot.chats.recent.map((chat) => chat.name);
         case 'harnesses':

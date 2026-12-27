@@ -761,7 +761,7 @@ export type SyncView = {
  *
  * @private shared status view model
  */
-export type DashboardDomain = 'harnesses' | 'system' | 'health' | 'wallet' | 'chats' | 'tasks' | 'agents' | 'tools' | 'usage' | 'actions' | 'history' | 'files' | 'app' | 'sync';
+export type DashboardDomain = 'decisions' | 'harnesses' | 'system' | 'health' | 'wallet' | 'chats' | 'tasks' | 'agents' | 'tools' | 'usage' | 'actions' | 'history' | 'files' | 'app' | 'sync';
 
 /**
  * Why a domain needs the operator's attention: `key` identifies the current actionable items (a changed key is a new
@@ -863,6 +863,7 @@ export type ServiceSnapshot = {
     readonly queueTotal: number;
     readonly results: { readonly completed: number; readonly failed: number; readonly recent: readonly ResultView[] };
     /** Chat attention summary (agent-authored waiting chats first). */
+    readonly decisions?: { readonly pending: number; readonly items?: readonly Pick<import('../decisions/store.js').Decision, 'name' | 'status' | 'summary' | 'impact' | 'agents'>[] };
     readonly chats: ChatsView;
     readonly blockers: readonly BlockerView[];
     readonly errors: readonly ErrorView[];

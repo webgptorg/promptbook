@@ -77,6 +77,8 @@ export type ConversationContext = {
         readonly notify: (input: { readonly task: string; readonly chat: string; readonly by: string }) => Promise<{ readonly task: string; readonly state: string }>;
     };
     /** Creates and commits an ordinary task through normal authoring (linked to the chat); returns its name. */
+    /** Structured human decisions may originate in a conversation. */
+    readonly decisionTool?: (agent: string, chat: string) => BridgeTool;
     readonly createTask: (input: ChatTaskInput) => Promise<string>;
     /** Invites an agent into the chat and asks it to reply: the same operation as a `+@Name` address (absent: not available here). */
     readonly inviteAgent?: (input: { readonly chat: string; readonly agent: string }) => Promise<{ readonly agent: string; readonly joined: boolean }>;
@@ -508,6 +510,7 @@ export function chatTools(context: ConversationContext, stored: StoredChat, agen
             ),
         );
     }
+    if (harness.mcp && context.decisionTool) tools.push(context.decisionTool(agent.name, chat.name));
     return { tools, created, consultations };
 }
 
@@ -518,6 +521,7 @@ export function chatTools(context: ConversationContext, stored: StoredChat, agen
  */
 export function chatToolGuidance(tools: readonly BridgeTool[]): string[] {
     return [
+        ...(tools.some(tool => tool.name === 'request_decision') ? ['- Escalate unresolved material human choices using request_decision, then link the returned decision in your reply. Ordinary questions stay in chat. Never infer or fabricate human approval.'] : []),
         tools.some((tool) => tool.name === 'create_task')
             ? CREATE_TASK_GUIDANCE
             : '- You cannot create tasks here; describe what `ptbk add` should contain instead.',

@@ -96,7 +96,11 @@ export type ExecutionHooks = {
     /** Absolute paths written by concurrent authoring (never attributed to the task). */
     readonly excludedPaths: () => ReadonlySet<string>;
     /** Additional tools (project browser, external-action records); a human-only step becomes a chat waiting for the user, like `ask_user`. */
-    readonly extraTools?: (context: { readonly declarations: IntegrationDeclaration[]; readonly signal: AbortSignal; readonly chats: ReturnType<typeof taskChats>; readonly agent: string; readonly onUserChat: (chat: { chat: string; awaited: number }) => void; readonly onWalletWait: (action: string) => void; readonly trace: TaskTrace; readonly attempt: string; readonly occurrence?: string; readonly methodology?: MethodologyEvidence }) => BridgeTool[];
+    /** Relevant user decisions, not agent-authored policy. */
+    readonly decisionContext?: (agent: string) => Promise<string>;
+    readonly decisionSettled?: (names: readonly string[]) => Promise<boolean>;
+    readonly decisionFeedback?: (names: readonly string[]) => Promise<string>;
+    readonly extraTools?: (context: { readonly declarations: IntegrationDeclaration[]; readonly signal: AbortSignal; readonly chats: ReturnType<typeof taskChats>; readonly agent: string; readonly onUserChat: (chat: { chat: string; awaited: number }) => void; readonly onWalletWait: (action: string) => void; readonly onDecisionWait: (name: string) => void; readonly trace: TaskTrace; readonly attempt: string; readonly occurrence?: string; readonly methodology?: MethodologyEvidence }) => BridgeTool[];
     /** What this task already recorded as external actions (given to each attempt for reconciliation before retries). */
     readonly actionContext?: () => Promise<string | undefined>;
     /** The currently reserved browser handoff of this run, even if the user's takeover interrupted the turn. */
@@ -248,6 +252,7 @@ export type PrerequisiteInput = {
 export type ExecutionOutcome =
     | { readonly kind: 'completed'; readonly commit?: string; readonly summary: string; readonly changedPaths: readonly string[]; readonly report?: AgentReport }
     | { readonly kind: 'awaiting-user'; readonly chat: string }
+    | { readonly kind: 'awaiting-decision'; readonly decisions: readonly string[] }
     /** Checkpointed until the owner resolves a Wallet login request (protected input, never a chat). */
     | { readonly kind: 'awaiting-wallet'; readonly action: string; readonly origin?: string }
     /** Checkpointed while the user holds or has been offered the exact browser tab. */
@@ -499,11 +504,12 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
     await trace.provenance({ runId: record.runId, occurrence: record.occurrence, section: task.source.section });
     const agent: EffectiveAgent = item.route.agent;
     const budget: ConsultationBudget = { calls: 0 };
-    const pending: { chat?: { chat: string; awaited: number }; wallet?: string; prerequisites: string[] } = { prerequisites: [] };
+    const pending: { chat?: { chat: string; awaited: number }; wallet?: string; prerequisites: string[]; decisions: string[] } = { prerequisites: [], decisions: [] };
     const resetPending = (): void => {
         pending.chat = undefined;
         pending.wallet = undefined;
         pending.prerequisites = [];
+        pending.decisions = [];
     };
     // Task-scoped chat Books (consultations) belong to this run's result: nobody else may attribute them.
     // A question is asked in the chat the task came from (its executing agent joins it), else in a linked chat.
@@ -555,6 +561,11 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
         hooks.emit({ type: 'activity', text: `Failed: ${reason}`, level: 'error' });
         return { kind: 'failed', reason, trace: trace.reference };
     };
+    if (record.phase === 'awaiting-user' && record.waitingDecisions?.length) {
+        if (!(await hooks.decisionSettled?.(record.waitingDecisions))) return { kind: 'awaiting-decision', decisions: record.waitingDecisions };
+        const feedback = await hooks.decisionFeedback?.(record.waitingDecisions);
+        await save({ phase: 'executing', waitingDecisions: undefined, feedback });
+    }
     // Resume an awaiting-user checkpoint only with a real reply in its chat.
     if (record.phase === 'awaiting-user' && record.waitingChat) {
         const stored = await environment.chats.find(record.waitingChat);
@@ -663,7 +674,7 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
                         onConsultation: (consultation) => hooks.emit({ type: 'consultation', ...consultation }),
                         usage: { file: taskUsageFile(trace.directory), parent: { kind: 'task', name: task.title } },
                     }),
-                    ...(hooks.extraTools?.({ declarations: integrationDeclarations(taskAgent), signal: environment.forceSignal, chats, agent: agent.name, onUserChat: (chat) => (pending.chat = chat), onWalletWait: (action) => (pending.wallet = action), trace, attempt: attemptLabel, occurrence: record.occurrence, methodology: knowledge.evidence }) ?? []),
+                    ...(hooks.extraTools?.({ declarations: integrationDeclarations(taskAgent), signal: environment.forceSignal, chats, agent: agent.name, onUserChat: (chat) => (pending.chat = chat), onWalletWait: (action) => (pending.wallet = action), onDecisionWait: (name) => { pending.decisions.push(name); }, trace, attempt: attemptLabel, occurrence: record.occurrence, methodology: knowledge.evidence }) ?? []),
                 );
                 if (hooks.claimFiles) tools.push(claimFilesTool(hooks.claimFiles));
                 if (hooks.createPrerequisite) {
@@ -688,11 +699,11 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
                 tasksDirectory: toProjectRelative(project.root, environment.tasksDirectory),
                 context: context !== undefined && contextFile ? { name: contextFile, content: context } : undefined,
                 check: check ?? undefined,
-                tools: { integrations: tools.some((tool) => tool.name === 'integration_search'), team: tools.some((tool) => tool.name === 'consult'), askUser: tools.some((tool) => tool.name === 'ask_user'), prerequisite: tools.some((tool) => tool.name === 'create_prerequisite_task'), browser: tools.some((tool) => tool.name.startsWith('browser_')), browserHandoff: tools.some((tool) => tool.name === 'browser_offer_handoff'), computer: tools.some((tool) => tool.name.startsWith('computer_')), claimFiles: tools.some((tool) => tool.name === 'claim_files'), wallet: tools.some((tool) => tool.name === 'wallet_login'), actions: tools.some((tool) => tool.name === 'record_external_action') },
+                tools: { integrations: tools.some((tool) => tool.name === 'integration_search'), team: tools.some((tool) => tool.name === 'consult'), askUser: tools.some((tool) => tool.name === 'ask_user'), prerequisite: tools.some((tool) => tool.name === 'create_prerequisite_task'), browser: tools.some((tool) => tool.name.startsWith('browser_')), browserHandoff: tools.some((tool) => tool.name === 'browser_offer_handoff'), computer: tools.some((tool) => tool.name.startsWith('computer_')), claimFiles: tools.some((tool) => tool.name === 'claim_files'), wallet: tools.some((tool) => tool.name === 'wallet_login'), actions: tools.some((tool) => tool.name === 'record_external_action'), decisions: tools.some((tool) => tool.name === 'request_decision') },
                 actions: tools.some((tool) => tool.name === 'record_external_action') ? await hooks.actionContext?.() : undefined,
                 feedback: record.feedback,
                 attempt,
-                extra: item.extraPrompt,
+                extra: [item.extraPrompt, await hooks.decisionContext?.(agent.name)].filter(Boolean).join('\n\n'),
                 conversations,
                 chatAttachments,
                 creationStamp: creationTimestamp(Date.now(), environment.timeZone),
@@ -837,6 +848,14 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
             });
             const history = [...record.history, { attempt, outcome: lastResult.outcome, diagnostic: lastResult.diagnostic, trace: trace.reference, occurrence: record.occurrence, at: new Date().toISOString() }];
             await save({ history, feedback: undefined, ...(!lastResult.availability && lastResult.outcome !== 'quota' ? { availabilityWait: undefined } : {}) });
+            if (pending.decisions.length) {
+                const decisions = [...new Set(pending.decisions)];
+                await save({ phase: 'awaiting-user', waitingDecisions: decisions, attempt: attempt - 1 });
+                hooks.emit({ type: 'phase', phase: 'awaiting-user', detail: 'Waiting for decisions' });
+                await trace.event('awaiting-decision', { runId: record.runId, decisions });
+                await finishResult('awaiting-user', 'Waiting for a human decision.');
+                return { kind: 'awaiting-decision', decisions };
+            }
             // An agent's pending offer parks immediately. An explicit takeover arriving during pacing also
             // interrupts its wait and is checked again before the browser scope can be closed or reused.
             let browserHandoff = hooks.pendingBrowserHandoff?.();

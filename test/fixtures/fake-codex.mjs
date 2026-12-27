@@ -400,6 +400,17 @@ async function main() {
             print({ type: 'item.completed', item: { id: 'item_2', type: 'file_change', changes: [{ path: file, kind: 'update' }] } });
             done('Imported the ledger');
         }
+    } else if (title.includes('DECISION_FIXTURE')) {
+        if (prompt.includes('answered by') && prompt.includes('Wait for complete evidence')) {
+            done('Human answer received; completed safely.');
+        } else {
+            const result = await callTool('request_decision', { title: 'Review missing evidence', summary: 'Which route should we use?', context: 'This is a non-production fixture; one document is absent.', options: [{ key: 'wait', label: 'Wait for complete evidence', detail: 'No outside action yet.' }, { key: 'submit', label: 'Submit incomplete', detail: 'An external effect.' }], impact: 4, impactReason: 'Potentially serious effect', topic: 'fixture-missing-proof' });
+            if (!result.includes('pending human resolution')) throw new Error(result);
+            const blocked = await callTool('begin_external_action', { operation: 'Submit incomplete', service: 'Fixture', target: 'fixture', content: 'No actual effect', impact: 4, impact_reason: 'Fixture' });
+            if (!blocked.includes('blocked by decision')) throw new Error('Decision did not guard the external effect: ' + blocked);
+            // Even a model that incorrectly says done must be checkpointed by the engine.
+            done('Requested a choice and attempted to report done incorrectly.');
+        }
     } else if (prompt.includes('ASK_USER') && !prompt.includes('## Conversation with the user')) {
         const text = await callTool('ask_user', { question: 'Which color should the fixture use?', choices: ['red', 'blue'], reason: 'The task does not say which color to use.', attempted: 'Checked the task and project instructions.' });
         message(`${text}\nPTBK_RESULT ${JSON.stringify({ status: 'waiting-for-user', summary: 'asked the user' })}`);

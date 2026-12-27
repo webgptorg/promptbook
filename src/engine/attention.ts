@@ -5,7 +5,7 @@ import { isStandaloneTaskWait } from './task-waits.js';
 /**
  * Every dashboard domain that can need the operator's attention.
  */
-const DOMAINS: readonly DashboardDomain[] = ['harnesses', 'health', 'wallet', 'chats', 'tasks', 'tools', 'sync', 'app'];
+const DOMAINS: readonly DashboardDomain[] = ['harnesses', 'health', 'wallet', 'chats', 'decisions', 'tasks', 'tools', 'sync', 'app'];
 
 /**
  * Whether one domain needs a concrete human decision, input or action now, derived from its own state. Failures,
@@ -31,6 +31,7 @@ function attentionOf(snapshot: Omit<ServiceSnapshot, 'attention'>, domain: Dashb
             const items = [...wallet.pending.filter((action) => !action.seenAt).map((action) => `request:${action.id}:${action.problem}:${action.step ?? 0}`), ...(wallet.state === 'locked' || (wallet.state === 'unavailable' && wallet.problem) ? [`${wallet.state}:${wallet.problem ?? ''}`] : [])];
             return items.length ? { key: items.join('|'), tone: wallet.state === 'unavailable' ? 'error' : 'warning' } : undefined;
         }
+        case 'decisions': { const items = snapshot.decisions?.items?.filter(item => item.status === 'pending'); return snapshot.decisions?.pending ? { key: items?.map(item => item.name).join('|') || String(snapshot.decisions.pending), tone:'warning' } : undefined; }
         case 'chats': {
             // Unseen explicit User pings; a seen question keeps waiting without attention (an older engine has no
             // seen state: its waiting chats are the attention).
