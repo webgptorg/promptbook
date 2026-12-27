@@ -9,3 +9,10 @@ test('commercial diagnostics exclude core roles, count retained contexts, and ne
  assert.equal(JSON.stringify(result).includes('private'),false);
  assert.equal(summarizeLicenseUsage({agents:[],controllingUsers:null}).harnessInstances,null);
 });
+
+test('seven built-ins are free, even when a project has no specialists', () => {
+    const builtIns = [...Array.from({ length: 6 }, () => ({ role: 'core' })), { role: 'engine' }];
+    const usage = (agents) => summarizeLicenseUsage({ agents, controllingUsers: null }).specialists;
+    assert.equal(usage(builtIns), 0);
+    assert.equal(usage([...builtIns, {}, {}, {}]), 3);
+});
