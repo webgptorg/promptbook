@@ -3,7 +3,7 @@
  *
  * @private Book language
  */
-export type CommitmentScope = 'agent' | 'task' | 'both' | 'chat' | 'any';
+export type CommitmentScope = 'agent' | 'task' | 'both' | 'chat' | 'decision' | 'any';
 
 /**
  * How a commitment's content is interpreted.
@@ -55,8 +55,22 @@ export const COMMITMENTS: readonly CommitmentDefinition[] = [
     { keyword: 'AGENT', aliases: [], scope: 'agent', kind: 'declaration', description: 'Opening declaration of an agent: `AGENT <name>`.' },
     { keyword: 'TASK', aliases: [], scope: 'task', kind: 'declaration', description: 'Opening declaration of a task: `TASK <name>`.' },
     { keyword: 'CHAT', aliases: [], scope: 'chat', kind: 'declaration', description: 'Opening declaration of a chat: `CHAT <name>`.' },
+    { keyword: 'DECISION', aliases: [], scope: 'decision', kind: 'declaration', description: 'Opening declaration of a human decision: DECISION <name>.' },
+    { keyword: 'DECISION AGENT', aliases: [], scope: 'decision', kind: 'repeatable-control', description: 'Responsible or participating agent reference (first is responsible).' },
+    { keyword: 'DECISION TASK', aliases: [], scope: 'decision', kind: 'repeatable-control', description: 'Task reference explicitly waiting on this decision.' },
+    { keyword: 'DECISION CHAT', aliases: [], scope: 'decision', kind: 'repeatable-control', description: 'Related conversation reference.' },
+    { keyword: 'DECISION ACTIVITY', aliases: [], scope: 'decision', kind: 'repeatable-control', description: 'Stable logical external activity identity blocked by this decision.' },
+    { keyword: 'DECISION CREATED', aliases: [], scope: 'decision', kind: 'control', description: 'Creation time with timezone.' },
+    { keyword: 'DECISION SUMMARY', aliases: [], scope: 'decision', kind: 'instruction', description: 'Concise decision question and context (TLDR).' },
+    { keyword: 'DECISION CONTEXT', aliases: [], scope: 'decision', kind: 'instruction', description: 'Detailed context, evidence, and consequences.' },
+    { keyword: 'DECISION OPTION', aliases: [], scope: 'decision', kind: 'repeatable-control', description: 'One option as a JSON object with stable key, label and explanation.' },
+    { keyword: 'DECISION IMPACT', aliases: [], scope: 'decision', kind: 'control', description: 'Numeric decimal-logarithmic impact or unknown and methodology evidence (JSON).' },
+    { keyword: 'DECISION TOPIC', aliases: [], scope: 'decision', kind: 'control', description: 'Scoped precedent matching key; not authority.' },
+    { keyword: 'DECISION MODE', aliases: [], scope: 'decision', kind: 'control', description: 'single or multiple selection.' },
+    { keyword: 'DECISION RECOMMENDATION', aliases: [], scope: 'decision', kind: 'instruction', description: 'Agent recommendation (not a human decision).' },
+    { keyword: 'DECISION RESOLUTION', aliases: [], scope: 'decision', kind: 'repeatable-control', description: 'Chronological human answer, comment or lifecycle change with identity, time and channel (JSON).' },
     { keyword: 'ENTITY', aliases: ['ENTITY AGENT', 'ENTITY TASK', 'ENTITY CHAT'], scope: 'any', kind: 'historical', description: 'Former kind declaration after a plain name line; convert with `ptbk migrate`.' },
-    { keyword: 'LINK', aliases: ['LINKS'], scope: 'any', kind: 'repeatable-control', description: 'Directed reference to another agent, task or chat (no scheduling or authority).' },
+    { keyword: 'LINK', aliases: ['LINKS'], scope: 'any', kind: 'repeatable-control', description: 'Directed reference to another agent, task, chat or decision (no scheduling or authority).' },
     { keyword: 'CHAT MEMBER', aliases: [], scope: 'chat', kind: 'repeatable-control', description: 'Participant of a chat (`@User` and one or more agents, the first being the main agent; or the two agents of a consultation). A joining agent is appended before its first message.' },
     { keyword: 'CHAT MESSAGE STEPS', aliases: [], scope: 'chat', kind: 'repeatable-control', description: 'Display-only reply activity of the preceding message, as a single JSON array; never message text or executable instructions.' },
     { keyword: 'CHAT MESSAGE', aliases: [], scope: 'chat', kind: 'instruction', description: 'One durable message: `CHAT MESSAGE <sender> <timestamp> [progress|final]` followed by its text.' },

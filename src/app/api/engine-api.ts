@@ -1,3 +1,5 @@
+import { DECISIONS_CAPABILITY, DECISION_ROUTES } from '../../vendor/decisions.js';
+import type { DecisionMutation } from '../../decisions/store.js';
 import { PROJECT_INTEGRATIONS_CAPABILITY, PROJECT_INTEGRATION_ROUTES, type ManageProjectIntegrationsBody } from '../../vendor/project-integrations.js';
 import { legacyReplySteps, replyStep } from '../../chats/reply-steps.js';
 import { AccessDenied, DESKTOP_OWNER, newOpaqueId } from '../web/access.js';
@@ -383,7 +385,7 @@ export class EngineApi {
     /** The capabilities available at this stage of the engine's lifecycle. */
     private get capabilities(): readonly { readonly id: string; readonly version: number }[] {
         const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : []), ...(this.deps.aiTools?.usageAvailable ? [{ id: 'ai-tool-usage', version: 1 }] : []), ...(this.deps.aiTools?.managementAvailable ? [{ id: 'ai-tool-management', version: 1 }] : [])];
-        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, ...(this.deps.agenda.integrations ? [PROJECT_INTEGRATIONS_CAPABILITY] : []), ...(this.deps.agenda.actions ? [EXTERNAL_ACTIVITY_CAPABILITY, EXTERNAL_ACTIVITY_CARDS_CAPABILITY] : []), SCHEDULER_STATUS_CAPABILITY, { id: 'chat-attachments', version: 1 },
+        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, ...(this.deps.agenda.integrations ? [PROJECT_INTEGRATIONS_CAPABILITY] : []), ...(this.deps.agenda.decisions ? [DECISIONS_CAPABILITY] : []), ...(this.deps.agenda.actions ? [EXTERNAL_ACTIVITY_CAPABILITY, EXTERNAL_ACTIVITY_CARDS_CAPABILITY] : []), SCHEDULER_STATUS_CAPABILITY, { id: 'chat-attachments', version: 1 },
             ...(typeof this.deps.agenda.prioritizeEngineUpdate === 'function' ? [ENGINE_UPDATE_PRIORITY_CAPABILITY] : []),
             ...(typeof this.deps.agenda.requestPrioritizedEngineUpdate === 'function' && this.deps.agenda.engineUpdate.isSupported ? [ENGINE_UPDATE_MANUAL_CAPABILITY] : []),
             ...(this.hasBookEditor ? [{ id: 'book-editor', version: 1 }] : []),
@@ -399,10 +401,10 @@ export class EngineApi {
         const transport: ContractTransport = (route, parsed, signal) => this.dispatch(AI_TOOL_ROUTES.find(candidate => candidate.id === route.id) ?? route, parsed, signal, actor, access);
         const handler = createEngineApiHttpHandler(transport);
         const routePath = new URL(request.url).pathname;
-        const additionalRoute = [...PROJECT_INTEGRATION_ROUTES, ...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...EXTERNAL_ACTIVITY_ROUTES, ...SCHEDULER_STATUS_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES, ...AI_TOOL_ROUTES.filter(route => route.path === '/ai-tool-management')].find(route =>
+        const additionalRoute = [...PROJECT_INTEGRATION_ROUTES, ...MEMBER_PROFILE_ROUTES, ...PROJECT_BRIEF_ROUTES, ...EXTERNAL_ACTIVITY_ROUTES, ...DECISION_ROUTES, ...SCHEDULER_STATUS_ROUTES, ...ENGINE_UPDATE_PRIORITY_ROUTES, ...AI_TOOL_ROUTES.filter(route => route.path === '/ai-tool-management')].find(route =>
             route.method === request.method && routePath === api.ENGINE_API_PREFIX + route.path);
         if (additionalRoute) {
-            const bounded = additionalRoute.body ? await boundBody(request, additionalRoute.id === 'manageProjectIntegrations' ? 2 * 1024 * 1024 : 4_096) : request;
+            const bounded = additionalRoute.body ? await boundBody(request, ['manageProjectIntegrations', 'mutateDecision'].includes(additionalRoute.id) ? 2 * 1024 * 1024 : 4_096) : request;
             return bounded ? await serveEngineApiRoute(transport, additionalRoute, {}, bounded) : problemResponse('payload-too-large');
         }
         const usageRoute = HARNESS_USAGE_ROUTE;
@@ -799,7 +801,7 @@ export class EngineApi {
             if (!published) staged.push({ index, file });
             segments.push({ type: 'text', text: '\n\n' }, { type: 'attachment', kind: isImagePath(file.name) ? 'image' : 'file', name: file.name, path });
         }
-        const written = await this.agenda.chatSend(name, input.content, { via: 'the App', ...(fileIds.length ? { segments } : {}) });
+        const written = await this.agenda.chatSend(name, input.content, { via: 'the App', decisionActor: { id: actor.memberId, name: actor.displayName, via: actor === DESKTOP_OWNER ? 'desktop' : 'app' }, ...(fileIds.length ? { segments } : {}) });
         const position = written.chat.messages.length;
         const messageId = `${name}#${String(position)}`;
         const stored = written.chat.messages[position - 1]!;
@@ -1551,6 +1553,11 @@ export class EngineApi {
         },
         getSecurityOverview: async () => ok(await this.security()),
         // External actions have their own durable audit history, not the generic platform event feed.
+        listDecisions: async () => {
+            const items = await this.agenda.decisions.list();
+            return ok({ items, pending: items.filter(item => item.status === 'pending').length });
+        },
+        mutateDecision: async ({ body, actor }) => ok(await this.agenda.mutateDecision(body as DecisionMutation, { id: actor.memberId, name: actor.displayName, via: actor === DESKTOP_OWNER ? 'desktop' : 'app' })),
         listExternalActivity: async ({ query }) => {
             const view = await this.agenda.actions.activity(parseActionViewQuery((name) => query[name]));
             return ok({ ...view, path: view.path.map(({ kind, value, label }) => ({ kind, scope: value, label })) });

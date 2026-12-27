@@ -129,6 +129,7 @@ export function renderStatusRaw(snapshot: ServiceSnapshot, options: StatusViewOp
         if (chat.links.length) lines.push(`  Links: ${chat.links.join(', ')}`);
         lines.push(`  Answer: ptbk answer "${chat.name}" "<answer>" · discuss: ptbk chat --open "${chat.name}"`);
     }
+    if (snapshot.decisions?.pending) lines.push(`DECISIONS: ${snapshot.decisions.pending} waiting for you (ptbk decisions)`);
     lines.push(`CHATS: ${snapshot.chats.total} total, ${snapshot.chats.unread} unread message(s), ${waiting.length} waiting for you (ptbk chat --list)`);
     const harnessSessions = snapshot.harnessSessions;
     lines.push('', `HARNESSES${harnessSessions ? ` (${harnessSessions.counts.open} open, ${harnessSessions.counts.working} working, ${harnessSessions.counts.idle} idle, ${harnessSessions.counts.waiting} waiting, ${harnessSessions.ended.length} ended retained)` : ''}:`);
@@ -231,7 +232,8 @@ export function renderStatusPretty(snapshot: ServiceSnapshot, terminal: Terminal
     }
     const integrations = integrationHint(snapshot);
     if (integrations && snapshot.integrationAttention?.count) attention.push(style.warning(integrations));
-    const totalAttention = waiting.length + (snapshot.integrationAttention?.count ?? 0);
+    if (snapshot.decisions?.pending) attention.push(style.warning(`${snapshot.decisions.pending} decisions await you — ptbk decisions`));
+    const totalAttention = waiting.length + (snapshot.integrationAttention?.count ?? 0) + (snapshot.decisions?.pending ?? 0);
     if (attention.length) output.push(...renderPanel({ title: `${marks.warn} Needs your attention (${totalAttention})`, titleRight: `${snapshot.chats.total} chats · ${snapshot.chats.unread} unread`, lines: attention, width: total, tone: 'attention', unicode, style }));
     else output.push(style.muted(`  ${marks.ok} Nothing needs your attention.${snapshot.chats.total ? ` ${snapshot.chats.total} chat(s)${snapshot.chats.unread ? `, ${snapshot.chats.unread} unread message(s)` : ''}.` : ''}`));
 

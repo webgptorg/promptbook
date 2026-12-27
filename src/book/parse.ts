@@ -40,11 +40,11 @@ export type BookCommitment = {
 };
 
 /**
- * The three project entity kinds a Book can define.
+ * The four project entity kinds a Book can define.
  *
  * @private Book language
  */
-export type EntityKind = 'agent' | 'task' | 'chat';
+export type EntityKind = 'agent' | 'task' | 'chat' | 'decision';
 
 /**
  * Details of a source written in a former syntax (plain name line, `ENTITY`, introduction text), recorded only to
@@ -53,7 +53,7 @@ export type EntityKind = 'agent' | 'task' | 'chat';
  * @private Book language
  */
 export type LegacySource = {
-    /** The first line is a plain name instead of an `AGENT|TASK|CHAT <name>` declaration. */
+    /** The first line is a plain name instead of an `AGENT|TASK|CHAT|DECISION <name>` declaration. */
     readonly plainHeader: boolean;
     /** Kind stated by historical `ENTITY` lines (`conflict` when they disagree, `unsupported` for another value). */
     readonly entity?: EntityKind | 'conflict' | 'unsupported';
@@ -73,7 +73,7 @@ export type BookDocument = {
     readonly kind: EntityKind | 'empty' | 'invalid';
     /** The entity's display name: the content of the opening declaration (or a legacy plain name line). */
     readonly name: string;
-    /** Kind declared by the opening `AGENT`, `TASK` or `CHAT` commitment. */
+    /** Kind declared by the opening `AGENT`, `TASK`, `CHAT` or `DECISION` commitment. */
     readonly declaredKind?: EntityKind;
     /** Former syntax found in the source (diagnosed; converted only by `ptbk migrate`). */
     readonly legacy?: LegacySource;
@@ -102,7 +102,7 @@ export function fenceMarker(line: string): string | undefined {
 /**
  * Entity kinds by declaration keyword (and former ENTITY value).
  */
-const KIND_BY_KEYWORD: Readonly<Record<string, EntityKind>> = { AGENT: 'agent', TASK: 'task', CHAT: 'chat' };
+const KIND_BY_KEYWORD: Readonly<Record<string, EntityKind>> = { AGENT: 'agent', TASK: 'task', CHAT: 'chat', DECISION: 'decision' };
 
 /**
  * Removes the literal escape (one leading backslash) of a content line outside fenced blocks.
@@ -115,11 +115,11 @@ function unescapeLine(line: string): string {
  * Human label of a commitment scope.
  */
 function scopeLabel(scope: CommitmentDefinition['scope']): string {
-    return scope === 'agent' ? 'an agent' : scope === 'task' ? 'a task' : scope === 'chat' ? 'a chat' : 'an agent/task';
+    return scope === 'agent' ? 'an agent' : scope === 'task' ? 'a task' : scope === 'chat' ? 'a chat' : scope === 'decision' ? 'a decision' : 'an agent/task';
 }
 
 /**
- * Reads a Book: the opening `AGENT <name>`, `TASK <name>` or `CHAT <name>` declaration and the commitments after it.
+ * Reads a Book: the opening `AGENT <name>`, `TASK <name>` , `CHAT <name>` or `DECISION <name>` declaration and the commitments after it.
  *
  * One grammar for every kind: a commitment starts at column zero with a complete uppercase keyword (at least three
  * letters); its content continues until the next commitment. The location of the file never supplies the kind. Fenced
@@ -190,7 +190,7 @@ export function parseBook(source: string): BookDocument {
         declaredKind = KIND_BY_KEYWORD[opening.definition.keyword];
         name = opening.content;
         if (!name) diagnostics.push({ line: headerLine + 1, message: `\`${opening.written}\` needs the entity's name on the same line, e.g. \`${opening.written} Improve CSV export\`.`, severity: 'error' });
-    } else if (opening?.definition.unknown && /^(AGENT|TASK|CHAT) /.test(opening.written)) {
+    } else if (opening?.definition.unknown && /^(AGENT|TASK|CHAT|DECISION) /.test(opening.written)) {
         // `TASK API cleanup`: the name's first word joins the keyword under the boundary rule.
         const [keyword, ...rest] = opening.written.split(/\s+/);
         name = [...rest, opening.content].filter(Boolean).join(' ');
@@ -201,7 +201,7 @@ export function parseBook(source: string): BookDocument {
             severity: 'error',
         });
     } else if (opening && !opening.definition.unknown) {
-        diagnostics.push({ line: headerLine + 1, message: `A Book must start with \`AGENT <name>\`, \`TASK <name>\` or \`CHAT <name>\`, not \`${opening.written}\`.`, severity: 'error' });
+        diagnostics.push({ line: headerLine + 1, message: `A Book must start with \`AGENT <name>\`, \`TASK <name>\`, \`CHAT <name>\` or \`DECISION <name>\`, not \`${opening.written}\`.`, severity: 'error' });
     } else {
         // A plain first line: the former unprefixed name header (an all-uppercase name reads as an unknown keyword).
         plainHeader = true;
@@ -252,7 +252,7 @@ export function parseBook(source: string): BookDocument {
     if (plainHeader) {
         diagnostics.push({
             line: headerLine + 1,
-            message: `"${name}" starts with a plain name line (former syntax). Canonical Books start with \`AGENT <name>\`, \`TASK <name>\` or \`CHAT <name>\`; convert it explicitly with \`ptbk migrate\`.`,
+            message: `"${name}" starts with a plain name line (former syntax). Canonical Books start with \`AGENT <name>\`, \`TASK <name>\`, \`CHAT <name>\` or \`DECISION <name>\`; convert it explicitly with \`ptbk migrate\`.`,
             severity: 'error',
         });
     }
@@ -278,7 +278,7 @@ export function parseBook(source: string): BookDocument {
             const declaration = parseIntegrationDeclaration(commitment.keyword, commitment.body);
             if (declaration?.problem) diagnostics.push({ line: commitment.startLine + 1, message: declaration.problem, severity: 'warning' });
         }
-        if (scope === 'any' || scope === kind || (scope === 'both' && kind !== 'chat')) continue;
+        if (scope === 'any' || scope === kind || (scope === 'both' && (kind === 'agent' || kind === 'task'))) continue;
         diagnostics.push({ line: commitment.startLine + 1, message: `\`${commitment.written}\` is ${scopeLabel(scope)} commitment and has no meaning in a ${kind}.`, severity: 'warning' });
     }
     return { kind: kind ?? 'invalid', name, declaredKind, legacy, headerLine, commitments, diagnostics, lines, newline };

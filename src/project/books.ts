@@ -44,7 +44,7 @@ export type BookTier = 2 | 3 | 4;
  *
  * @private Book index
  */
-export type CommonRoot = 'agents' | 'tasks' | 'chats';
+export type CommonRoot = 'agents' | 'tasks' | 'chats' | 'decisions';
 
 /**
  * One Book found in the project.
@@ -105,7 +105,7 @@ export type NameResolution =
 /**
  * Order of common roots.
  */
-const ROOT_ORDER: Readonly<Record<CommonRoot, number>> = { agents: 0, tasks: 1, chats: 2 };
+const ROOT_ORDER: Readonly<Record<CommonRoot, number>> = { agents: 0, tasks: 1, chats: 2, decisions: 3 };
 
 /**
  * Rank of a Book's location within its tier: common roots in their order, then any other location.
@@ -186,6 +186,7 @@ export class BookIndex {
             { root: 'agents', path: resolve(projectRoot, locations.agents) },
             { root: 'tasks', path: resolve(projectRoot, locations.tasks) },
             { root: 'chats', path: resolve(projectRoot, locations.chats ?? CHATS_DIRECTORY) },
+            { root: 'decisions', path: resolve(projectRoot, 'decisions') },
         ];
     }
 

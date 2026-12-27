@@ -16,7 +16,7 @@ test('the extension uses current typed declarations and engine syntax/MODEL diag
 
 test('completion follows scope, aliases and complete uppercase keyword boundaries', () => {
     const complete = (source, line, column) => language.keywordCompletions(source, line, column).map((item) => item.keyword);
-    assert.deepEqual(complete('', 0, 0).sort(), ['AGENT', 'CHAT', 'TASK']);
+    assert.deepEqual(complete('', 0, 0).sort(), ['AGENT', 'CHAT', 'DECISION', 'TASK']);
     assert.ok(complete('AGENT Writer\nWRITING R', 1, 9).includes('WRITING RULES'));
     assert.ok(complete('TASK Do it\nTASK P', 1, 6).includes('TASK PURPOSE CONTENT'));
     assert.ok(!complete('TASK Do it\n', 1, 0).includes('PERSONA'));

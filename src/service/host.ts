@@ -1,3 +1,5 @@
+import { userInfo } from 'node:os';
+import type { DecisionMutation } from '../decisions/store.js';
 import { summarizeLicenseUsage } from '../app/license-usage.js';
 import { createHash } from 'node:crypto';
 import { parseActionViewQuery } from '../engine/action-impact.js';
@@ -873,6 +875,11 @@ export class ServiceHost {
                 return await agenda.recheckTools();
             case 'local-models':
                 return await applyLocalModelsAction(agenda, params, typeof params.via === 'string' ? params.via : 'cli');
+            case 'decisions-list': return await agenda.decisions.list();
+            case 'decisions-mutate': {
+                const name = userInfo().username;
+                return await agenda.mutateDecision(params as DecisionMutation, { id: 'os:' + name, name, via: 'cli' });
+            }
             case 'chat-list':
             case 'chat-agents':
             case 'chat-get':
