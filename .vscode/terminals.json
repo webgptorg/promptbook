@@ -1064,7 +1064,7 @@
         },
         {
             "name": "🔼🧪 Release pre-release version (💤)(💸)(⏳)",
-            "command": "git pull --no-rebase --no-edit && npm ci && npm version prerelease",
+            "command": "git pull --no-rebase --no-edit && npm ci && npm version prerelease && npm run release:update-local",
             "execute": false,
             "onlySingle": false,
             "focus": false

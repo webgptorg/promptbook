@@ -990,3 +990,5 @@
 - Validate and save agent Books from the paired App, with revision history and protection against overwriting a newer edit. Engine-owned agents stay read-only, and the same project Book writer handles authorized saves.
 
 - Manage named AI harness connections in App settings after initialization, with supported installation, verification, live activation, rename, order and safe removal. Do not reopen onboarding.
+
+- Add `npm run release:update-local` and run it at the end of the VS Code pre-release terminal: wait until npm serves the released version, then update every Promptbook engine running on the releasing computer through its own self-update (active work finishes first, manual pauses are kept) and restart pending initializations.
