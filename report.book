@@ -304,3 +304,6 @@ Safe selective ownership handoff has passed its implementation checks, but activ
 CHAT MESSAGE @Chatter 2026-12-26T21:22:43+01:00
 Safe selective ownership handoff still awaits activation and final verification. From a separate host console, follow the switch instructions in {Developer asks: Please switch this project to the built checkout engine from a separat - 2026-12-21 18:26:31} and reply there so the handoff can proceed. The practical `ptbk` CLI video and **0.119.0-101 release video** also remain blocked on **elevenlabs.io sign-in in Wallet**, needed for narration with “Pavol Hejny 20206”.
 
+CHAT MESSAGE @Chatter 2026-12-27T15:22:40+01:00
+Safe selective ownership handoff remains delayed pending activation and final verification. Follow the switch instructions from a separate host console in {Developer asks: Please switch this project to the built checkout engine from a separat - 2026-12-21 18:26:31}, then reply there so verification can continue. The practical `ptbk` CLI video and **0.119.0-101 release video** still need you to complete **elevenlabs.io sign-in in Wallet** for narration with “Pavol Hejny 20206”.
+
