@@ -24,7 +24,7 @@ export const HEARTBEAT_SIGNATURE_HEADER = 'Ptbk-Signature';
 /**
  * Largest heartbeat body.
  */
-const HEARTBEAT_MAX_BODY_BYTES = 4096;
+const HEARTBEAT_MAX_BODY_BYTES = 12 * 1024;
 
 /**
  * Largest counted value.
@@ -105,6 +105,23 @@ export function buildHeartbeat(input: HeartbeatInput): Uint8Array {
     const bytes = new TextEncoder().encode(body);
     if (bytes.length > HEARTBEAT_MAX_BODY_BYTES) throw new RangeError('The heartbeat body exceeds its size limit.');
     return bytes;
+}
+
+/**
+ * Adds the optional specialist statistic to a v1 or v2 heartbeat before signing it.
+ * The pinned base protocol builder still owns all other fields and their validation.
+ *
+ * @private App connection
+ */
+export function withSpecialists(body: Uint8Array, specialists: number | undefined): Uint8Array {
+    if (specialists === undefined) return body;
+    const parsed = JSON.parse(new TextDecoder().decode(body)) as { agents: number };
+    if (!Number.isSafeInteger(specialists) || specialists < 0 || specialists > parsed.agents || specialists > MAX_HEARTBEAT_COUNT) {
+        throw new RangeError('The specialist count must be between zero and the total agent count.');
+    }
+    const extended = new TextEncoder().encode(JSON.stringify({ ...parsed, specialists }));
+    if (extended.length > HEARTBEAT_MAX_BODY_BYTES) throw new RangeError('The heartbeat body exceeds its size limit.');
+    return extended;
 }
 
 /**

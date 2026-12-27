@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AppConnection, storedAppView } from '../dist/app/connection.js';
 import { encodeBase64Url } from '../dist/app/encoding.js';
-import { buildHeartbeat, sendHeartbeat, signHeartbeat } from '../dist/app/heartbeat.js';
+import { buildHeartbeat, sendHeartbeat, signHeartbeat, withSpecialists } from '../dist/app/heartbeat.js';
 import { deriveEngineFingerprint, deriveEngineId, loadEngineIdentity } from '../dist/app/identity.js';
 import { forgetRegistration, readRegistration, registerEngine, signRegistration, storeRegistration } from '../dist/app/registration.js';
 import { appSettings } from '../dist/app/settings.js';
@@ -79,6 +79,22 @@ test('signed heartbeat bodies carry ownerHandoff only while it is ready, in v1 a
     const v2 = JSON.parse(new TextDecoder().decode(protocol.buildHeartbeatV2({ ...base, ownerHandoff: 'ready', accessRequests: 0, acks: [] })));
     assert.equal(protocol.HeartbeatV2.parse(v2).ownerHandoff, 'ready');
     assert.equal(Object.hasOwn(JSON.parse(new TextDecoder().decode(buildHeartbeat(base))), 'ownerHandoff'), false);
+});
+
+test('specialist count excludes the seven built-ins in both signed heartbeat versions', async () => {
+    const base = { engineId: signed.key.engineId, seq: 1, ts: '2026-11-27T10:00:00Z', version: '1.0.0', uptimeS: 0,
+        diskPct: 10, ramPct: 20, cpuLoad: 'low', update: 'none', agents: 10, members: 0 };
+    const identity = await identityFromSeed(signed.key.seedHex, signed.key.publicKeyHex);
+    for (const body of [buildHeartbeat(base), protocol.buildHeartbeatV2({ ...base, accessRequests: 0, acks: [] })]) {
+        for (const count of [3, 0]) {
+            const extended = withSpecialists(body, count);
+            assert.deepEqual(JSON.parse(new TextDecoder().decode(extended)), { ...JSON.parse(new TextDecoder().decode(body)), specialists: count });
+            assert.notEqual(await signHeartbeat(identity, extended), await signHeartbeat(identity, body));
+        }
+        assert.equal(withSpecialists(body, undefined), body);
+        assert.throws(() => withSpecialists(body, 11));
+        assert.throws(() => withSpecialists(body, -1));
+    }
 });
 
 test('golden vectors: registration and heartbeat signatures, engine ID and fingerprint', async () => {
@@ -415,6 +431,7 @@ async function fakeApp(t) {
             const valid = !!publicKey && !!signature && verify(null, message, publicKeyOf(publicKey), Buffer.from(signature, 'base64url'));
             app.heartbeats.push({ engineId: beat[1], body: body.toString('utf8'), valid });
             if (!valid) return problem(401, 'bad-signature');
+            if (app.legacyHeartbeat && Object.hasOwn(JSON.parse(body.toString('utf8')), 'specialists')) return problem(400, 'invalid-body');
             if (app.heartbeatAnswer) return problem(app.heartbeatAnswer.status, app.heartbeatAnswer.code, app.heartbeatAnswer.extra);
             response.writeHead(204);
             response.end();
@@ -555,6 +572,26 @@ test('heartbeat: signed exact body, refusals and clock skew reported', async (t)
     assert.equal(unreachable.outcome, 'failed');
 });
 
+test('App connection falls back to the legacy signed heartbeat only when an older dashboard rejects the specialist field', async (t) => {
+    const app = await fakeApp(t);
+    app.legacyHeartbeat = true;
+    const root = await temporaryDirectory(t, 'ptbk app legacy heartbeat');
+    const directory = join(root, 'app');
+    const identity = await loadEngineIdentity(directory, { create: true });
+    const registration = await registerEngine({ identity, linkCode: linkCode('l'), settings: appSettings(app.env), env: app.env, tls });
+    assert.equal(registration.kind, 'registered');
+    await storeRegistration(directory, registration.registration);
+    const connection = new AppConnection({ directory, env: app.env, onChange: () => undefined, figures: () => ({ agents: 10, members: 0, update: 'none', licenseUsage: { version: 1, specialists: 3, controllingUsers: null, harnessInstances: null, browserProfiles: null } }), tls });
+    t.after(() => connection.stop());
+    await connection.start();
+    await waitFor(() => connection.view().heartbeat?.outcome === 'accepted', { timeoutMs: 10000, intervalMs: 20, message: 'the legacy dashboard to accept a heartbeat' });
+    const [extended, legacy] = app.heartbeats.map(({ body }) => JSON.parse(body));
+    assert.equal(extended.specialists, 3);
+    assert.equal(Object.hasOwn(legacy, 'specialists'), false);
+    assert.equal(legacy.seq, extended.seq);
+    assert.ok(app.heartbeats.every(({ valid }) => valid));
+});
+
 test('App connection: heartbeat and tunnel, refused streams, protocol errors reconnect, a replaced tunnel stops', async (t) => {
     const app = await fakeApp(t);
     const root = await temporaryDirectory(t, 'ptbk app tunnel');
@@ -564,7 +601,7 @@ test('App connection: heartbeat and tunnel, refused streams, protocol errors rec
     assert.equal(outcome.kind, 'registered', outcome.message);
     await storeRegistration(directory, outcome.registration);
     const logs = [];
-    const connection = new AppConnection({ directory, env: app.env, onChange: () => undefined, figures: () => ({ agents: 2, members: 0, update: 'none' }), log: (text, level) => logs.push({ text, level }), tls });
+    const connection = new AppConnection({ directory, env: app.env, onChange: () => undefined, figures: () => ({ agents: 10, members: 0, update: 'none', licenseUsage: { version: 1, specialists: 3, controllingUsers: null, harnessInstances: null, browserProfiles: null } }), log: (text, level) => logs.push({ text, level }), tls });
     t.after(() => connection.stop());
     await connection.start();
     const linked = await waitFor(() => {
@@ -574,7 +611,8 @@ test('App connection: heartbeat and tunnel, refused streams, protocol errors rec
     assert.equal(linked.relays.length, 1);
     assert.deepEqual(linked.relays[0].hostnames, [`${identity.engineId}.engines.localhost`]);
     assert.equal(linked.browserAccess, 'unavailable');
-    assert.equal(JSON.parse(linked.heartbeat.body).agents, 2);
+    assert.equal(JSON.parse(linked.heartbeat.body).agents, 10);
+    assert.equal(JSON.parse(linked.heartbeat.body).specialists, 3);
     assert.ok(app.heartbeats.every((beat) => beat.valid));
     const [first] = app.connections;
     assert.equal(first.authValid, true, 'the relay verified the signed auth');
