@@ -115,17 +115,18 @@ const MANAGER_DEFAULT_LINES: ReadonlyMap<string, string> = new Map([
 /**
  * Commitments whose lines may hold agent references (reference updates never touch chat message history).
  */
-const REFERENCE_KEYWORDS: Readonly<Record<'agent' | 'task' | 'chat', ReadonlySet<string> | 'all'>> = {
+const REFERENCE_KEYWORDS: Readonly<Record<'agent' | 'task' | 'chat' | 'decision', ReadonlySet<string> | 'all'>> = {
     agent: 'all',
     task: new Set(['TASK AGENT', 'LINK', 'RULE', 'GOAL', 'NOTE', 'TASK NOTE']),
     chat: new Set(['CHAT MEMBER', 'LINK']),
+    decision: new Set(['DECISION AGENT', 'DECISION TASK', 'DECISION CHAT', 'LINK']),
 };
 
 /**
  * Replaces `@Manager`/`{Manager}` references in the reference-holding commitments of a Book.
  */
 function renameReferences(text: string, document: BookDocument, from: string, to: string): string {
-    const kind = document.kind === 'agent' || document.kind === 'task' || document.kind === 'chat' ? document.kind : undefined;
+    const kind = document.kind === 'agent' || document.kind === 'task' || document.kind === 'chat' || document.kind === 'decision' ? document.kind : undefined;
     if (!kind) return text;
     const allowed = REFERENCE_KEYWORDS[kind];
     const lines = [...document.lines];

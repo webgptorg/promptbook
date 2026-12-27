@@ -733,13 +733,16 @@ export class Agenda {
             reserve: path => this.authoredPaths.add(resolve(options.project.root, path)),
             persist: async (path, name) => {
                 const absolute = resolve(options.project.root, path);
-                if (this.commitMode && this.repositoryRoot) {
+                if (this.settings && this.repositoryRoot && this.commitMode) {
                     try { await this.commitAuthoring([absolute], 'Decision - ' + name, { 'Decision-Name': name }); this.authoredPaths.delete(absolute); }
                     catch (error) { this.log('Decision saved locally; Git persistence failed: ' + String(error), 'warning'); await this.state.addOwnedUncommitted({ [path]: null }); }
                 } else await this.state.addOwnedUncommitted({ [path]: null });
                 this.decisionInventory = await this.decisions.list(); this.touch(); this.wake();
             },
             changed: () => { this.touch(); this.wake(); },
+            linkChat: async (chat, decision) => {
+                await this.chats.annotate(chat,{ links:[formatAgentReference(decision)] },{trailers:{'Decision-Name':decision}});
+            },
         });
         this.actions = new ActionLog({
             beforeBegin: (subject, id) => this.decisions.actionBlocker(subject.taskName, id),
@@ -4299,6 +4302,7 @@ export class Agenda {
                 // Engine-authored files and every file another run owns are never attributed to this run.
                 excludedPaths: () => new Set([...this.authoredPaths, ...this.ownership.heldByOthers(unit.owner)]),
                 decisionContext: agent => this.decisions.contextFor(agent, task.title),
+                decisionBlockers: () => this.decisions.blocking(task.title),
                 decisionSettled: names => this.decisions.settled(names),
                 decisionFeedback: names => this.decisions.feedback(names),
                 extraTools: (context) => [

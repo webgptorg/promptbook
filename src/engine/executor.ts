@@ -98,6 +98,8 @@ export type ExecutionHooks = {
     /** Additional tools (project browser, external-action records); a human-only step becomes a chat waiting for the user, like `ask_user`. */
     /** Relevant user decisions, not agent-authored policy. */
     readonly decisionContext?: (agent: string) => Promise<string>;
+    /** Detect cross-linked escalation made by another agent during this turn. */
+    readonly decisionBlockers?: () => Promise<readonly string[]>;
     readonly decisionSettled?: (names: readonly string[]) => Promise<boolean>;
     readonly decisionFeedback?: (names: readonly string[]) => Promise<string>;
     readonly extraTools?: (context: { readonly declarations: IntegrationDeclaration[]; readonly signal: AbortSignal; readonly chats: ReturnType<typeof taskChats>; readonly agent: string; readonly onUserChat: (chat: { chat: string; awaited: number }) => void; readonly onWalletWait: (action: string) => void; readonly onDecisionWait: (name: string) => void; readonly trace: TaskTrace; readonly attempt: string; readonly occurrence?: string; readonly methodology?: MethodologyEvidence }) => BridgeTool[];
@@ -848,8 +850,9 @@ export async function executeWork(environment: ExecutionEnvironment, item: WorkI
             });
             const history = [...record.history, { attempt, outcome: lastResult.outcome, diagnostic: lastResult.diagnostic, trace: trace.reference, occurrence: record.occurrence, at: new Date().toISOString() }];
             await save({ history, feedback: undefined, ...(!lastResult.availability && lastResult.outcome !== 'quota' ? { availabilityWait: undefined } : {}) });
-            if (pending.decisions.length) {
-                const decisions = [...new Set(pending.decisions)];
+            const decisionBlockers = [...new Set([...pending.decisions, ...(await hooks.decisionBlockers?.() ?? [])])];
+            if (decisionBlockers.length) {
+                const decisions = decisionBlockers;
                 await save({ phase: 'awaiting-user', waitingDecisions: decisions, attempt: attempt - 1 });
                 hooks.emit({ type: 'phase', phase: 'awaiting-user', detail: 'Waiting for decisions' });
                 await trace.event('awaiting-decision', { runId: record.runId, decisions });
