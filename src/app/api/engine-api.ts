@@ -35,6 +35,7 @@ import { PROJECT_BRIEF_ROUTES } from '../../vendor/project-brief.js';
 import { BROWSER_HANDOFF_ROUTES } from '../../vendor/browser-handoff.js';
 import { HARNESS_AVAILABILITY_RESPONSES } from '../../vendor/harness-availability.js';
 import { AI_TOOL_ROUTES } from '../../vendor/ai-tools.js';
+import { HARNESS_USAGE_ROUTE } from '../../vendor/harness-usage.js';
 import { ENGINE_UPDATE_MANUAL_CAPABILITY, ENGINE_UPDATE_PRIORITY_CAPABILITY, ENGINE_UPDATE_PRIORITY_ROUTES, engineUpdateNotPending } from '../../vendor/engine-update-priority.js';
 import type { AccessStore, Actor, MemberProfileChange, Permission, StoredMember, StoredPasskey, StoredSession } from '../web/access.js';
 import { EngineApiState, textDigest, type AgentVisibility } from './state.js';
@@ -381,7 +382,7 @@ export class EngineApi {
 
     /** The capabilities available at this stage of the engine's lifecycle. */
     private get capabilities(): readonly { readonly id: string; readonly version: number }[] {
-        const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : []), ...(this.deps.aiTools?.managementAvailable ? [{ id: 'ai-tool-management', version: 1 }] : [])];
+        const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : []), ...(this.deps.aiTools?.usageAvailable ? [{ id: 'ai-tool-usage', version: 1 }] : []), ...(this.deps.aiTools?.managementAvailable ? [{ id: 'ai-tool-management', version: 1 }] : [])];
         if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, ...(this.deps.agenda.integrations ? [PROJECT_INTEGRATIONS_CAPABILITY] : []), ...(this.deps.agenda.actions ? [EXTERNAL_ACTIVITY_CAPABILITY, EXTERNAL_ACTIVITY_CARDS_CAPABILITY] : []), SCHEDULER_STATUS_CAPABILITY, { id: 'chat-attachments', version: 1 },
             ...(typeof this.deps.agenda.prioritizeEngineUpdate === 'function' ? [ENGINE_UPDATE_PRIORITY_CAPABILITY] : []),
             ...(typeof this.deps.agenda.requestPrioritizedEngineUpdate === 'function' && this.deps.agenda.engineUpdate.isSupported ? [ENGINE_UPDATE_MANUAL_CAPABILITY] : []),
@@ -403,6 +404,12 @@ export class EngineApi {
         if (additionalRoute) {
             const bounded = additionalRoute.body ? await boundBody(request, additionalRoute.id === 'manageProjectIntegrations' ? 2 * 1024 * 1024 : 4_096) : request;
             return bounded ? await serveEngineApiRoute(transport, additionalRoute, {}, bounded) : problemResponse('payload-too-large');
+        }
+        const usageRoute = HARNESS_USAGE_ROUTE;
+        const usagePath = routePath.slice(api.ENGINE_API_PREFIX.length).match(/^\/ai-tool-usage\/([^/]+)$/);
+        if (usageRoute && request.method === 'GET' && routePath.startsWith(api.ENGINE_API_PREFIX + '/') && usagePath?.[1]) {
+            try { return await serveEngineApiRoute(transport, usageRoute, { aiToolId: decodeURIComponent(usagePath[1]) }, request); }
+            catch (error) { if (!(error instanceof URIError)) throw error; return problemResponse('validation-failed'); }
         }
         for (const route of BROWSER_HANDOFF_ROUTES) {
             if (route.method !== request.method) continue;
@@ -1171,6 +1178,7 @@ export class EngineApi {
             if (result.kind === 'ok' && (result.data as { status?: string }).status === 'applied') await access.recordAudit('settings.update', actor);
             return result;
         },
+        getHarnessUsage: async ({ params, query }) => await this.deps.aiTools!.usage(String(params.aiToolId), query.refresh === 'true'),
         getAiTool: async ({ params }) => await this.deps.aiTools!.get(String(params.aiToolId)),
         checkAiTool: async ({ params, actor }) => await this.deps.aiTools!.check(String(params.aiToolId), actor),
         startAiToolSignIn: async ({ params, body, actor, access }) => await this.deps.aiTools!.start(String(params.aiToolId), (body as { method: 'account' | 'api-key' }).method, actor, access),

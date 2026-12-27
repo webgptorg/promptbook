@@ -142,6 +142,8 @@ export type RunProcessOptions = {
     readonly interruptSignal?: AbortSignal;
     /** Called for every complete stdout line. */
     readonly onStdoutLine?: (line: string) => void;
+    /** Called on stdout chunks for a byte-framed native RPC protocol. */
+    readonly onStdoutChunk?: (chunk: string) => void;
     /** Called for every complete stderr line. */
     readonly onStderrLine?: (line: string) => void;
     /** Maximal captured bytes per stream; older output is dropped and truncation is reported. */
@@ -498,6 +500,7 @@ export async function runProcess(command: string, args: readonly string[], optio
         child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
             lastOutputAt = Date.now();
             options.relayOutput?.(chunk);
+            options.onStdoutChunk?.(chunk);
             stdout.push(chunk);
             const tail = chunk.split(/\r?\n/).pop();
             if (tail?.trim()) lastLine = tail;

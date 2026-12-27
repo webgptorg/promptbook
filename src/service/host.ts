@@ -940,6 +940,8 @@ export class ServiceHost {
                 return await agenda.requestReport();
             case 'report-discuss':
                 return await agenda.discussReport({ at: typeof params.at === 'string' ? params.at : undefined });
+            case 'harness-usage':
+                return await agenda.harnessUsage(String(params.name ?? ''), params.refresh === true);
             case 'usage-summary':
                 return await agenda.usageSummary(parseUsageRequest((name) => params[name]));
             case 'history-list':

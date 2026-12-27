@@ -1,3 +1,5 @@
+- Show provider-reported account usage, credits and reset times in each harness detail in the Console and compatible App Settings. Refresh without inference; unavailable and stale data are explicit and routing is unchanged.
+
 - Report only project-authored agents towards licensing via a separate signed specialist count, excluding core roles and Expert while preserving total inventory and compatibility with older dashboards.
 
 - Fix approved JavaScript Agent Skills on hosts where the temporary directory uses a symlink alias (including macOS), while retaining the restricted Node file permission boundary.

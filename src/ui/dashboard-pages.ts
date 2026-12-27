@@ -1,3 +1,4 @@
+import type { HarnessUsageSnapshot } from '../harness/usage.js';
 import { receiptLine } from '../engine/task-control.js';
 import { join } from 'node:path';
 import { formatShortTime } from '../common/time.js';
@@ -145,7 +146,7 @@ export type DashboardPage =
     | { readonly kind: 'health'; scroll: number; cache?: CachePreview; swap?: SwapPlan }
     | { readonly kind: 'wallet'; scroll: number; focus: number; selected?: string }
     | { readonly kind: 'tools'; scroll: number; focus: number; selected?: string }
-    | { readonly kind: 'tool'; scroll: number; readonly name: string; /** A retained revision's entry (absent: the saved tool). */ readonly revision?: string }
+    | { readonly kind: 'tool'; scroll: number; readonly name: string; /** A retained revision's entry (absent: the saved tool). */ readonly revision?: string; usage?: HarnessUsageSnapshot; usageLoading?: boolean; usageRequestedAt?: number }
     | { readonly kind: 'local-models'; scroll: number; focus: number; selected?: string }
     | { readonly kind: 'agents'; scroll: number; focus: number; selected?: string; detail: boolean; sort: TeamSortField }
     | { readonly kind: 'chats'; scroll: number; focus: number; selected?: string }
@@ -754,6 +755,32 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
             const browser = item.type === 'BROWSER' ? (snapshot.browsers ?? []).find((candidate) => candidate.name === item.name && Boolean(candidate.retained) === Boolean(item.retained)) ?? (snapshot.browser?.name === item.name && !item.retained ? snapshot.browser : undefined) : undefined;
             const runtime = item.type === 'INFERENCE_RUNTIME' ? runtimeItems(snapshot).find((candidate) => candidate.name === item.name) : undefined;
             const body = [...toolDetailLines(item, style), ...(item.type === 'BROWSER' ? ['', style.bold('Browser'), ...browserDetailLines(browser, style, { keys: true })] : []), ...(runtime ? ['', style.bold('Local model runtime'), ...runtimeDetailLines(runtime, style).slice(1), style.muted('Models and service actions: L opens Tools › Local models.')] : [])];
+            if (item.type === 'HARNESS' && !item.retained) {
+                body.push('', style.bold('Provider usage'));
+                const usage = page.usage;
+                if (page.usageLoading) body.push(style.muted('Refreshing…'));
+                if (!usage) body.push(style.muted(page.usageLoading ? 'Reading provider metadata…' : 'Usage unavailable.'));
+                else {
+                    if (usage.status === 'unsupported') body.push(style.muted('This connection does not expose usage through the supported provider interface.'));
+                    if (usage.status === 'unavailable') body.push(style.muted('Usage unavailable.'));
+                    if (usage.status === 'stale') body.push(style.warning('Provider reading may be out of date.'));
+                    if (usage.plan) body.push('Plan: ' + terminalSafe(usage.plan));
+                    if (usage.observedAt) body.push('Observed: ' + new Date(usage.observedAt).toLocaleString());
+                    if (usage.sharedWith.length) body.push('Shared profile: ' + terminalSafe(usage.sharedWith.join(', ')));
+                    for (const meter of usage.meters) {
+                        const amount = meter.used !== null || meter.total !== null ? ' · ' + (meter.used ?? '—') + '/' + (meter.total ?? '—') + ' ' + (meter.unit ?? '') : '';
+                        const remaining = meter.remaining !== null ? ' · ' + meter.remaining + ' ' + (meter.unit ?? '') + ' remaining' : '';
+                        const used = meter.unlimited ? 'Unlimited' : meter.usedPercent === null ? 'Unknown' : Number(meter.usedPercent.toFixed(2)) + '% used';
+                        body.push(terminalSafe(meter.label + (meter.scope ? ' · ' + meter.scope : '') + ': ' + used + amount + remaining));
+                        if (meter.usedPercent !== null && !meter.unlimited) {
+                            const filled = Math.round(Math.min(meter.usedPercent, 100) / 5);
+                            body.push(style.muted('  [' + '#'.repeat(filled) + '-'.repeat(20 - filled) + ']'));
+                        }
+                        if (meter.resetsAt) body.push(style.muted('  Resets: ' + new Date(meter.resetsAt).toLocaleString()));
+                    }
+                    if (usage.settingsUrl) body.push(style.muted('Provider settings: ' + usage.settingsUrl));
+                }
+            }
             if (item.type === 'COMPUTER_CONTROL') body.push('', '1 request native OS permissions · 2 pause input and observation · 3 resume · 4 stop session-wide · 5 check status', 'Human input always takes priority. A manual pause stays paused until you resume it.');
             const controls = item.type === 'BROWSER' ? (snapshot.tabControls ?? []).filter((control) => control.browser === item.name) : [];
             if (controls.length) {
@@ -765,7 +792,7 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
             }
             const live = controls.some((control) => !controlOver(control));
             const tabKeys = item.type === 'BROWSER' && context.tabControl ? ` · 6 take control of a tab${live ? ' · H return control to agent · V reopen viewer · E end use' : ''}` : '';
-            return { title: `Tools › ${item.name}`, context: `${item.variantLabel} · ${item.type} ${item.variant}`, body, legend: `Space enable/disable · M modify · D remove${item.type === 'BROWSER' ? ' · 1 recheck · 2 retry · 3 restart · 4 kill · 5 test GitHub tab' : item.type === 'COMPUTER_CONTROL' ? ' · 1 permissions · 2 pause · 3 resume · 4 stop · 5 status' : ''}${tabKeys} · ${back}` };
+            return { title: `Tools › ${item.name}`, context: `${item.variantLabel} · ${item.type} ${item.variant}`, body, legend: `Space enable/disable · M modify · D remove${item.type === 'BROWSER' ? ' · 1 recheck · 2 retry · 3 restart · 4 kill · 5 test GitHub tab' : item.type === 'COMPUTER_CONTROL' ? ' · 1 permissions · 2 pause · 3 resume · 4 stop · 5 status' : ''}${tabKeys}${item.type === 'HARNESS' && !item.retained ? ' · R refresh usage' : ''} · ${back}` };
         }
         case 'agents': {
             const items = teamOrder(snapshot, page.sort, context.inventory);

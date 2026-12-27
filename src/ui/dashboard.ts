@@ -1,3 +1,4 @@
+import type { HarnessUsageSnapshot } from '../harness/usage.js';
 import type { ActionView } from '../engine/action-impact.js';
 import type { ActionSummary } from '../engine/action-log.js';
 import { traceBasenameOf } from '../tasks/identity.js';
@@ -688,6 +689,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
         // History and Files read on opening (the History tile's latest commit tells when to reread).
         if (page.kind === 'history' && !page.view) void loadHistory(page);
         if (page.kind === 'usage') loadUsage(page);
+        if (page.kind === 'tool') loadHarnessUsage(page);
         if (page.kind === 'actions') loadActionView(page);
         if (page.kind === 'files' && !page.view && page.path === '') {
             void source.inspect('files-list', { path: '' }).then(
@@ -702,6 +704,18 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
             );
         }
         draw();
+    };
+
+    /** Read only while the saved harness detail is open; this never triggers a functional check. */
+    const loadHarnessUsage = (page: Extract<DashboardPage, { kind: 'tool' }>, refresh = false): void => {
+        if (page.revision || page.usageLoading || !toolsOf(snapshot).some(tool => tool.name === page.name && tool.type === 'HARNESS' && !tool.retained)) return;
+        page.usageLoading = true;
+        const requestedAt = page.usageRequestedAt = Date.now();
+        void source.inspect('harness-usage', { name: page.name, refresh }).then(value => {
+            if (page.usageRequestedAt === requestedAt) page.usage = value as HarnessUsageSnapshot;
+        }, () => {
+            if (page.usageRequestedAt === requestedAt) page.usage = undefined;
+        }).finally(() => { page.usageLoading = false; draw(); });
     };
 
     /**
@@ -1789,7 +1803,8 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                     draw();
                     return;
                 }
-                if (text === ' ' && focused) void runTool({ operation: { kind: focused.isEnabled ? 'disable' : 'enable', name: focused.name } });
+                if (key === 'r' && page.kind === 'tool' && focused?.type === 'HARNESS' && !focused.retained) loadHarnessUsage(page, true);
+                else if (text === ' ' && focused) void runTool({ operation: { kind: focused.isEnabled ? 'disable' : 'enable', name: focused.name } });
                 else if (page.kind === 'tools' && (text === '[' || text === ']') && focused) {
                     const neighbour = items[page.focus + (text === '[' ? -1 : 1)];
                     if (!neighbour || neighbour.retained) notify('It is already at that end of the list.');
@@ -2103,6 +2118,8 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
         const unseen = [...attention.values()].some((item) => !item.seen);
         const working = snapshot.current?.agent.activity === 'working' || snapshot.agents.some((agent) => agent.activity === 'working');
         if (plain || nested) return;
+        const visible = pages.at(-1);
+        if (visible?.kind === 'tool' && Date.now() - (visible.usageRequestedAt ?? 0) >= 300_000) loadHarnessUsage(visible);
         if ((unseen && !pages.length && !overlay) || (working && !terminal.reducedMotion)) {
             frame = terminal.reducedMotion ? 0 : Math.floor(time / 700);
             draw();
@@ -2118,8 +2135,17 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                 const next = await source.watch(snapshot.revision, watching.signal);
                 connectionLost = undefined;
                 if (plain) process.stdout.write(plainDifference(previous, next).map(plainLine).join(''));
+                const toolPage = pages.at(-1);
+                const oldTool = toolPage?.kind === 'tool' ? toolsOf(snapshot).find(item => item.name === toolPage.name && !item.retained) : undefined;
+                const newTool = toolPage?.kind === 'tool' ? toolsOf(next).find(item => item.name === toolPage.name && !item.retained) : undefined;
                 previous = next;
                 snapshot = next;
+                if (toolPage?.kind === 'tool' && oldTool?.type === 'HARNESS' &&
+                    JSON.stringify([oldTool.fields, oldTool.state]) !== JSON.stringify([newTool?.fields, newTool?.state])) {
+                    toolPage.usage = undefined;
+                    toolPage.usageRequestedAt = 0;
+                    loadHarnessUsage(toolPage);
+                }
                 if (focusRequest >= waitingChatTargets(snapshot).length) focusRequest = 0;
                 if (!homeTiles(snapshot).includes(focus)) focus = 'harnesses';
                 // A page of a domain that disappeared (autosync turned off) returns to the home screen.

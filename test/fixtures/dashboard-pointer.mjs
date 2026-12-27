@@ -35,6 +35,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
             return { status: 'applied', summary: 'Fixture operation applied' };
         },
         inventory: async () => [],
+        inspect: async (method, { name, refresh }) => {
+            if (method !== 'harness-usage' || !snapshot.tools.items.some((item) => item.name === name)) {
+                throw new Error(`Unexpected fixture inspection ${method} ${name}`);
+            }
+            return {
+                status: 'fresh', observedAt: snapshot.observedAt, plan: null, settingsUrl: null, sharedWith: [],
+                meters: [{ id: 'fixture', label: 'Fixture quota', kind: 'quota', scope: null, usedPercent: refresh ? 42 : 25,
+                    used: null, total: null, remaining: null, unit: null, windowDurationMinutes: 300, resetsAt: null, unlimited: false }],
+            };
+        },
         owning: false,
     });
     process.exit(outcome === 'left' ? 0 : 1);
