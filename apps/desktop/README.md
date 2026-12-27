@@ -17,7 +17,7 @@ npm --prefix apps/desktop start
 
 Each desktop build fetches the current App main in a temporary directory, installs its frozen lockfile with its declared Bun version, generates and builds `apps/engine-ui`, then embeds the compiled files and source commit in Electron. The UI ships inside the installer and works offline. To test a specific local checkout set `PTBK_APP_CHECKOUT` to its path. The build exports its committed HEAD into a temporary directory.
 
-For Actions, set the Promptbook repository secret `PROMPTBOOK_APP_READ_TOKEN` to a fine-grained token with **Contents: Read** on `webgptorg/app`. Only the trusted UI build checks out the private source. Both native packagers consume the same compiled artifact via `PTBK_DESKTOP_UI_BUNDLE`. A release reuses a validated Windows candidate only when the bundled UI also matches the current App main. PR checks use the base branch’s compiled artifact.
+In Actions, only the trusted UI build checks out the App source. `webgptorg/app` is public, so no repository secret is needed. Both native packagers consume the same compiled artifact via `PTBK_DESKTOP_UI_BUNDLE`. A release reuses a validated Windows candidate only when the bundled UI also matches the current App main. PR checks use the base branch’s compiled artifact.
 
 ```sh
 npm --prefix apps/desktop test

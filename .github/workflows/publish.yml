@@ -53,7 +53,6 @@ jobs:
       scope: desktop
       release-tag: ${{ inputs.tag || github.ref_name }}
     secrets:
-      PROMPTBOOK_APP_READ_TOKEN: ${{ secrets.PROMPTBOOK_APP_READ_TOKEN }}
       MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
       MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
       APPLE_ID: ${{ secrets.APPLE_ID }}

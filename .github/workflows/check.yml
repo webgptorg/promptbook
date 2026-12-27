@@ -2,8 +2,6 @@ name: Check ptbk
 on:
   workflow_call:
     secrets:
-      PROMPTBOOK_APP_READ_TOKEN:
-        required: false
       MAC_CSC_LINK:
         required: false
       MAC_CSC_KEY_PASSWORD:
@@ -161,22 +159,14 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - name: Require read access to the private App source
-        if: env.FRESH_UI == 'true'
-        env:
-          APP_READ_TOKEN: ${{ secrets.PROMPTBOOK_APP_READ_TOKEN }}
-        run: |
-          if [ -z "$APP_READ_TOKEN" ]; then
-            echo "::error::Repository secret PROMPTBOOK_APP_READ_TOKEN is not set. Create a fine-grained token with Contents: Read on webgptorg/app and store it with: gh secret set PROMPTBOOK_APP_READ_TOKEN --repo webgptorg/promptbook"
-            exit 1
-          fi
-      - name: Check out the private App source for this build
+      # webgptorg/app is public: the job's own token reads it. A personal token here only adds an expiry date, and an
+      # expired one is refused even for a public repository (0.120.0-22 to -32 shipped without desktop installers).
+      - name: Check out the public App source for this build
         if: env.FRESH_UI == 'true'
         uses: actions/checkout@v6
         with:
           repository: webgptorg/app
           ref: main
-          token: ${{ secrets.PROMPTBOOK_APP_READ_TOKEN }}
           path: app-source
           persist-credentials: false
       - if: env.FRESH_UI == 'true'

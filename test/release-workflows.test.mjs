@@ -154,6 +154,18 @@ test('only the registry jobs serialize distinct tags, with package preparation o
     assert.match(publish, /group: ptbk-vscode-publish\n +queue: max/);
 });
 
+test('the desktop UI build reads the public App source without a personal token that can expire', async () => {
+    // The 30-day PROMPTBOOK_APP_READ_TOKEN expired on 2026-12-22: GitHub refuses an expired token even for a public
+    // repository, so every release from 0.120.0-22 to 0.120.0-32 failed without its desktop installers.
+    for (const workflow of ['check.yml', 'publish.yml']) {
+        assert.doesNotMatch(await readFile(join(ROOT, '.github', 'workflows', workflow), 'utf8'), /APP_READ_TOKEN/, workflow);
+    }
+    const check = await readFile(join(ROOT, '.github', 'workflows', 'check.yml'), 'utf8');
+    const checkout = check.split('repository: webgptorg/app\n')[1].split('\n      - ')[0];
+    assert.match(checkout, /path: app-source\n +persist-credentials: false/);
+    assert.doesNotMatch(checkout, /token:/);
+});
+
 test('both final DMGs are packaged and exercised in validation, then uploaded without rebuilding', async () => {
     const check = await readFile(join(ROOT, '.github', 'workflows', 'check.yml'), 'utf8');
     const publish = await readFile(join(ROOT, '.github', 'workflows', 'publish.yml'), 'utf8');
