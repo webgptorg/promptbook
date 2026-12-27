@@ -1,4 +1,4 @@
-# Project model: agents, tasks and chats
+# Project model: agents, tasks, chats and decisions
 
 [Main specification](../_main.md) · [Book language](../book-language/_index.md) · [Resolution](../book-language/references.md)
 
@@ -14,7 +14,7 @@ A Promptbook project is a Git-backed graph of agents, tasks, chats and decisions
 
 ```mermaid
 erDiagram
-    AGENT ||--o{ TASK : "primary responsibility"
+    AGENT o|--o{ TASK : "primary responsibility"
     AGENT }o--o{ AGENT : "team"
     AGENT }o--o{ CHAT : "participates"
     AGENT }o--o{ DECISION : "escalates or applies"
