@@ -3,7 +3,7 @@ import { decodeBase64Url } from './encoding.js';
 import type { LicenseUsage } from './license-usage.js';
 import { PtbkError, errorMessage } from '../common/errors.js';
 import type { AppCertificateView, AppConnectionView, AppHeartbeatView, AppRelayView } from '../engine/snapshot.js';
-import { HEARTBEAT_INTERVAL_MS, buildHeartbeat, hostFigures, nextHeartbeatSeq, sendHeartbeat, type HeartbeatUpdateState } from './heartbeat.js';
+import { HEARTBEAT_INTERVAL_MS, buildHeartbeat, hostFigures, nextHeartbeatSeq, sendHeartbeat, withSpecialists, type HeartbeatUpdateState } from './heartbeat.js';
 import { loadEngineIdentity, type EngineIdentity } from './identity.js';
 import type { TestTlsOptions } from './net.js';
 import { CONFORMANCE_BUILD } from './build.js';
@@ -49,7 +49,7 @@ export async function storedAppView(directory: string, env: NodeJS.ProcessEnv): 
 export type AppEngineFigures = {
     /** Project agents (not deleted). */
     readonly agents: number;
-    /** Local diagnostics only; not appended to the strict heartbeat wire payload. */
+    /** Local commercial diagnostics; only the specialist count is sent in the heartbeat. */
     readonly licenseUsage?: LicenseUsage;
     /** People who can sign in to this engine through the App (0 until App sign-in exists). */
     readonly members: number;
@@ -522,7 +522,15 @@ export class AppConnection {
                 const input = { engineId: identity.engineId, seq, ts: new Date().toISOString(), version, uptimeS: Math.floor(process.uptime()), ...host, ...figures, members, ...(this.ownerHandoffReady() ? { ownerHandoff: 'ready' as const } : {}) };
                 const v2 = Boolean(access && memberKey);
                 const body = v2 ? protocol.buildHeartbeatV2({ ...input, accessRequests: access!.accessRequests().length, acks: acknowledgments }) : buildHeartbeat(input);
-                const { revocations, ...result } = await sendHeartbeat({ identity, dashboardUrl: registration.dashboardUrl, body, env: this.options.env, tls: this.options.tls, v2 });
+                const specialists = figures.licenseUsage?.specialists;
+                const send = (payload: Uint8Array) => sendHeartbeat({ identity, dashboardUrl: registration.dashboardUrl, body: payload, env: this.options.env, tls: this.options.tls, v2 });
+                let delivered = await send(withSpecialists(body, specialists));
+                // Older dashboards have a strict schema. Their invalid-body refusal does not consume the sequence;
+                // retry the legacy payload, never on a signature, authorization, replay or network failure.
+                if (specialists !== undefined && delivered.status === 400 && delivered.code === 'invalid-body' && this.running && this.registration === registration) {
+                    delivered = await send(body);
+                }
+                const { revocations, ...result } = delivered;
                 if (!this.running || this.registration !== registration) return;
                 if (result.outcome === 'accepted' && access && memberKey) {
                     await access.acknowledge(acknowledgments);

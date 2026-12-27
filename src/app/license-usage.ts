@@ -2,7 +2,7 @@ import type { AgentView, BrowserDetailView, ToolView } from '../engine/snapshot.
 
 /**
  * Content-free commercial counts. Unknown is null, never an invented zero or an enforcement decision.
- * These counts are separate from the frozen heartbeat v1 `agents` and `members` meanings.
+ * The specialist count is also reported separately from the legacy heartbeat `agents` and `members` meanings.
  *
  * @private App licensing diagnostics
  */
