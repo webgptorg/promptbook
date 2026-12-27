@@ -241,7 +241,6 @@ async function probe(executable, mode, sink) {
         '--headless=new', '--remote-debugging-pipe', '--no-first-run', '--no-default-browser-check',
         '--disable-background-networking', '--autoplay-policy=no-user-gesture-required',
         '--window-size=320,240', `--user-data-dir=${profile}`,
-        ...(mode === 'mute-flag' ? ['--mute-audio'] : []),
         // Test-only Chrome for Testing flags, never run in a user's existing browser.
         ...(extension ? [`--load-extension=${extension.directory}`, `--allowlisted-extension-id=${extension.id}`] : []),
         // Only for the disposable CI runner, never the engine or a personal profile.
@@ -263,7 +262,11 @@ async function probe(executable, mode, sink) {
         const sessions = [];
         for (const frequency of FREQUENCIES) sessions.push(await toneTab(cdp, frequency));
         if (extension) {
+            // Measure host silence before, during and after the live capture. A null sink
+            // can buffer its first monitor samples for several seconds while idle.
+            await delay(2500);
             await probeExtension(cdp, extension);
+            await delay(1500);
             if (finishMonitor) {
                 const host = await finishMonitor();
                 finishMonitor = undefined;
