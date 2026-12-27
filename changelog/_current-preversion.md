@@ -1,3 +1,5 @@
+- Show provider-reported account usage, credits and reset times in each harness detail in the Console and compatible App Settings. Refresh without inference; unavailable and stale data are explicit and routing is unchanged.
+
 - Fix approved JavaScript Agent Skills on hosts where the temporary directory uses a symlink alias (including macOS), while retaining the restricted Node file permission boundary.
 
 - Keep the engine UI available: load the last verified UI before the engine's web origin opens (no fallback page after a restart), retry a missing UI after 30 s, then 1, 2, 5, 10 and every 15 minutes instead of hourly (with every signature, provenance, revocation and compatibility check), and make the fallback page say why no UI is served (installing, safety delay, store unreachable, refused release, manual policy, unconfigured build) and reload itself into the App once the UI is installed.

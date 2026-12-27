@@ -327,3 +327,21 @@ test('named management keeps same-provider connections separate and rejects stal
     assert.equal(writes,1);
     assert.equal((await f.call('/ai-tool-management','POST',request)).status,409);
 });
+
+test('harness usage capability is optional, permission-gated, and does not run functional checks', async t => {
+    const f = await fixture(t);
+    const path = '/ai-tool-usage/claude-code';
+    assert.equal((await f.call(path)).body.code, 'capability-not-supported');
+    const seen = [];
+    f.backend.usage = async (target, refresh) => {
+        seen.push([target.tool.name, refresh]);
+        return { status: 'fresh', observedAt: '2026-12-27T00:00:00.000Z', meters: [], plan: null, settingsUrl: 'https://claude.ai/settings/usage', sharedWith: [] };
+    };
+    f.setVerifier(async () => { throw new Error('A usage read must not run a model check'); });
+    assert.equal((await f.call(path, 'GET', undefined, { ...f.actor, permissions: [] })).status, 403);
+    assert.equal((await f.call('/ai-tool-usage/gemini-cli')).status, 404);
+    assert.equal((await f.call(path + '?refresh=false')).status, 400);
+    assert.equal((await f.call(path)).status, 200);
+    assert.equal((await f.call(path + '?refresh=true')).status, 200);
+    assert.deepEqual(seen, [['work-claude', false], ['work-claude', true]]);
+});

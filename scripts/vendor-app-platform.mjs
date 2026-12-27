@@ -90,6 +90,14 @@ const focused = {
             'export const PROJECT_BRIEF_ROUTES = Object.values(routes);',
         ],
     },
+    '--harness-usage-only': {
+        name: 'harness-usage',
+        minify: true,
+        source: [
+            "import { AI_TOOL_ROUTES as routes } from '../../../packages/engine-api/src/capabilities/ai-tools';",
+            'export const HARNESS_USAGE_ROUTE = routes.getHarnessUsage;',
+        ],
+    },
     '--ai-tools-only': {
         name: 'ai-tools',
         source: [

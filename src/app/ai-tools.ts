@@ -1,3 +1,4 @@
+import type { HarnessUsageSnapshot } from '../harness/usage.js';
 import { randomUUID } from 'node:crypto';
 import { shortHash } from '../common/ids.js';
 import type { ToolOperationOutcome } from '../tools/operations.js';
@@ -36,6 +37,7 @@ export function harnessRevision(tool: HarnessToolRecord): string { return shortH
 
 /** Project operations shared with the CLI; candidate credentials are committed only after verification. @private App AI tools */
 export type AiToolsBackend = {
+    readonly usage?: (target: AiToolTarget, refresh: boolean) => Promise<HarnessUsageSnapshot>;
     readonly targets: () => Promise<readonly AiToolTarget[]>;
     readonly managedTargets?: () => Promise<readonly AiToolTarget[]>;
     readonly manage?: (request: ManageHarnessRequest, target: AiToolTarget | undefined, actor: Actor, access: AccessStore, signal: AbortSignal) => Promise<ToolOperationOutcome>;
@@ -150,6 +152,17 @@ export class ProjectAiTools {
     private async target(id: string): Promise<AiToolTarget | undefined> {
         if (id.startsWith('instance-')) return (await this.backend.managedTargets?.() ?? []).find(item => item.instanceId === id);
         return (await this.backend.targets()).find(item => aiToolId(item.plugin.id) === id);
+    }
+
+    /** The optional additive provider usage route is advertised only when backed by the engine reader. */
+    public get usageAvailable(): boolean { return Boolean(this.backend.usage); }
+
+    /** Read account quota for a configured tool only; no functional check or setup operation is triggered. */
+    public async usage(id: string, refresh: boolean): Promise<ContractResponse> {
+        const target = await this.target(id);
+        if (!target?.configured) return fail('not-found');
+        if (!this.backend.usage) return fail('capability-not-supported');
+        return { kind: 'ok', data: await this.backend.usage(target, refresh) };
     }
 
     /** Only an engine with the complete named-instance backend advertises management. */

@@ -1,3 +1,4 @@
+import { HarnessUsageService, usageSettings, type HarnessUsageSnapshot } from '../harness/usage.js';
 import { ProjectIntegrationService } from '../integrations/project.js';
 import type { BrowserHandoffView, BrowserHandoffWork } from '../browser/handoffs.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -588,6 +589,7 @@ export class Agenda {
     private settings!: LoadedSettings;
     private catalog!: AgentCatalog;
     private pool!: HarnessPool;
+    private readonly harnessUsageService = new HarnessUsageService();
     private readonly state: StateStore;
     private chatStore?: ChatStore;
     private readonly gitMutex = new Mutex();
@@ -3283,6 +3285,7 @@ export class Agenda {
 
     /** Live refresh after an external change of ptbk.json or .env (another terminal, manual edit, synchronization). */
     private async refreshLive(): Promise<void> {
+        this.harnessUsageService.invalidate();
         try {
             this.settings = await this.loadEffectiveSettings();
             // A saved isAutoSync change takes effect at once: one schedule when on, no timer at all when off.
@@ -5970,6 +5973,7 @@ export class Agenda {
      * inventory is effective at once, also for the task running now.
      */
     public async toolOperation(request: ToolOperationRequest, expectedTool?: ToolRecord): Promise<ToolOperationOutcome> {
+        this.harnessUsageService.invalidate();
         const configPath = this.options.project.configPath;
         // Never attribute the configuration write to the active task while it is being committed separately.
         const alreadyAuthored = this.authoredPaths.has(configPath);
@@ -6008,6 +6012,20 @@ export class Agenda {
             context = { ...context, tool: isolated, env: this.pool.environment(isolated) };
         }
         return { plugin, tool, context };
+    }
+
+    /** Current usage of the selected saved harness instance, shared by the Console and App. */
+    public async harnessUsage(name: string, refresh = false): Promise<HarnessUsageSnapshot> {
+        const tool = this.pool.allInstances().find(item => item.name === name);
+        const plugin = tool && this.pool.plugin(name);
+        if (!tool || !plugin) throw new PtbkError('The harness no longer exists.', { kind: 'not-found' });
+        const context = this.pool.context(name);
+        const sharedWith = tool.accountProfile && plugin.accountHomeVariable && tool.authentication === 'NATIVE'
+            ? this.pool.allInstances().filter(other => other.name !== name && other.variant === tool.variant && other.authentication === 'NATIVE' && other.accountProfile === tool.accountProfile && toolRuntime(other) === toolRuntime(tool)).map(other => other.name).slice(0, 256)
+            : [];
+        const inspection = this.pool.inspectionOf(name);
+        if (!tool.isEnabled || !inspection) return { status: 'unavailable', observedAt: null, meters: [], plan: null, sharedWith, settingsUrl: usageSettings(plugin.id, tool.authentication === 'API_KEY') };
+        return await this.harnessUsageService.read(context, inspection, refresh, sharedWith);
     }
 
     /** Adapts the real project tool inventory to browser credential maintenance without a second configuration store. */
@@ -6086,6 +6104,7 @@ export class Agenda {
         };
         return {
             targets: legacyTargets,
+            usage: (target, refresh) => this.harnessUsage(target.tool.name, refresh),
             managedTargets: async () => {
                 const records = this.pool.allInstances();
                 return await targetsFor(records.flatMap(record => {
@@ -6217,6 +6236,7 @@ export class Agenda {
      * terminal: cached readiness would otherwise hide the new login until its next periodic inspection.
      */
     public async recheckTools(): Promise<ToolsView> {
+        this.harnessUsageService.invalidate();
         await this.refreshTools(true);
         this.wake();
         return this.tools;
