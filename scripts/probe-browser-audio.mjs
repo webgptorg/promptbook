@@ -105,11 +105,11 @@ function decodeAudio(media) {
 }
 
 /** Accumulate a bounded CDP IO stream; an early EOF during recording is not proof of completion. */
-async function readMedia(cdp, handle) {
+async function readMedia(cdp, handle, sessionId) {
     const chunks = [];
     let offset = 0;
     while (offset < MAX_BYTES) {
-        const result = await cdp.send('IO.read', { handle, offset, size: 65536 });
+        const result = await cdp.send('IO.read', { handle, offset, size: 65536 }, sessionId);
         const bytes = Buffer.from(result.data ?? '', result.base64Encoded ? 'base64' : 'utf8');
         chunks.push(bytes);
         offset += bytes.length;
@@ -203,11 +203,12 @@ async function probe(executable, muted, sink) {
         // Check whether each recording already provides decodable audio while still running.
         // This is a feasibility measurement, not a declaration that CDP is a low-latency transport.
         const live = [];
-        for (const handle of handles) {
+        for (let i = 0; i < handles.length; i++) {
             try {
-                const pcm = decodeAudio(await readMedia(cdp, handle));
+                const pcm = decodeAudio(await readMedia(cdp, handles[i], sessions[i]));
                 live.push(FREQUENCIES.map((frequency) => measureTone(pcm, frequency)));
-            } catch {
+            } catch (error) {
+                console.log(`Live read for tab ${i}: ${error.message}`);
                 live.push(null);
             }
         }
@@ -223,8 +224,8 @@ async function probe(executable, muted, sink) {
         for (let i = 0; i < sessions.length; i++) {
             const ended = await cdp.send('Page.stopScreenRecording', {}, sessions[i]);
             const handle = ended.stream ?? handles[i];
-            const media = await readMedia(cdp, handle);
-            await cdp.send('IO.close', { handle });
+            const media = await readMedia(cdp, handle, sessions[i]);
+            await cdp.send('IO.close', { handle }, sessions[i]);
             const pcm = decodeAudio(media);
             const levels = FREQUENCIES.map((frequency) => measureTone(pcm, frequency));
             captures.push(levels);
