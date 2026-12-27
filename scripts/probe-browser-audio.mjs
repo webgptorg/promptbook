@@ -7,7 +7,8 @@
  */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -120,7 +121,7 @@ async function readMedia(cdp, handle, sessionId) {
 
 /** Create a fresh page and enable one test oscillator. */
 async function toneTab(cdp, frequency) {
-    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    const { targetId } = await cdp.send('Target.createTarget', { url: `data:text/html,<title>Promptbook Audio ${frequency}</title>` });
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
     const result = await cdp.send('Runtime.evaluate', {
         expression: `(async () => {
@@ -167,14 +168,82 @@ async function monitorSink(name) {
     };
 }
 
+/** Install only a disposable, unsigned test extension. The key is public; no private key is retained. */
+async function fixtureExtension(profile) {
+    const key = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxKW1UYowk/e//fSOoH9sZNkL6GqsdTRso8+pi9HD5vG7RhnGvlcjVjFOQS1s9/F1+bnpKII5pFx825ZtY2W0wznuMyBp77w0NpYcT98DEf5tT4OUUvnjxuBsgOGiI/SaMXlFiEuPEafISTCQ3PFs29sIzEWu9qaVLqHXewMSuWoVSZ8TbMw2erClNwJRoHwqvDboaqifjadY1fL8FTJKHAytVSMop4d47TouFvFPfewAro7GHK+NW3zllfpJTREhaMOlrEy+l8VeT6an7VhA9sKhAyvTSben9ZNk3RFRMVl4bk/G+kf4aZEtyAii0kCO98nBBu7iAdFQp53P/dUSIQIDAQAB';
+    const id = createHash('sha256').update(Buffer.from(key, 'base64')).digest('hex').slice(0, 32).replace(/[0-9a-f]/g, (digit) => String.fromCharCode(97 + parseInt(digit, 16)));
+    const directory = join(profile, 'audio-probe-extension');
+    await mkdir(directory);
+    await writeFile(join(directory, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Promptbook audio test fixture', version: '1.0', key, permissions: ['tabs', 'tabCapture'] }));
+    await writeFile(join(directory, 'capture.html'), '<!doctype html><title>Promptbook audio test fixture</title>');
+    return { id, directory };
+}
+
+/** Test audio-only chunks while both source tabs are still playing, without connecting to speakers. */
+async function probeExtension(cdp, extension) {
+    const { targetId } = await cdp.send('Target.createTarget', { url: `chrome-extension://${extension.id}/capture.html` });
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    await delay(500);
+    const captured = await cdp.send('Runtime.evaluate', {
+        expression: `(async () => {
+            const tabs = await chrome.tabs.query({});
+            const results = [];
+            const active = [];
+            try {
+                for (const frequency of ${JSON.stringify(FREQUENCIES)}) {
+                    const tab = tabs.find((candidate) => candidate.title === 'Promptbook Audio ' + frequency);
+                    if (!tab) throw new Error('Test tab not found: ' + frequency);
+                    const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId } }, video: false });
+                    const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
+                    const chunks = [];
+                    recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data); };
+                    recorder.start(250);
+                    active.push({ stream, recorder, chunks });
+                }
+                await new Promise((resolve) => setTimeout(resolve, 2000));
+                for (const { chunks } of active) {
+                    const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
+                    results.push(btoa(String.fromCharCode(...bytes)));
+                }
+                return results;
+            } finally {
+                for (const { stream, recorder } of active) {
+                    if (recorder.state !== 'inactive') recorder.stop();
+                    for (const track of stream.getTracks()) track.stop();
+                }
+            }
+        })()`,
+        userGesture: true, awaitPromise: true, returnByValue: true,
+    }, sessionId);
+    assert.ok(!captured.exceptionDetails, captured.exceptionDetails?.exception?.description ?? 'extension capture failed');
+    assert.equal(captured.result?.value?.length, 2, 'extension must capture both tabs');
+    for (let i = 0; i < FREQUENCIES.length; i++) {
+        const pcm = decodeAudio(Buffer.from(captured.result.value[i], 'base64'));
+        const levels = FREQUENCIES.map((frequency) => measureTone(pcm, frequency));
+        console.log(`Extension live tab ${i} levels:`, levels);
+        assert.ok(levels[i] > 0.02, 'extension must preserve source audio before stop');
+        assert.ok(levels[1 - i] < 0.01, 'extension must not hear the other tab');
+    }
+}
+
 /** Run one isolated browser, compare its tab captures and (on Linux) the host sink. */
-async function probe(executable, muted, sink) {
+async function probe(executable, mode, sink) {
+    const muted = mode !== 'baseline';
     const profile = await mkdtemp(join(tmpdir(), 'ptbk-audio-probe-'));
+    if (mode === 'profile-sound-block' || mode === 'extension') {
+        const directory = join(profile, 'Default');
+        await mkdir(directory);
+        await writeFile(join(directory, 'Preferences'), JSON.stringify({ profile: { default_content_setting_values: { sound: 2 } } }));
+    }
+    const extension = mode === 'extension' ? await fixtureExtension(profile) : undefined;
     const child = spawn(executable, [
         '--headless=new', '--remote-debugging-pipe', '--no-first-run', '--no-default-browser-check',
         '--disable-background-networking', '--autoplay-policy=no-user-gesture-required',
         '--window-size=320,240', `--user-data-dir=${profile}`,
-        ...(muted ? ['--mute-audio'] : []),
+        ...(mode === 'mute-flag' ? ['--mute-audio'] : []),
+        // Test-only Chrome for Testing flags, never run in a user's existing browser.
+        ...(extension ? [`--load-extension=${extension.directory}`, `--allowlisted-extension-id=${extension.id}`] : []),
         // Only for the disposable CI runner, never the engine or a personal profile.
         ...(process.env.PTBK_AUDIO_PROBE_NO_SANDBOX === '1' ? ['--no-sandbox'] : []),
         'about:blank',
@@ -189,10 +258,21 @@ async function probe(executable, muted, sink) {
     let finishMonitor;
     try {
         const version = await cdp.send('Browser.getVersion');
-        console.log(`Testing ${version.product} with --mute-audio=${muted}`);
+        console.log(`Testing ${version.product} with mode=${mode}`);
         finishMonitor = sink ? await monitorSink(sink) : undefined;
         const sessions = [];
         for (const frequency of FREQUENCIES) sessions.push(await toneTab(cdp, frequency));
+        if (extension) {
+            await probeExtension(cdp, extension);
+            if (finishMonitor) {
+                const host = await finishMonitor();
+                finishMonitor = undefined;
+                const levels = FREQUENCIES.map((frequency) => measureTone(host, frequency));
+                console.log('Extension host monitor tone magnitudes:', levels);
+                assert.ok(Math.max(...levels) < 0.003, 'phantom audio reached host sink');
+            }
+            return;
+        }
         const handles = [];
         for (const session of sessions) {
             handles.push((await cdp.send('Page.startScreenRecording', {
@@ -229,6 +309,7 @@ async function probe(executable, muted, sink) {
             const pcm = decodeAudio(media);
             const levels = FREQUENCIES.map((frequency) => measureTone(pcm, frequency));
             captures.push(levels);
+            console.log(`Tab ${i} recorded levels:`, levels);
             assert.ok(levels[i] > 0.02, `tab ${i} must retain its own audio even when muted`);
             assert.ok(levels[1 - i] < 0.01, `tab ${i} must not contain the other tab's audio`);
         }
@@ -254,12 +335,18 @@ async function main() {
         if (process.platform === 'linux') {
             const sink = `ptbk_audio_probe_${process.pid}`;
             module = command('pactl', ['load-module', 'module-null-sink', `sink_name=${sink}`]).toString().trim();
-            await probe(executable, false, sink);
-            await probe(executable, true, sink);
+            await probe(executable, 'baseline', sink);
+            // Measure the profile sound setting even if the global mute flag drops source audio.
+            const results = [];
+            for (const mode of ['profile-sound-block', 'extension']) {
+                try { await probe(executable, mode, sink); }
+                catch (error) { console.error(`${mode}:`, error); results.push(error); }
+            }
+            if (results.length) throw new AggregateError(results, 'One or more candidate probes failed');
         } else {
             // No system-wide loopback: this proves only that muted Chrome retains isolated tab capture.
             console.log('Physical speaker silence needs separate verification on this OS.');
-            await probe(executable, true);
+            await probe(executable, 'profile-sound-block');
         }
     } finally {
         if (module) command('pactl', ['unload-module', module]);
