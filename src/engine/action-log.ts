@@ -315,6 +315,7 @@ export class ActionLog {
             readonly env: NodeJS.ProcessEnv;
             readonly timeZone: () => string;
             readonly persist: ActionPersistence;
+            readonly beforeBegin?: (subject: ActionSubject, id: string) => Promise<string | undefined>;
             readonly onChange: () => void;
             readonly log: (text: string, level?: 'info' | 'warning' | 'error') => void;
             /** Delay before a failed record commit is retried. */
@@ -450,6 +451,8 @@ export class ActionLog {
             const estimate = this.estimate(input);
             if (estimate.problem) return { text: estimate.problem, isError: true };
             const id = typeof input.id === 'string' ? input.id.trim() : '';
+            const blocker = await this.options.beforeBegin?.(subject, id);
+            if (blocker) return { text: blocker, isError: true };
             if (id) {
                 const known = await this.intent(id) ?? await this.restoreCard(id, subject);
                 if (!known) return { text: `No external action ${id} is known here. Omit id to begin a new action.`, isError: true };

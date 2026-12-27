@@ -8,7 +8,7 @@ import { Mutex } from '../common/mutex.js';
 import { normalizeAgentName } from '../book/references.js';
 import { nameKeyPath } from '../tasks/identity.js';
 import type { ThinkingLevel } from '../project/config.js';
-import { BROWSER_HANDOFF_WAIT, WALLET_WAIT } from '../tasks/eligibility.js';
+import { BROWSER_HANDOFF_WAIT, DECISION_WAIT, WALLET_WAIT } from '../tasks/eligibility.js';
 
 /**
  * Phases of the active task's lifecycle, persisted for recovery.
@@ -199,6 +199,8 @@ export type ActiveRecord = {
     /** Result commit. */
     readonly commitSha?: string;
     /** Chat waiting for the user's reply (agent-authored question of this task). */
+    /** Decision Books that must settle before this run resumes. */
+    readonly waitingDecisions?: readonly string[];
     readonly waitingChat?: string;
     /** The calling message's 1-based position. Unlike awaitedMessages, unrelated replies do not move it. */
     readonly waitingChatMessage?: number;
@@ -294,7 +296,7 @@ export function parkedReadiness(records: readonly ActiveRecord[]): { readonly aw
             // A scheduled automatic recheck needs no reply: it is recovery the engine performs by itself.
             integrations.set(key, `Failed: ${record.recovery.cause} Automatic recheck ${record.recovery.rounds} is due ${record.recovery.nextAt} (sooner when its source, tools or check change); no reply is needed.`);
         } else if (record.waitingBrowser && record.phase === 'awaiting-user') awaitingUser.set(key, BROWSER_HANDOFF_WAIT);
-        else awaitingUser.set(key, record.waitingWallet && record.phase === 'awaiting-user' ? WALLET_WAIT : (record.waitingChat ?? record.recoveryChat ?? 'checkpoint'));
+        else awaitingUser.set(key, record.waitingDecisions?.length && record.phase === 'awaiting-user' ? DECISION_WAIT : record.waitingWallet && record.phase === 'awaiting-user' ? WALLET_WAIT : (record.waitingChat ?? record.recoveryChat ?? 'checkpoint'));
     }
     return { awaitingUser, integrations, prerequisites };
 }

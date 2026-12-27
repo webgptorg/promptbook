@@ -117,7 +117,7 @@ export type TaskPromptInput = {
     /** Project check command. */
     readonly check?: string;
     /** Whether the ptbk MCP tools are available. */
-    readonly tools: { readonly integrations?: boolean; readonly team: boolean; readonly askUser: boolean; readonly browser: boolean; readonly browserHandoff?: boolean; readonly computer?: boolean; readonly claimFiles?: boolean; readonly wallet?: boolean; readonly actions?: boolean; readonly prerequisite?: boolean };
+    readonly tools: { readonly integrations?: boolean; readonly team: boolean; readonly askUser: boolean; readonly browser: boolean; readonly browserHandoff?: boolean; readonly computer?: boolean; readonly claimFiles?: boolean; readonly wallet?: boolean; readonly actions?: boolean; readonly prerequisite?: boolean; readonly decisions?: boolean };
     /** External actions this task already recorded or left unresolved (reconcile before repeating). */
     readonly actions?: string;
     /** Feedback from the previous attempt (repair). */
@@ -225,6 +225,7 @@ export function buildTaskPrompt(input: TaskPromptInput): string {
     rules.push(
         'For technical tool failures, diagnose the cause, try bounded non-disruptive recovery and continue independent work. Verify the outcome of any interrupted operation before repeating an action that may already have taken effect. Ask the user only for a concrete action or decision that genuinely requires them, and explain the recovery already attempted.',
     );
+    if (input.tools.decisions) parts.push('## Decisions\n\nCall request_decision for a material choice that requires human judgment or authority, not for ordinary conversation or credentials. Provide TLDR, full context, alternatives, recommendation and impact using the external-action methodology. Stop the dependent work and end the turn with waiting-for-user if the tool returns a pending decision. Independent tasks may continue. If an explicit low-impact precedent is returned, follow it only within existing authority. Never edit Decision Books to fabricate human answers.');
     if (input.tools.askUser) {
         rules.push(
             `Only when you are genuinely blocked on something you cannot safely resolve (required login/2FA, missing authority, a consequential ambiguity the task does not settle), call the \`ask_user\` tool with the minimal question, the \`reason\` and what you \`attempted\` (optionally with \`choices\`), then end your turn with status \`waiting-for-user\`. Do not wait for the answer inside your turn; the task resumes automatically with the answer. Promptbook posts your question in the chat as an explicit \`+@User\` ping under your name; asking the same unanswered question again does not alert the human again.`,

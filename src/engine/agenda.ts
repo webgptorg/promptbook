@@ -28,6 +28,7 @@ import { validateAttachments } from '../chats/store.js';
 import { materializeAttachments } from '../ui/attachments.js';
 import type { TaskInventoryItem } from '../tasks/views.js';
 import { readAtHead, agentSubject, anyPathChanged, commitPaths, git, inspectGit, prefixedSubject, stageableFiles } from '../project/git.js';
+import { DecisionStore, type Decision, type DecisionActor, type DecisionMutation } from '../decisions/store.js';
 import { ActionLog } from './action-log.js';
 import type { MethodologyEvidence } from './knowledge.js';
 import { appendBrief, findBrief, projectBriefDigest, readLatestBrief, REPORT_AUTHOR, REPORT_FILE, REPORT_NAME, REPORT_REFERENCE, type ReportView } from './report.js';
@@ -66,7 +67,7 @@ import { HarnessSessions, sessionConnection, type SessionClientLaunch, type Sess
 import { isOutstandingReceipt, receiptLine, TaskControlStore, type TaskControlOperation, type TaskControlOrigin, type TaskControlOutcome, type TaskStatusView } from './task-control.js';
 import { originalRoutingModel, readTaskBook } from '../tasks/book-task.js';
 import { discoveryNextAt, discoveryOutcome, discoverySchedule, goalDiscoveryPolicy } from './goal-discovery.js';
-import { BROWSER_HANDOFF_WAIT, WALLET_WAIT, evaluateQueue, isUnfinished, selectCandidates, type EvaluatedTask, type RouteCheck, type SelectedTask } from '../tasks/eligibility.js';
+import { BROWSER_HANDOFF_WAIT, DECISION_WAIT, WALLET_WAIT, evaluateQueue, isUnfinished, selectCandidates, type EvaluatedTask, type RouteCheck, type SelectedTask } from '../tasks/eligibility.js';
 import { FairDispatch } from '../tasks/fair-dispatch.js';
 import { setMarkdownControl } from '../tasks/markdown.js';
 import { isRecurring, nameKey, type Task } from '../tasks/model.js';
@@ -627,6 +628,8 @@ export class Agenda {
     public readonly integrations: ProjectIntegrationService;
     /** Durable audit of external task actions (`actions/<task-file-basename>/`), independent of traces. */
     public readonly actions: ActionLog;
+    public readonly decisions: DecisionStore;
+    private decisionInventory: readonly Decision[] = [];
     /** The engine-owned self-update system task (low priority; it runs only when this engine has free hands). */
     private readonly updater: EngineUpdater;
     /** Ordinary dispatch ages separately from the exclusive maintenance boundary. */
@@ -725,7 +728,24 @@ export class Agenda {
             ...(Number(options.env.PTBK_DESKTOP_FILES_QUIET_MS) > 0 ? { quietMs: Number(options.env.PTBK_DESKTOP_FILES_QUIET_MS) } : {}),
             ...(Number(options.env.PTBK_DESKTOP_FILES_MAX_AGE_MS) > 0 ? { maxAgeMs: Number(options.env.PTBK_DESKTOP_FILES_MAX_AGE_MS) } : {}),
         });
+        this.decisions = new DecisionStore({
+            root: options.project.root,
+            reserve: path => this.authoredPaths.add(resolve(options.project.root, path)),
+            persist: async (path, name) => {
+                const absolute = resolve(options.project.root, path);
+                if (this.settings && this.repositoryRoot && this.commitMode) {
+                    try { await this.commitAuthoring([absolute], 'Decision - ' + name, { 'Decision-Name': name }); this.authoredPaths.delete(absolute); }
+                    catch (error) { this.log('Decision saved locally; Git persistence failed: ' + String(error), 'warning'); await this.state.addOwnedUncommitted({ [path]: null }); }
+                } else await this.state.addOwnedUncommitted({ [path]: null });
+                this.decisionInventory = await this.decisions.list(); this.touch(); this.wake();
+            },
+            changed: () => { this.touch(); this.wake(); },
+            linkChat: async (chat, decision) => {
+                await this.chats.annotate(chat,{ links:[formatAgentReference(decision)] },{trailers:{'Decision-Name':decision}});
+            },
+        });
         this.actions = new ActionLog({
+            beforeBegin: (subject, id) => this.decisions.actionBlocker(subject.taskName, id),
             project: options.project,
             env: options.env,
             timeZone: () => (this.settings ? this.timeZone : 'UTC'),
@@ -1892,6 +1912,11 @@ export class Agenda {
     // ── Chats (shared by terminal, browser, API and `ptbk answer`) ─────────────
 
     /** Chats whose agent waits for the user. */
+    /** Human-only edit through a trusted application or local control boundary. */
+    public async mutateDecision(input: DecisionMutation, actor: DecisionActor): Promise<Decision> {
+        return await this.decisions.mutate(input, actor);
+    }
+
     private waitingChats(): ChatSummary[] {
         return this.chatSummaries.filter((chat) => chat.status === 'waiting-for-user' && chat.humanFacing);
     }
@@ -2121,7 +2146,18 @@ export class Agenda {
      * Appends the user's message to a chat (one commit). A valid answer lets the waiting task resume; any other
      * message is a conversation turn the chat's agent replies to.
      */
-    public async chatSend(name: string, text: string, options: { readonly expected?: number; readonly via?: string; readonly segments?: readonly ComposedSegment[] } = {}): Promise<ChatWrite> {
+    public async chatSend(name: string, text: string, options: { readonly expected?: number; readonly via?: string; readonly segments?: readonly ComposedSegment[]; readonly decisionActor?: DecisionActor } = {}): Promise<ChatWrite> {
+        // Only a deliberate, exact response in a linked chat may be applied. Never infer approval from chat prose.
+        const decisionCommand = /^\/decision\s+\{([^{}]+)\}\s+([\s\S]+)$/.exec(text.trim());
+        if (decisionCommand && options.decisionActor) {
+            const item = await this.decisions.get(decisionCommand[1]!);
+            if (!item || !item.chats.some(chat => nameKey(chat) === nameKey(name))) throw new PtbkError('Decision is not linked to this chat.', {kind:'usage'});
+            if (item.status !== 'pending') throw new PtbkError('Decision is already settled; revise it in Decisions.', {kind:'conflict'});
+            const answer = decisionCommand[2]!.trim();
+            const keys = answer.split(',').map(key => key.trim());
+            const choices = keys.every(key => item.options.some(option => option.key === key)) ? keys : undefined;
+            await this.mutateDecision({name:item.name,revision:item.revision,kind:'answer',...(choices?{choices}:{answer}),future:true}, {...options.decisionActor,via:'chat'});
+        }
         const { written, needsReply, replyAgent, replyAgents, waitingTask, answered } = await appendUserMessage(this.chats, this.state, name, text, { expected: options.expected, segments: options.segments, catalog: this.catalog });
         this.log(`Message in {${written.chat.name}}${options.via ? ` via ${options.via}` : ''}${answered && waitingTask ? ` answers ${questionAuthor(waitingTask)}'s question of "${waitingTask.taskTitle}"` : ''}${written.commit ? ` (${written.commit.slice(0, 8)})` : ''}.`);
         await this.refreshChats();
@@ -2161,6 +2197,7 @@ export class Agenda {
                 notify: async (input) => await this.taskNotify(input),
             },
             createTask: async (input) => await this.createChatTask(input),
+            decisionTool: (agent, chat) => this.decisions.tool({ agent, chat }, () => undefined),
             inviteAgent: async (input) => await this.chatInvite(input.chat, input.agent),
             scheduleLearning: async (input) => await this.scheduleChatLearning(input),
             establishedExecution: async (chat) => [...(await this.state.readActiveRecords()), ...(await this.state.readParked())].find((record) => record.waitingChat === chat || record.recoveryChat === chat)?.routing,
@@ -3070,6 +3107,7 @@ export class Agenda {
             ...this.queueWithSystemTasks(),
             // System task runs share the results feed with ordinary outcomes (newest first, same bound).
             results: { completed: this.completed, failed: this.failed, recent: [...this.recentResults, ...this.updater.resultViews()].sort((a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt)).slice(0, 20) },
+            decisions: { pending: this.decisionInventory.filter(item => item.status === 'pending').length, items: this.decisionInventory.map(({name,status,summary,impact,agents}) => ({name,status,summary:summary.slice(0,1000),impact,agents})) },
             chats: { waiting: this.waitingChats(), unread: this.chatSummaries.reduce((sum, chat) => sum + chat.unread, 0), total: this.chatSummaries.length, recent: this.chatSummaries.slice(0, 30), replying: [...this.liveReplies.keys()], voice: (this.voiceCallsInstance?.live() ?? []).map((call) => call.chat), rechecks: this.chatRecheckViews(), pings: this.chatPings() },
             blockers: this.blockers,
             errors: this.errors.slice(-10),
@@ -3713,7 +3751,7 @@ export class Agenda {
                 const task = queue.tasks.find(candidate => !candidate.shadowedBy && candidate.key === (record.taskKey || nameKey(record.taskTitle)));
                 if (!task || (await this.resumeRoute(task, record.handover?.agent ?? task.routing.agent ?? record.routing.agent, record)).kind !== 'routable') continue;
             }
-            if (record.phase === 'awaiting-user' && ((record.waitingChat && !(await this.chatReplyOf(record.waitingChat, record.awaitedMessages, undefined, record.answerMessage)).answered) || (this.walletPending(record) || this.browserHandoffPending(record)))) {
+            if (record.phase === 'awaiting-user' && ((record.waitingDecisions?.length && !(await this.decisions.settled(record.waitingDecisions))) || (record.waitingChat && !(await this.chatReplyOf(record.waitingChat, record.awaitedMessages, undefined, record.answerMessage)).answered) || (this.walletPending(record) || this.browserHandoffPending(record)))) {
                 await this.checkpoint(record);
                 changed = true;
                 continue;
@@ -3849,6 +3887,11 @@ export class Agenda {
         const parkedRecords = await this.state.readParked();
         this.waitingWork = parkedRecords.length;
         const { awaitingUser, integrations, prerequisites } = parkedReadiness(parkedRecords);
+        this.decisionInventory = await this.decisions.list();
+        for (const decision of this.decisionInventory) if (decision.status === 'pending') for (const task of decision.tasks) {
+            const key = nameKey(task);
+            if (!awaitingUser.has(key)) awaitingUser.set(key, DECISION_WAIT);
+        }
         const legacyQuestions = parkedRecords.some((record) => record.phase === 'awaiting-user' && record.waitingChat && record.waitingChatMessage === undefined)
             ? new Set((await this.chats.outstandingRequests().catch(() => [])).map(({ id }) => id))
             : new Set<string>();
@@ -3916,7 +3959,7 @@ export class Agenda {
                 ...(task.purpose ? { purpose: task.purpose } : {}),
                 ...(agent && isCoreAgent(agent) ? { core: true } : {}),
                 ...(waitingFor ? { waitingFor } : {}),
-                ...(readiness.kind === 'awaiting-user' && readiness.chat !== 'checkpoint' && readiness.chat !== WALLET_WAIT && readiness.chat !== BROWSER_HANDOFF_WAIT ? { waitingChat: readiness.chat } : {}),
+                ...(readiness.kind === 'awaiting-user' && readiness.chat !== 'checkpoint' && readiness.chat !== WALLET_WAIT && readiness.chat !== BROWSER_HANDOFF_WAIT && readiness.chat !== DECISION_WAIT ? { waitingChat: readiness.chat } : {}),
             } satisfies TaskInventoryItem;
         });
         this.queueTotal = evaluated.filter((item) => item.readiness.kind !== 'done' && item.readiness.kind !== 'retired' && item.readiness.kind !== 'cancelled').length;
@@ -3944,7 +3987,7 @@ export class Agenda {
                     // What an awaiting task waits for (its attention is that request's, never a second occurrence).
                     ...(waitingFor ? { waitingFor } : {}),
                     ...(item.readiness.kind === 'awaiting-user' && item.readiness.chat === WALLET_WAIT ? { waitingWallet: true as const } : {}),
-                    ...(item.readiness.kind === 'awaiting-user' && item.readiness.chat !== 'checkpoint' && item.readiness.chat !== WALLET_WAIT && item.readiness.chat !== BROWSER_HANDOFF_WAIT ? { waitingChat: item.readiness.chat } : {}),
+                    ...(item.readiness.kind === 'awaiting-user' && item.readiness.chat !== 'checkpoint' && item.readiness.chat !== WALLET_WAIT && item.readiness.chat !== BROWSER_HANDOFF_WAIT && item.readiness.chat !== DECISION_WAIT ? { waitingChat: item.readiness.chat } : {}),
                 };
             });
         this.touch();
@@ -4258,7 +4301,12 @@ export class Agenda {
                 gitLock: (action) => this.gitMutex.run(action),
                 // Engine-authored files and every file another run owns are never attributed to this run.
                 excludedPaths: () => new Set([...this.authoredPaths, ...this.ownership.heldByOthers(unit.owner)]),
+                decisionContext: agent => this.decisions.contextFor(agent, task.title),
+                decisionBlockers: () => this.decisions.blocking(task.title),
+                decisionSettled: names => this.decisions.settled(names),
+                decisionFeedback: names => this.decisions.feedback(names),
                 extraTools: (context) => [
+                    this.decisions.tool({ agent: context.agent, task: task.title, chat: chatOriginOf(task.origin), methodology: JSON.stringify(context.methodology) }, context.onDecisionWait),
                     ...this.integrations.tools({ ...context, task: task.source.relativePath }),
                     // External mutations are recorded durably by the engine, whatever trace policy applies.
                     ...this.actions.tools({ taskName: task.title, source: task.source.relativePath, occurrence: context.occurrence, agent: context.agent, attempt: context.attempt, trace: context.trace.relativeDirectory, ...(context.methodology ? { methodology: context.methodology } : {}) }, { session: () => (unit.owner ? this.sessions.byKey(`task:${unit.owner}`)?.handle : undefined) }),
@@ -4298,6 +4346,7 @@ export class Agenda {
     /** Starts the selected task (or its Router prerequisite) inside its unit. */
     private async startTask(next: SelectedTask, unit: WorkUnit, allowDefaultAssignment = false): Promise<void> {
         const task = next.task;
+        if ((await this.decisions.blocking(task.title)).length) return;
         if (next.readiness.kind === 'needs-assignment') {
             await this.assign(task, next.rank, unit);
             return;
@@ -4963,6 +5012,7 @@ export class Agenda {
                 if (record && await this.checkpoint(record)) this.options.browserHandoffs?.parked(outcome.id);
                 break;
             }
+            case 'awaiting-decision':
             case 'awaiting-wallet':
             case 'awaiting-task': {
                 const record = await this.state.readActive(item.runId);
@@ -5068,6 +5118,7 @@ export class Agenda {
             case 'awaiting-browser':
                 this.sessions.waiting(key, 'Waiting for the user to resolve the browser handoff.');
                 break;
+            case 'awaiting-decision':
             case 'awaiting-wallet':
             case 'awaiting-task':
             case 'quota':
@@ -5121,6 +5172,9 @@ export class Agenda {
     private async continueActive(initialRecord: ActiveRecord, unit: WorkUnit): Promise<void> {
         let record = initialRecord;
         unit.owner = record.runId;
+        if (record.waitingDecisions?.length && !(await this.decisions.settled(record.waitingDecisions))) { await this.checkpoint(record); return; }
+        const decisionBlockers = await this.decisions.blocking(record.taskTitle);
+        if (decisionBlockers.length) { await this.checkpoint({ ...record, phase: 'awaiting-user', waitingDecisions: decisionBlockers }); return; }
         if (record.phase === 'awaiting-user' && record.waitingChat) {
             const reply = await this.chatReplyOf(record.waitingChat, record.awaitedMessages, undefined, record.answerMessage);
             if (!reply.answered) {
@@ -6391,6 +6445,8 @@ export class Agenda {
         const until =
             record.phase === 'awaiting-task'
                 ? `its prerequisite ${(record.waitingTasks ?? []).map((name) => `{${name}}`).join(', ')} is completed (no reply is needed)`
+                : record.waitingDecisions?.length
+                  ? 'the decisions ' + record.waitingDecisions.join(', ') + ' are settled'
                 : record.waitingBrowser
                   ? 'the browser handoff is resolved explicitly'
                   : record.waitingWallet
@@ -6474,6 +6530,8 @@ export class Agenda {
                 this.log(`Resuming "${record.taskTitle}": its prerequisite ${(record.waitingTasks ?? []).map((name) => `{${name}}`).join(', ')} is settled.`);
                 return true;
             }
+            if (record.waitingDecisions?.length && !(await this.decisions.settled(record.waitingDecisions))) continue;
+            if ((await this.decisions.blocking(record.taskTitle)).length) continue;
             const chat = record.phase === 'awaiting-user' ? record.waitingChat : record.recoveryChat;
             if (chat && !(await this.chatReplyOf(chat, record.awaitedMessages, record.phase === 'failed' ? RECOVERY_CHOICES : undefined, record.answerMessage)).answered) continue;
             if (this.walletPending(record) || this.browserHandoffPending(record)) continue;

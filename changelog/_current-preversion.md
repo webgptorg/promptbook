@@ -1,3 +1,5 @@
+- Introduce Decision Books, an engine-owned inbox of human choices with impact, append-only attribution, project references, scoped task checkpoints and a CLI/App review surface.
+
 - Show provider-reported account usage, credits and reset times in each harness detail in the Console and compatible App Settings. Refresh without inference; unavailable and stale data are explicit and routing is unchanged.
 
 - Report only project-authored agents towards licensing via a separate signed specialist count, excluding core roles and Expert while preserving total inventory and compatibility with older dashboards.

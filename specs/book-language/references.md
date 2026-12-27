@@ -1,10 +1,10 @@
-# One resolver for agent, task and chat names
+# One resolver for agent, task, chat and decision names
 
 [Book language](_index.md) · [Project model](../concepts/project-model.md)
 
 ## Name is identity
 
-Agents, tasks and chats use the **same** reference forms and normalization. There are exactly two forms, and they mean the same thing:
+Agents, tasks, chats and decisions use the **same** reference forms and normalization. There are exactly two forms, and they mean the same thing:
 
 - **`@Name`** for a one-word name without spaces: `@Adam`, `@Paul`, `@Developer`.
 - **`{Name}`**, single braces, for any name and required for a multiword name: `{Adam}`, `{Paul Smith}`, `{Frontend Developer}`, `{Discuss CSV export}`.
@@ -15,7 +15,7 @@ Double braces are **not** a reference form. `{{Frontend Developer}}` neither res
 
 Compare normalized names by removing differences in case, diacritics and separator spelling (spaces, underscores, hyphens and equivalent word boundaries). `{Čeněk}`, `@Cenek` and `{c e n e k}` have the same logical name; likewise `{Frontend Developer}`, `{FrontendDeveloper}`, `{frontend     Developer}`, `{Frontend_Developer}`, `{-Fronténd Developer}` and `@FrontendDeveloper` all name the same agent. Normalization is **exact comparison after canonicalization**, not fuzzy or semantic name matching. Retain the declared display spelling in user interfaces and files.
 
-There is **no separate TASK ID, CHAT ID or AGENT ID**. The logical key comes from the name content of the opening AGENT, TASK or CHAT commitment, excluding that keyword, regardless of basename or extension. The kind is not added as another name namespace: an agent and task with the same normalized name still compete under the shared resolver. Changing the declared name changes reference identity and requires explicit reconciliation of affected links and historical evidence; moving the file without renaming does not. Preserve actual Git provenance, attempts and occurrences without manufacturing an opaque entity ID.
+There is **no separate TASK ID, CHAT ID, DECISION ID or AGENT ID**. The logical key comes from the name content of the opening AGENT, TASK, CHAT or DECISION commitment, excluding that keyword, regardless of basename or extension. The kind is not added as another name namespace: an agent and task with the same normalized name still compete under the shared resolver. Changing the declared name changes reference identity and requires explicit reconciliation of affected links and historical evidence; moving the file without renaming does not. Preserve actual Git provenance, attempts and occurrences without manufacturing an opaque entity ID.
 
 Automatically created task/chat names follow [generated-name policy](../cli/generated-names.md). Their date/time text and any discriminator are ordinary parts of the full name: normalize them with everything else, never strip them or match only the descriptive title. Reference the final persisted name rather than guessing a filename or the pre-disambiguation proposal. Existing valid names without dates remain valid and are not renamed during lookup.
 
@@ -25,7 +25,7 @@ Resolve a name in the selected project directory, not another current directory,
 
 1. **Is it a built-in reference?** `@Void`/`@Null` (also legacy `0`), `@Expert` and `@User` resolve to [system agents](../agents/system-agents.md). `@Manual` and `@Specs` resolve to engine-owned knowledge in [IMPORT](commitments/import.md) and [KNOWLEDGE](commitments/knowledge.md). The equivalent brace forms work for all built-ins. [`LANGUAGE {Project language}`](commitments/language.md) is a contextual engine value and does not reserve a name in the shared Book namespace.
 2. **The `agents/` folder:** every Book in the agents directory (`paths.agents`, `agents/` by default), recursively, including hidden supporting definitions such as `agents/.core/`. Shallow before deep, then by stable lexical path.
-3. **The rest of the project not ignored by Git:** `tasks/`, `chats/` and every other location. Shallow before deep (depth below `tasks/` or `chats/` for Books inside them, otherwise below the project root), then `tasks/`, `chats/`, other locations, then stable lexical path.
+3. **The rest of the project not ignored by Git:** `tasks/`, `chats/`, `decisions/` and every other location. Shallow before deep (depth below `tasks/`, `chats/` or `decisions/` for Books inside them, otherwise below the project root), then `tasks/`, `chats/`, `decisions/`, other locations, then stable lexical path.
 4. **Git-ignored project content:** only after both nonignored tiers, search eligible ignored `.book` definitions, including generated artifacts and `node_modules`, with the same depth, folder and path order.
 
 Never let exact surface spelling alter that rank. An agents-folder Book therefore wins over a same-named Book anywhere else, however shallow, and any nonignored Book wins over ignored content.

@@ -1,4 +1,5 @@
 import type { ComposedSegment } from '../ui/composer.js';
+import { userInfo } from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { PtbkError, errorMessage } from '../common/errors.js';
 import { parseSettingValue, SETTING_SPEC_BY_KEY } from '../project/config.js';
@@ -287,7 +288,7 @@ export async function applyChatAction(agenda: Agenda, method: string, params: Re
         }
         case 'chat-send': {
             const expected = typeof params.expected === 'number' ? params.expected : undefined;
-            const written = await agenda.chatSend(text('name'), text('text'), { expected, via, segments });
+            const written = await agenda.chatSend(text('name'), text('text'), { expected, via, segments, ...(options.trusted ? { decisionActor: {id:'os:'+userInfo().username,name:userInfo().username,via:'cli' as const} } : {}) });
             return { name: written.chat.name, path: written.relativePath, commit: written.commit, persistence: written.persistence, messages: written.chat.messages.length, status: written.chat.status };
         }
         default:

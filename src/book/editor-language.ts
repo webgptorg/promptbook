@@ -68,7 +68,7 @@ export function referencesIn(source: string, includeIntegrations = false) {
 /** The declared entity name, with offsets in the original editor text (including a possible BOM and CRLF). */
 export function declarationIn(source: string): AgentReference | undefined {
     const document = parseBook(source);
-    if (!['agent', 'task', 'chat'].includes(document.kind) || !document.name) return;
+    if (!['agent', 'task', 'chat', 'decision'].includes(document.kind) || !document.name) return;
     const lines = source.split('\n');
     const line = lines[document.headerLine]!;
     const opening = matchCommitmentKeyword(line.replace(/^\uFEFF/, ''))!;
