@@ -44,7 +44,9 @@ async function drive(pty, receipt) {
         await rendered(/second-fixture-tool/);
         // Tools has two list items immediately below the common two-line header, context, and upper rule.
         click(5, 6);
-        await rendered(/Tools › second-fixture-tool/);
+        assert.match(await rendered(/Fixture quota: 25% used/), /Tools › second-fixture-tool/);
+        child.write('r');
+        await rendered(/Fixture quota: 42% used/);
 
         // The full page legend is on the last row before the shared project footer. Back is placed first.
         click(rows - 2, 2);
