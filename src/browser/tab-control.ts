@@ -460,10 +460,10 @@ export class TabControlSession {
     /** Reserve one direct child using the same profile-wide exclusion as the original sign-in tab. */
     public async openSignInPopup(target: string): Promise<TabControlSession> {
         if (!(await this.signInPopups()).some(popup => popup.targetId === target)) throw new PtbkError('The sign-in popup closed.', {kind: 'not-found'});
-        const popup = await TabControlSession.open({browser:this.browser, target, purpose:'browse', host:this.host});
+        const popup = await TabControlSession.open({browser:this.browser, target, purpose:'browse', host:this.host, ...(this.purpose === 'browse' && this.wallet ? {wallet: this.wallet} : {})});
         if (this.wallet && popup.sessionId) {
             popup.reportAccount = (origin, account) => this.noteProviderAccount(origin, account);
-            await popup.installEvidence(popup.sessionId);
+            if (!popup.wallet) await popup.installEvidence(popup.sessionId);
         }
         return popup;
     }
@@ -512,6 +512,21 @@ export class TabControlSession {
     private async remoteHistory(): Promise<NavigationHistory | undefined> {
         if (!this.sessionId || this.over) return undefined;
         return (await this.link.send('Page.getNavigationHistory', {}, this.sessionId).catch(() => undefined)) as NavigationHistory | undefined;
+    }
+
+    /** The actual document origin, never an address reported by the viewer. */
+    public async manualCurrentOrigin(grant: string): Promise<string | undefined> {
+        this.require(grant);
+        return (await this.remoteDocument())?.origin;
+    }
+
+    /** Only the current and adjacent history origins, for the manual navigation check. @private browser tab control */
+    public async manualNavigationOrigins(grant: string): Promise<string[]> {
+        this.require(grant);
+        const history = await this.remoteHistory();
+        if (!history) return [];
+        return history.entries.slice(Math.max(0, history.currentIndex - 1), history.currentIndex + 2)
+            .flatMap(entry => URL.canParse(entry.url) ? [new URL(entry.url).origin] : []);
     }
 
     /** Whether the immediately adjacent history entry stays within this sign-in session's allowlist. */
@@ -638,7 +653,7 @@ export class TabControlSession {
             browser: this.browser.name,
             targetId: this.targetId,
             purpose: this.purpose,
-            ...(this.wallet?.record ? {record:this.wallet.record} : this.wallet ? { request: this.wallet.request, requestStep: this.wallet.step } : {}),
+            ...(this.wallet?.record ? {record:this.wallet.record} : this.wallet?.request ? { request: this.wallet.request, requestStep: this.wallet.step } : {}),
             ...(this.task ? { task: this.task } : {}),
             state: this.stateValue,
             viewer: this.viewer,
@@ -782,6 +797,11 @@ export class TabControlSession {
         if (!history?.entries?.length) return;
         const index = Math.min(history.entries.length - 1, Math.max(0, history.currentIndex ?? 0));
         const entry = history.entries[index]!;
+        if (this.purpose === 'browse' && entry.url && URL.canParse(entry.url)) {
+            const origin = new URL(entry.url).origin;
+            if (this.candidate && this.candidate.origin !== origin) this.candidate = undefined;
+            if (this.offer && this.offer.origin !== origin) this.offer = undefined;
+        }
         const next = { url: entry.url ?? this.url, title: entry.title ?? this.title, back: index > 0, forward: index < history.entries.length - 1 };
         if (next.url === this.url && next.title === this.title && next.back === this.canGoBack && next.forward === this.canGoForward) return;
         this.url = next.url;
@@ -827,7 +847,7 @@ export class TabControlSession {
     /** Periodic duties: the viewer lease and Wallet's sign-in detection. */
     private async tick(): Promise<void> {
         if (this.over) return;
-        if (this.wallet && !this.claimed && (Date.now() - Date.parse(this.startedAt) > 10 * 60_000 || this.wallet.settled?.())) {
+        if (this.purpose === 'wallet' && this.wallet && !this.claimed && (Date.now() - Date.parse(this.startedAt) > 10 * 60_000 || this.wallet.settled?.())) {
             await this.endUse();
             return;
         }
@@ -859,7 +879,7 @@ export class TabControlSession {
     private async detectSignIn(): Promise<void> {
         const wallet = this.wallet!;
         const scan = await this.scan();
-        if (!scan?.origin || !/^https?:/.test(scan.origin)) return;
+        if (!scan?.origin || !/^https?:/.test(scan.origin) || (this.purpose === 'browse' && scan.blank)) return;
         const related = (() => {
             try {
                 return serviceMatches(normalizeOrigin(scan.origin), wallet.origin);
@@ -885,6 +905,7 @@ export class TabControlSession {
         }
         // The offer appears only once the submitted credential is associated with a sign-in to its own service.
         if (!candidate || this.offer || !candidate.username || !serviceMatches(candidate.origin, scan.origin)) return;
+        if (this.purpose === 'browse' && (candidate.origin !== scan.origin || !/^https:/.test(scan.origin))) return;
         const decision = await wallet.offer(candidate).catch(() => undefined);
         if (this.candidate !== candidate || this.over) return;
         if (!decision || decision.kind === 'none') {
@@ -894,6 +915,42 @@ export class TabControlSession {
         }
         this.offer = { id: randomBytes(4).toString('hex'), kind: decision.kind, origin: normalizeOrigin(candidate.origin), account: decision.account, candidate, ...(decision.record ? { record: decision.record } : {}), ...(decision.revision ? { revision: decision.revision } : {}) };
         this.changed();
+    }
+
+    /** Fill a chosen stored login in the exact displayed document, without submitting or exporting its values. @private browser tab control */
+    public async fillManualLogin(grant: string, origin: string, username: string, password: string, current: () => boolean): Promise<boolean> {
+        const sessionId = this.sessionId;
+        if (this.purpose !== 'browse' || !sessionId || !this.authorized(grant) || this.stateValue !== 'controlled' || !current()) return false;
+        const doc = await this.remoteDocument();
+        if (!doc || doc.origin !== origin) return false;
+        const tree = await this.link.send('Page.getFrameTree', {}, sessionId) as { frameTree?: { frame?: { id?: string } } };
+        const frameId = tree.frameTree?.frame?.id;
+        if (!frameId) return false;
+        const world = await this.link.send('Page.createIsolatedWorld', { frameId, worldName: 'ptbk-manual-wallet-fill' }, sessionId);
+        if (!world.executionContextId || !current() || !this.authorized(grant)) return false;
+        const latest = await this.remoteDocument();
+        if (latest?.origin !== origin || latest.loader !== doc.loader || !current()) return false;
+        const expression = `(() => {
+            if (location.origin !== ${JSON.stringify(origin)}) return false;
+            const scan = ${loginFormScript()};
+            if (scan.captcha || scan.otp || !scan.password) return false;
+            const user = document.querySelector('[data-ptbk-wallet="username"]');
+            const pass = document.querySelector('[data-ptbk-wallet="password"]');
+            if (!(pass instanceof HTMLInputElement) || pass.type !== 'password' || pass.autocomplete === 'new-password' || !(user instanceof HTMLInputElement)) return false;
+            const set = (field, value) => {
+                if (!field) return;
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value);
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                field.dispatchEvent(new Event('change', { bubbles: true }));
+            };
+            set(user, ${JSON.stringify(username)});
+            set(pass, ${JSON.stringify(password)});
+            return true;
+        })()`;
+        try {
+            const result = await this.link.send('Runtime.evaluate', {expression, contextId: world.executionContextId, returnByValue: true }, sessionId);
+            return (result.result as { value?: boolean } | undefined)?.value === true;
+        } catch { return false; }
     }
 
     /**
@@ -1426,7 +1483,7 @@ export class TabControls {
      */
     public async open(input: { readonly browser: ProjectBrowser; readonly target?: string; readonly url?: string; readonly purpose: 'wallet' | 'browse' | 'handoff'; readonly wallet?: TabControlWallet; readonly taskKey?: string }): Promise<TabControlSession> {
         const wallet = input.wallet;
-        if (!wallet) return this.openTab(input);
+        if (!wallet || input.purpose === 'browse') return this.openTab(input);
         const key = wallet.record ? 'record:' + wallet.record : `request:${wallet.request}:${wallet.step ?? 0}`;
         const existing = [...this.sessions.values()].find(session => {
             if (session.over) return false;

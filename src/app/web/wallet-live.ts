@@ -5,13 +5,21 @@ import { acceptWebSocket, refuseUpgrade, type ServerWebSocket } from '../../comm
 import { api, type ContractResponse } from '../../vendor/app-platform.js';
 import { SIGN_IN_PROVIDERS, type RemoteTabNavigation, type TabControlSession } from '../../browser/tab-control.js';
 import type { Actor } from './access.js';
+import type { ManualBrowserPolicy } from './manual-browser-policy.js';
 import { computerCommand } from '../../computer/agent-tools.js';
 import { WalletDesktopFrameStale, type ComputerControl, type WalletDesktopAccess, type WalletDesktopBlocked } from '../../computer/session.js';
 import { agreeBrowserChannelVersion, clipboardReply, parseWalletLiveBrowserMessage, remoteInput, WALLET_LIVE_BROWSER_VERSION, type BrowserChannelVersion } from './wallet-live-browser.js';
 
 /** The wallet item selected by the owner, checked again by the host before reserving the tab. */
 export type WalletTarget = { kind: 'request'; id: string; step: number } | { kind: 'record'; id: string };
-type Binding = { origin: string; target: WalletTarget; tab: TabControlSession };
+type Binding = { origin: string; target?: WalletTarget; tab: TabControlSession; policy?: ManualBrowserPolicy };
+/** Engine-owned adapter for ordinary private tabs and trusted Wallet operations. @private App manual browser */
+export type ManualBrowserBackend = {
+    tools: () => readonly string[];
+    open: (browser: string, origin: string, url?: string) => Promise<Result>;
+    accounts: (origin: string) => readonly { id: string; account: string }[];
+    fill: (origin: string, id: string, fill: (username: string, password: string) => Promise<boolean>) => Promise<boolean>;
+};
 type Result = { kind: 'problem'; code: string } | { kind: 'open'; binding: Binding };
 /** Host adapter permits only the private native owner path and rechecks the exact Wallet object. */
 type DesktopHost = {
@@ -80,7 +88,7 @@ const permitted = (actor: Actor | undefined): actor is Actor =>
     actor.permissions.includes('browser.control') &&
     actor.permissions.includes('wallet.manage');
 /** The four implemented browser routes. The general browser feature stays independently negotiated. */
-export const walletLiveRoutes = new Set(['openBrowserSignIn', 'getBrowserSession', 'endBrowserSession', 'handBackBrowserTab']);
+export const walletLiveRoutes = new Set(['openBrowserSignIn', 'getBrowserSession', 'endBrowserSession', 'handBackBrowserTab', 'listManualBrowserTools', 'openManualBrowser', 'getManualBrowserWallet', 'actManualBrowserWallet']);
 /** Separately negotiated from both the old tab capability and the Wallet sign-in tab capability. @private Wallet */
 export const walletDesktopRoutes = new Set(['getWalletDesktop', 'startWalletDesktop', 'endWalletDesktop', 'getWalletDesktopFrame', 'sendWalletDesktopInput']);
 /** At most two minutes per freshly authorized takeover; no frame or input renews this absolute limit. */
@@ -92,6 +100,8 @@ const DESKTOP_IDLE_MS = 45_000;
 export class WalletLive {
     private entry?: Entry;
     private opening = false;
+    private readonly manual = new Map<string, Entry>();
+    private manualOpening = 0;
     private generation = 0;
 
     public constructor(
@@ -99,19 +109,26 @@ export class WalletLive {
         private readonly ownOrigin: (origin: string) => boolean,
         private readonly additionalProviders: ReadonlySet<string> = new Set(),
         private readonly desktopHost?: DesktopHost,
+        private readonly manualBackend?: ManualBrowserBackend,
     ) {}
 
     /** Separate engine capability; native host availability remains a per-lease runtime question. */
     public get hasDesktop(): boolean { return Boolean(this.desktopHost); }
 
     /** A Wallet session keeps its routes separate from ordinary task viewers. */
-    public owns(id: string): boolean { return this.entry?.id === id; }
+    public owns(id: string): boolean { return this.entry?.id === id || this.manual.has(id); }
+
+    /** New navigation capability is advertised only with the host adapter. */
+    public get hasManual(): boolean { return Boolean(this.manualBackend); }
+
+    /** Manual tabs keep an authenticated channel rather than an arbitrary ten-minute sign-in cap. */
+    private limit(e: Entry): number { return e.binding.policy ? 24 * 60 * 60_000 : api.MAX_BROWSER_TAB_SESSION_MS; }
 
     /** Public contract data contains only the currently permitted origin and opaque resource identities. */
     private resource(e: Entry) {
         return {
             id: e.id,
-            kind: 'sign-in',
+            kind: e.binding.policy ? 'manual' : 'sign-in',
             tabId: e.binding.tab.id,
             browser: e.binding.tab.view().browser,
             mode: 'controlling',
@@ -121,13 +138,96 @@ export class WalletLive {
             helpRequestId: null,
             openedAt: new Date(e.opened).toISOString(),
             attachBy: new Date(e.attachBy).toISOString(),
-            endsAt: new Date(e.opened + api.MAX_BROWSER_TAB_SESSION_MS).toISOString(),
+            endsAt: new Date(e.opened + this.limit(e)).toISOString(),
         };
+    }
+
+    /** A session owns one protected target and closes it on lease loss. */
+    private startEntry(actor: Actor, binding: Binding): Entry {
+        const now = Date.now();
+        const entry: Entry = { id: randomUUID(), owner: actor.sessionId, binding, grant: binding.tab.grant,
+            opened: now, attachBy: now + api.LIVE_SESSION_ATTACH_MS, busy: false, origin: binding.origin };
+        entry.timer = setInterval(() => {
+            const now = Date.now();
+            if (entry.desktop && !this.desktopCurrent(entry, entry.desktop)) void this.finishDesktop(entry).catch(() => undefined);
+            const end = now >= entry.opened + this.limit(entry) ? 'expired' :
+                !entry.socket && now >= entry.attachBy ? 'not-attached' : entry.binding.tab.over ? 'tab-closed' : undefined;
+            if (end) void this.finish(entry, end);
+            else if (!entry.binding.tab.authorized(entry.grant)) void this.finish(entry, 'revoked');
+        }, 500);
+        entry.timer.unref();
+        return entry;
+    }
+
+    /** Manual sessions are independent of Wallet requests and never visible to another actor/session. */
+    private async openManual(actor: Actor, input: { browser: string; origin: string; url?: string }, signal: AbortSignal): Promise<ContractResponse> {
+        if (!this.manualBackend) return problem('capability-not-supported');
+        if (!actor.stepUpFresh) return problem('step-up-required');
+        if (!this.manualBackend.tools().includes(input.browser)) return problem('not-found');
+        for (const [id, entry] of this.manual) if (entry.reason && !entry.finishing) this.manual.delete(id);
+        if (this.manual.size + this.manualOpening >= 8) return problem('browser-busy');
+        this.manualOpening++;
+        const generation = this.generation;
+        try {
+            const result = await this.manualBackend.open(input.browser, input.origin, input.url);
+            if (result.kind === 'problem') return problem(result.code);
+            if (signal.aborted || generation !== this.generation) {
+                await result.binding.tab.endUse();
+                return problem('unavailable');
+            }
+            const entry = this.startEntry(actor, result.binding);
+            this.manual.set(entry.id, entry);
+            return ok(this.resource(entry));
+        } finally { this.manualOpening--; }
+    }
+
+    /** No secret is ever part of this projection, and a blocked page has no account offers. */
+    private manualWallet(entry: Entry): unknown {
+        const tab = entry.popup ?? entry.binding.tab;
+        const origin = entry.origin && entry.binding.policy?.allowed(entry.origin) ? entry.origin : null;
+        const offer = tab.view().offer;
+        return { origin, accounts: origin ? this.manualBackend?.accounts(origin) ?? [] : [],
+            offer: offer && offer.origin === origin ? offer : null };
+    }
+
+    /** Explicit owner action, quiescing frames and input while the trusted Wallet fills the controlled tab. */
+    private async actManualWallet(entry: Entry, data: unknown, signal: AbortSignal): Promise<ContractResponse> {
+        if (entry.reason) return problem('browser-session-ended');
+        if (entry.busy || !entry.socket || !entry.authenticate) return problem('browser-busy');
+        const action = data as {kind: 'fill'; origin: string; recordId: string} | {kind: 'answer'; offerId: string; answer: 'yes' | 'no'};
+        const current = () => {
+            const actor = entry.authenticate?.();
+            return !signal.aborted && !entry.reason && permitted(actor) && actor.sessionId === entry.owner && actor.stepUpFresh;
+        };
+        entry.busy = true;
+        entry.invalidateFrames?.();
+        try {
+            await entry.tabFrame;
+            await entry.tabInput;
+            if (!current()) return problem('step-up-required');
+            const tab = entry.popup ?? entry.binding.tab;
+            const grant = entry.popup ? entry.popupGrant! : entry.grant;
+            if (!entry.origin || !(await entry.binding.policy?.check(entry.origin)) || await tab.manualCurrentOrigin(grant) !== entry.origin || !current()) return problem('browser-origin-refused');
+            if (action.kind === 'fill') {
+                if (action.origin !== entry.origin || !this.manualBackend) return problem('browser-origin-refused');
+                const filled = await this.manualBackend.fill(action.origin, action.recordId,
+                    (username, password) => tab.fillManualLogin(grant, action.origin, username, password, current));
+                if (!filled) return problem('unavailable');
+            } else {
+                const offer = tab.view().offer;
+                if (!offer || offer.id !== action.offerId || offer.origin !== entry.origin) return problem('browser-origin-refused');
+                const result = await tab.answerOffer(action.offerId, action.answer);
+                if (result.startsWith('The password was not saved:')) return problem('unavailable');
+            }
+            return ok(this.manualWallet(entry));
+        } finally { entry.busy = false; }
     }
 
     /** This is called after the contract's body, route permissions, CSRF and passkey step-up checks. */
     public async route(id: string, actor: Actor, params: Readonly<Record<string, unknown>>, data: unknown, signal: AbortSignal = new AbortController().signal): Promise<ContractResponse> {
         if (!permitted(actor)) return problem('forbidden');
+        if (id === 'listManualBrowserTools') return this.manualBackend ? ok({ items: this.manualBackend.tools().slice(0, 100) }) : problem('capability-not-supported');
+        if (id === 'openManualBrowser') return this.openManual(actor, data as {browser: string; origin: string; url?: string}, signal);
         if (id === 'openBrowserSignIn') {
             const input = data as { origin: string; browser: string | null; wallet?: WalletTarget };
             if (!actor.stepUpFresh) return problem('step-up-required');
@@ -142,42 +242,21 @@ export class WalletLive {
                     await result.binding.tab.endUse();
                     return problem('unavailable');
                 }
-                const now = Date.now();
-                const entry: Entry = {
-                    id: randomUUID(),
-                    owner: actor.sessionId,
-                    binding: result.binding,
-                    grant: result.binding.tab.grant,
-                    opened: now,
-                    attachBy: now + api.LIVE_SESSION_ATTACH_MS,
-                    busy: false,
-                    origin: input.origin,
-                };
+                const entry = this.startEntry(actor, result.binding);
                 this.entry = entry;
-                // No inactivity limit while the App is attached: reading a code from a mailbox or approving on a phone
-                // takes longer than any useful one, and closing the tab would throw the started sign-in away.
-                entry.timer = setInterval(() => {
-                    const now = Date.now();
-                    if (entry.desktop && !this.desktopCurrent(entry, entry.desktop)) void this.finishDesktop(entry).catch(() => undefined);
-                    const end =
-                        now >= entry.opened + api.MAX_BROWSER_TAB_SESSION_MS
-                            ? 'expired'
-                            : !entry.socket && now >= entry.attachBy
-                              ? 'not-attached'
-                              : entry.binding.tab.over
-                                ? 'tab-closed'
-                                : undefined;
-                    if (end) void this.finish(entry, end);
-                    else if (!entry.binding.tab.authorized(entry.grant)) void this.finish(entry, 'revoked');
-                }, 500);
-                entry.timer.unref();
                 return ok(this.resource(entry));
             } finally {
                 this.opening = false;
             }
         }
-        const entry = this.entry;
+        const entry = this.manual.get(String(params.sessionId)) ?? this.entry;
         if (!entry || entry.owner !== actor.sessionId || entry.id !== params.sessionId) return problem('not-found');
+        if (entry.binding.policy) {
+            if (id === 'getBrowserSession' && !entry.reason && !entry.socket) entry.attachBy = Date.now() + api.LIVE_SESSION_ATTACH_MS;
+            if (id === 'getManualBrowserWallet') return entry.reason ? problem('browser-session-ended') : ok(this.manualWallet(entry));
+            if (id === 'actManualBrowserWallet') return this.actManualWallet(entry, data, signal);
+            if (id === 'handBackBrowserTab') return problem('browser-session-ended');
+        } else if (id === 'getManualBrowserWallet' || id === 'actManualBrowserWallet') return problem('not-found');
         if (walletDesktopRoutes.has(id)) return this.desktopRoute(id, entry, actor, params, data, signal);
         if (id === 'handBackBrowserTab' && !entry.reason) {
             if (entry.busy || entry.desktop) return problem('browser-busy');
@@ -201,7 +280,7 @@ export class WalletLive {
         if (e.desktop && this.desktopCurrent(e, e.desktop) && e.desktop.access)
             return { state: 'active', reason: null, leaseId: e.desktop.id, endsAt: new Date(e.desktop.endsAt).toISOString() };
         const unavailable = (reason: DesktopStatus['reason']): DesktopStatus => ({ state: 'unavailable', reason, leaseId: null, endsAt: null });
-        if (!this.desktopHost?.current(e.binding.origin, e.binding.target)) return unavailable('not-pending');
+        if (!e.binding.target || !this.desktopHost?.current(e.binding.origin, e.binding.target)) return unavailable('not-pending');
         if (e.binding.tab.view().mode !== 'headful') return unavailable('headless');
         if (!e.tabReady || !e.socket || !this.desktopActor(e) || e.desktop || e.busy) return unavailable('busy');
         const tabs = await this.desktopReservations(e).catch(() => undefined);
@@ -230,12 +309,12 @@ export class WalletLive {
         const now = Date.now();
         return !e.reason && e.desktop === d && !d.closing && now < d.endsAt && now - d.seenAt < DESKTOP_IDLE_MS &&
             Boolean(e.tabReady && e.socket && !e.socket.closed && this.desktopActor(e) && e.binding.tab.authorized(e.grant) &&
-                (!e.popup || e.popup.over || e.popup.authorized(e.popupGrant!)) && this.desktopHost?.current(e.binding.origin, e.binding.target));
+                (!e.popup || e.popup.over || e.popup.authorized(e.popupGrant!)) && e.binding.target && this.desktopHost?.current(e.binding.origin, e.binding.target));
     }
 
     /** Desktop API calls are independently bound to the private tab and the exact native lease token. */
     private async desktopRoute(id: string, e: Entry, actor: Actor, params: Readonly<Record<string, unknown>>, data: unknown, signal: AbortSignal): Promise<ContractResponse> {
-        if (!this.desktopHost) return problem('capability-not-supported');
+        if (!this.desktopHost || !e.binding.target) return problem('capability-not-supported');
         if (e.reason || !e.binding.tab.authorized(e.grant)) return problem('browser-session-ended');
         if (id === 'getWalletDesktop') return ok(await this.desktopStatus(e));
         if (id === 'startWalletDesktop') {
@@ -273,7 +352,7 @@ export class WalletLive {
     /** Explicitly reserve before allowing any desktop pixel or input. Do not steal focus from an open native dialog. */
     private async openDesktop(e: Entry, signal: AbortSignal): Promise<ContractResponse> {
         if (!e.tabReady || !e.socket || !this.desktopActor(e)) return problem('browser-busy');
-        if (!this.desktopHost!.current(e.binding.origin, e.binding.target) || e.binding.tab.view().mode !== 'headful') return problem('unavailable');
+        if (!e.binding.target || !this.desktopHost!.current(e.binding.origin, e.binding.target) || e.binding.tab.view().mode !== 'headful') return problem('unavailable');
         const now = Date.now();
         const d: DesktopEntry = { id: randomUUID(), endsAt: Math.min(now + DESKTOP_LIMIT_MS, e.opened + api.MAX_BROWSER_TAB_SESSION_MS), seenAt: now, inputAt: 0, frameAt: 0, pending: false, closing: false, unhold: [] };
         e.desktop = d;
@@ -329,8 +408,8 @@ export class WalletLive {
             // If cleanup is indeterminate, keep the still-protected tab outside agent control.
             if (e.desktop) return;
             await Promise.allSettled([
-                e.popup && e.popup.authorized(e.popupGrant ?? '') ? e.popup.endUse(END_EXPLANATIONS[reason]) : undefined,
-                e.binding.tab.over || !e.binding.tab.authorized(e.grant) ? undefined : e.binding.tab.endUse(END_EXPLANATIONS[reason]),
+                e.popup && e.popup.authorized(e.popupGrant ?? '') ? e.popup.endUse(e.binding.policy ? 'The manual browser tab was closed.' : END_EXPLANATIONS[reason]) : undefined,
+                e.binding.tab.over || !e.binding.tab.authorized(e.grant) ? undefined : e.binding.tab.endUse(e.binding.policy ? 'The manual browser tab was closed.' : END_EXPLANATIONS[reason]),
             ]);
         })();
         await e.finishing;
@@ -340,13 +419,13 @@ export class WalletLive {
     /** Engine shutdown closes private tabs and invalidates a concurrent open. */
     public async close(): Promise<void> {
         this.generation++;
-        if (this.entry) await this.finish(this.entry, 'engine-stopped');
+        await Promise.all([...(this.entry ? [this.finish(this.entry, 'engine-stopped')] : []), ...[...this.manual.values()].map(entry => this.finish(entry, 'engine-stopped'))]);
     }
 
     /** Accept an authenticated same-origin upgrade, then recheck access while sending frames or dispatching input. */
     public upgrade(id: string, request: IncomingMessage, socket: Duplex, authenticate: () => Actor | undefined): void {
         const actor = authenticate(),
-            e = this.entry;
+            e = this.manual.get(id) ?? this.entry;
         if (!actor) return refuseUpgrade(socket, 401, 'Unauthorized');
         if (!permitted(actor)) return refuseUpgrade(socket, 403, 'Forbidden');
         if (!e || e.id !== id || e.owner !== actor.sessionId) return refuseUpgrade(socket, 404, 'Not Found');
@@ -386,7 +465,7 @@ export class WalletLive {
         const send = (message: unknown) => {
             if (active()) channel!.sendText(JSON.stringify(message));
         };
-        const allowed = (origin: string) =>
+        const allowed = (origin: string) => e.binding.policy ? e.binding.policy.allowed(origin) :
             !this.ownOrigin(origin) && (origin === e.binding.origin || SIGN_IN_PROVIDERS.has(origin) || this.additionalProviders.has(origin));
         const authorized = () => {
             const current = authenticate();
@@ -440,6 +519,10 @@ export class WalletLive {
                 }
                 const tab = e.popup ?? root;
                 const grant = e.popup ? e.popupGrant! : e.grant;
+                if (e.binding.policy) {
+                    const locations = await tab.manualNavigationOrigins(grant);
+                    await Promise.all(locations.map(origin => e.binding.policy!.check(origin)));
+                }
                 const browserChrome = version !== undefined && version >= WALLET_LIVE_BROWSER_VERSION;
                 if (!active() || e.busy || e.desktop || !authorized() || !visible || generation !== frameGeneration) return;
                 if (browserChrome) await tab.remoteResize(grant, desiredWidth, desiredHeight);
@@ -545,6 +628,10 @@ export class WalletLive {
                         await e.tabFrame;
                         if (!active() || !authorized()) return;
                         const tab = e.popup ?? e.binding.tab;
+                        if (e.binding.policy) {
+                            const origins = m.action === 'go' ? (URL.canParse(m.url) ? [new URL(m.url).origin] : []) : await tab.manualNavigationOrigins(e.popup ? e.popupGrant! : e.grant);
+                            await Promise.all(origins.map(origin => e.binding.policy!.check(origin)));
+                        }
                         const result = await tab.remoteNavigate(
                             e.popup ? e.popupGrant! : e.grant, m.action, m.action === 'go' ? m.url : undefined,
                             allowed, () => Boolean(active()) && !e.desktop && authorized(),
@@ -561,7 +648,7 @@ export class WalletLive {
                     const shown = ackedFrames.get(m.frame);
                     const generation = frameGeneration;
                     const current = () => Boolean(active()) && visible && !e.busy && !e.desktop && generation === frameGeneration && authorized();
-                    if (!shown || !current()) { send(clipboardReply(m.id, { status: 'blocked' })); return; }
+                    if (!shown || !allowed(shown.origin) || !current()) { send(clipboardReply(m.id, { status: 'blocked' })); return; }
                     const tab = e.popup ?? e.binding.tab;
                     const pending = tab.remoteClipboard(e.popup ? e.popupGrant! : e.grant, shown, m.action,
                         m.action === 'paste' ? m.text : undefined, current);
@@ -577,7 +664,7 @@ export class WalletLive {
                     if (!withinInputBudget()) return this.finish(e, 'protocol-error');
                     const tab = e.popup ?? e.binding.tab;
                     const shown = m.frame === undefined ? e.shown : ackedFrames.get(m.frame);
-                    if (!visible || e.busy || e.desktop || !shown) {
+                    if (!visible || e.busy || e.desktop || !shown || !allowed(shown.origin)) {
                         send({ type: 'input-refused', reason: 'blocked' });
                         return;
                     }

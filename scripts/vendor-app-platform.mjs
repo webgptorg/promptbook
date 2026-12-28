@@ -37,6 +37,14 @@ const dirty = run('git', ['status', '--porcelain', '--untracked-files=no']);
 if (dirty) throw new Error(`The platform checkout has local changes; vendor a clean commit.\n${dirty}`);
 
 const focused = {
+    '--manual-browser-only': {
+        name: 'manual-browser',
+        minify: true,
+        source: [
+            "import { LIVE_ROUTES } from '../../../packages/engine-api/src/capabilities/live';",
+            'export const MANUAL_BROWSER_ROUTES = [LIVE_ROUTES.listManualBrowserTools, LIVE_ROUTES.openManualBrowser, LIVE_ROUTES.getManualBrowserWallet, LIVE_ROUTES.actManualBrowserWallet, LIVE_ROUTES.getBrowserSession, LIVE_ROUTES.endBrowserSession];',
+        ],
+    },
     '--member-profile-only': {
         name: 'member-profile',
         source: [

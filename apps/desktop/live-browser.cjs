@@ -15,6 +15,11 @@ function viewerSession(target, popup = false) {
     let url;
     try { url = new URL(target); } catch { return undefined; }
     if (url.origin !== PROJECT_ORIGIN || url.username || url.password || url.hash) return undefined;
+    // The inline project Browser page is scoped to its exact selected session, not a general IPC endpoint.
+    if (!popup && (url.pathname === '/browser' || url.pathname === '/browser/')) {
+        const match = /^\?session=([0-9a-f-]{36})$/i.exec(url.search);
+        return match && ID.test(match[1]) ? match[1] : undefined;
+    }
     const dedicated = url.search === '?window=1' || url.search === '?window=%221%22';
     if (!dedicated && (popup || url.search)) return undefined;
     const id = url.pathname.startsWith('/browser/') ? url.pathname.slice('/browser/'.length) : '';
