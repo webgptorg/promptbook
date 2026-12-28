@@ -2624,6 +2624,24 @@ export class WalletSubEngine {
         return record ? this.usernameOf(record) : undefined;
     }
 
+    /** Exact-origin stored website accounts for the protected manual tab. Never expose the secret. @private Wallet */
+    public manualAccounts(origin: string): readonly { id: string; account: string }[] {
+        if (this.state !== 'ready' || !this.key) return [];
+        return this.records.filter(record => record.origin === origin).slice(0, 100)
+            .map(record => ({ id: record.id, account: this.usernameOf(record) ?? record.account }));
+    }
+
+    /** Decrypt one explicitly chosen exact-origin login only into the trusted tab's fill callback. @private Wallet */
+    public async fillManualAccount(origin: string, id: string, fill: (username: string, password: string) => Promise<boolean>): Promise<boolean> {
+        return await this.mutex.run(async () => {
+            if (this.state !== 'ready' || !this.key) return false;
+            const record = this.records.find(candidate => candidate.id === id && candidate.origin === origin);
+            if (!record) return false;
+            const credentials = this.credentials(record);
+            return await fill(credentials.username, credentials.password);
+        });
+    }
+
     /** The nonsecret view for snapshots, pages and the API. */
     public view(): WalletView {
         const pending = this.actions.filter((action) => action.state === 'pending').map(({ state: _state, settledAt: _settled, record: _record, ...view }) => view);

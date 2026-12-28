@@ -34,6 +34,7 @@ import { SCHEDULER_STATUS_CAPABILITY, SCHEDULER_STATUS_ROUTES } from '../../vend
 import { EXTERNAL_ACTIVITY_CAPABILITY, EXTERNAL_ACTIVITY_CARDS_CAPABILITY, EXTERNAL_ACTIVITY_ROUTES } from '../../vendor/external-activity.js';
 import { parseActionViewQuery } from '../../engine/action-impact.js';
 import { PROJECT_BRIEF_ROUTES } from '../../vendor/project-brief.js';
+import { MANUAL_BROWSER_ROUTES } from '../../vendor/manual-browser.js';
 import { BROWSER_HANDOFF_ROUTES } from '../../vendor/browser-handoff.js';
 import { HARNESS_AVAILABILITY_RESPONSES } from '../../vendor/harness-availability.js';
 import { AI_TOOL_ROUTES } from '../../vendor/ai-tools.js';
@@ -389,6 +390,8 @@ export class EngineApi {
             ...(typeof this.deps.agenda.prioritizeEngineUpdate === 'function' ? [ENGINE_UPDATE_PRIORITY_CAPABILITY] : []),
             ...(typeof this.deps.agenda.requestPrioritizedEngineUpdate === 'function' && this.deps.agenda.engineUpdate.isSupported ? [ENGINE_UPDATE_MANUAL_CAPABILITY] : []),
             ...(this.hasBookEditor ? [{ id: 'book-editor', version: 1 }] : []),
+            // The manual page is useful even with no enabled profile: it shows the empty state.
+            ...(this.deps.walletLive?.hasManual ? [{ id: 'manual-browser', version: 1 }] : []),
             ...(this.deps.walletLive && this.deps.hasBrowser?.() ? [{ id: 'wallet-sign-in', version: 1 }, ...(this.deps.walletLive.hasDesktop ? [{ id: 'wallet-desktop', version: 1 }] : [])] : []),
             ...(this.deps.browserLive && this.deps.hasBrowser?.() ? [{ id: 'browser-tab', version: 1 }] : [])];
         return this.deps.onboarding ? [...base, { id: 'files', version: 1 }] : base;
@@ -412,6 +415,25 @@ export class EngineApi {
         if (usageRoute && request.method === 'GET' && routePath.startsWith(api.ENGINE_API_PREFIX + '/') && usagePath?.[1]) {
             try { return await serveEngineApiRoute(transport, usageRoute, { aiToolId: decodeURIComponent(usagePath[1]) }, request); }
             catch (error) { if (!(error instanceof URIError)) throw error; return problemResponse('validation-failed'); }
+        }
+        // The focused contract includes the 'manual' session kind without changing other pinned v1 routes.
+        for (const route of MANUAL_BROWSER_ROUTES) {
+            if (route.method !== request.method || !routePath.startsWith(api.ENGINE_API_PREFIX + '/')) continue;
+            const relative = routePath.slice(api.ENGINE_API_PREFIX.length);
+            const match = route.path.includes('{sessionId}')
+                ? relative.match(new RegExp('^' + route.path.replace('{sessionId}', '([^/]+)') + '$'))
+                : relative === route.path ? [relative] : null;
+            if (!match) continue;
+            try {
+                const params: Record<string, string> = match[1] ? { sessionId: decodeURIComponent(match[1]) } : {};
+                // Only use the newer session contract for WalletLive's own resources.
+                if (route.path.startsWith('/browser-sessions/') && (!match[1] || !this.deps.walletLive?.owns(decodeURIComponent(match[1])))) continue;
+                const bounded = route.body ? await boundBody(request, 8_192) : request;
+                return bounded ? await serveEngineApiRoute(transport, route, params, bounded) : problemResponse('payload-too-large');
+            } catch (error) {
+                if (!(error instanceof URIError)) throw error;
+                return problemResponse('validation-failed');
+            }
         }
         for (const route of BROWSER_HANDOFF_ROUTES) {
             if (route.method !== request.method) continue;
@@ -476,7 +498,8 @@ export class EngineApi {
         const browserEnabled = this.deps.hasBrowser?.();
         const tabRoute = browser && browserLiveRoutes.has(route.id) && (browserEnabled || browser.owns(sessionId)) &&
             (!walletLiveRoutes.has(route.id) || !this.deps.walletLive?.owns(sessionId));
-        const wallet = !tabRoute && (walletLiveRoutes.has(route.id) || walletDesktopRoutes.has(route.id)) && browserEnabled ? this.deps.walletLive : undefined;
+        const manualRoute = route.capability?.id === 'manual-browser' && this.deps.walletLive?.hasManual;
+        const wallet = !tabRoute && (walletLiveRoutes.has(route.id) || walletDesktopRoutes.has(route.id)) && (manualRoute || browserEnabled || this.deps.walletLive?.owns(sessionId)) ? this.deps.walletLive : undefined;
         const supported = (ref: ContractRoute['capability']): boolean => Boolean(ref && this.capabilities.some(({ id, version }) => id === ref.id && version === ref.version));
         if (!tabRoute && !wallet && route.capability && !supported(route.capability) && !supported(route.alternateCapability)) return fail('capability-not-supported');
         const handler = tabRoute ? async (ctx: Context) => browser.route(route.id, ctx.actor, ctx.params, ctx.query, ctx.signal) :
@@ -514,7 +537,7 @@ export class EngineApi {
         }
         if ((tabRoute || wallet) && outcome.kind === 'ok') {
             const action = {
-                openBrowserSignIn: 'browser.sign-in.open', watchBrowserTab: 'browser.watch', controlBrowserTab: 'browser.control.take',
+                openBrowserSignIn: 'browser.sign-in.open', openManualBrowser: 'browser.control.take', watchBrowserTab: 'browser.watch', controlBrowserTab: 'browser.control.take',
                 takeBrowserControl: 'browser.control.take', handBackBrowserTab: 'browser.control.hand-back',
                 endBrowserSession: 'browser.session.end', dismissBrowserHelpRequest: 'browser.help.dismiss',
             }[route.id];

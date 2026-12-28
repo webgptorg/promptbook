@@ -994,3 +994,4 @@
 - Add `npm run release:update-local` and run it at the end of the VS Code pre-release terminal: wait until npm serves the released version, then update every Promptbook engine running on the releasing computer through its own self-update (active work finishes first, manual pauses are kept) and restart pending initializations.
 
 - Release the macOS and Windows desktop installers again: the desktop UI build reads the now public `webgptorg/app` without the personal `PROMPTBOOK_APP_READ_TOKEN`, whose expiry failed every release from 0.120.0-22 to 0.120.0-32.
+- Add the capability-gated project Browser page: private manual tabs in enabled browser profiles, public HTTPS navigation checks, existing live clipboard transport, and explicit exact-origin Wallet fill/save actions. These navigation checks are not a network sandbox.

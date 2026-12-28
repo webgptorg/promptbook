@@ -14,6 +14,12 @@ const frameName = `ptbk-live-browser-${id}`;
 
 test('only the canonical trusted viewer may use the native popup and pipe', () => {
     assert.equal(viewerSession(viewer), id);
+    const inline = `https://desktop.localhost/browser?session=${id}`;
+    assert.equal(viewerSession(inline), id);
+    assert.equal(viewerSession(inline.replace('/browser?', '/browser/?')), id);
+    assert.equal(viewerSession(inline, true), undefined);
+    assert.equal(viewerSession(inline + '&session=' + id), undefined);
+    assert.equal(viewerSession(inline.replace('desktop.localhost', 'other.localhost')), undefined);
     assert.equal(viewerSession(viewer, true), undefined);
     assert.equal(viewerSession(viewer + '?window=1', true), id);
     assert.equal(viewerSession(viewer + '?window=%221%22', true), id);

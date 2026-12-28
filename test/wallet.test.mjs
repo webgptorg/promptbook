@@ -2350,3 +2350,27 @@ test('Wallet email-code success returns no automatic page snapshot to the task a
     assert.match(result.text, /used a matching email code/);
     assert.equal(result.isError, false);
 });
+
+test('project manual browser only lists and fills a chosen exact-origin Wallet account', async (t) => {
+    const root = await temporaryDirectory(t, 'ptbk manual-browser wallet');
+    const { wallet } = walletAt(root, join(root, 'home'));
+    const origin = 'https://service.example';
+    assert.deepEqual(wallet.manualAccounts(origin), []);
+    await wallet.initialize();
+    await wallet.beginSetup();
+    await wallet.confirmSetup();
+    await wallet.save({ origin, username: 'owner@example.test', password: 'fixture-password' });
+    await wallet.save({ origin: 'https://other.example', username: 'other@example.test', password: 'other-fixture' });
+    const accounts = wallet.manualAccounts(origin);
+    assert.equal(accounts.length, 1);
+    assert.deepEqual(Object.keys(accounts[0]).sort(), ['account', 'id']);
+    assert.equal(accounts[0].account, 'owner@example.test');
+    assert.deepEqual(wallet.manualAccounts('https://sub.service.example'), []);
+    const seen = [];
+    const fill = async (username, password) => { seen.push({username, password}); return true; };
+    assert.equal(await wallet.fillManualAccount('https://other.example', accounts[0].id, fill), false);
+    assert.equal(await wallet.fillManualAccount(origin, 'missing-record', fill), false);
+    assert.deepEqual(seen, []);
+    assert.equal(await wallet.fillManualAccount(origin, accounts[0].id, fill), true);
+    assert.deepEqual(seen, [{username: 'owner@example.test', password: 'fixture-password'}]);
+});

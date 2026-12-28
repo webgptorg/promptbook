@@ -13,6 +13,7 @@ import type { Project } from '../project/workspace.js';
 import { Agenda, type AgendaMode, type AgendaSummary } from '../engine/agenda.js';
 import type { LocalApiView, ServiceSnapshot } from '../engine/snapshot.js';
 import { WalletLive } from '../app/web/wallet-live.js';
+import { ManualBrowserPolicy } from '../app/web/manual-browser-policy.js';
 import { BrowserLive } from '../app/web/browser-live.js';
 import { browserHandoffSource } from '../app/web/browser-handoff-source.js';
 import { DESKTOP_API_ORIGIN, startDesktopApi } from '../app/web/desktop-api.js';
@@ -463,6 +464,38 @@ export class ServiceHost {
         }, new Set((env.PTBK_WALLET_IDP_ORIGINS ?? '').split(',').map(value => value.trim()).filter(value => URL.canParse(value) && new URL(value).origin === value && value.startsWith('https://'))), {
             computer: this.computer,
             current: (origin, target) => this.agenda.wallet.manualSignInTargetMatches(origin, target),
+        }, {
+            tools: () => this.browsers.enabledNames(),
+            open: async (name, origin, url) => {
+                const policy = new ManualBrowserPolicy(address => {
+                    const host = new URL(address).hostname;
+                    const app = view();
+                    return host === 'passwords.google.com' || host === app?.hostname ||
+                        host === (app?.dashboardUrl ? new URL(app.dashboardUrl).hostname : undefined);
+                });
+                if (url && (!URL.canParse(url) || new URL(url).origin !== origin || new URL(url).username || new URL(url).password)) return {kind:'problem',code:'browser-origin-refused'};
+                if (!(await policy.check(origin))) return {kind:'problem', code:'browser-origin-refused'};
+                await this.browsers.reconcile();
+                if (!this.browsers.enabledNames().includes(name)) return {kind:'problem',code:'not-found'};
+                const wallet = this.agenda.wallet;
+                const session = await this.tabs.open({ browser: this.browserNamed(name), url: url ?? origin, purpose: 'browse', wallet: {
+                    request: '', origin,
+                    offer: async candidate => await policy.check(candidate.origin) ? wallet.manualOffer(candidate) : {kind: 'none', account: ''},
+                    save: async (candidate, expected) => {
+                        if (!(await policy.check(candidate.origin))) throw new PtbkError('The destination is not permitted.', {kind:'usage'});
+                        return wallet.saveFromManualSignIn(candidate, expected);
+                    },
+                    satisfy: async () => ({resolved:true, reason:'The browser profile retains the sign-in.'}),
+                } });
+                if (session.view().limitations.length) {
+                    await session.endUse('The tab cannot be reserved privately.');
+                    return {kind:'problem',code:'unavailable'};
+                }
+                session.claim();
+                return {kind:'open', binding:{origin, tab:session, policy}};
+            },
+            accounts: origin => this.agenda.wallet.manualAccounts(origin),
+            fill: (origin, id, callback) => this.agenda.wallet.fillManualAccount(origin, id, callback),
         });
         const allowedBrowserOrigin = (origin: string): boolean => {
             const url = new URL(origin);
