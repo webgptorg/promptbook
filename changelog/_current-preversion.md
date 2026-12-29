@@ -1,3 +1,5 @@
+- Add an opt-in administrator-managed Windows Service deployment for an initialized persistent project, with boot startup, one supervisor, and conservative pause/stop recovery. Desktop sign-in startup stays unchanged.
+
 - Document the approved headless browser audio routing behavior and add a real-browser compatibility probe for silent host output and independent per-tab capture. No production audio behavior changes in this spike.
 
 - Introduce Decision Books, an engine-owned inbox of human choices with impact, append-only attribution, project references, scoped task checkpoints and a CLI/App review surface.
