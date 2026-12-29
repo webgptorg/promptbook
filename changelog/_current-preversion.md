@@ -1,3 +1,5 @@
+- Replace the CLI opt-out `--no-dashboard` with `--no-console` for init, start and restart. The old flag is no longer accepted; automatic console handoff and all other controls stay the same.
+
 - Document the approved headless browser audio routing behavior and add a real-browser compatibility probe for silent host output and independent per-tab capture. No production audio behavior changes in this spike.
 
 - Introduce Decision Books, an engine-owned inbox of human choices with impact, append-only attribution, project references, scoped task checkpoints and a CLI/App review surface.

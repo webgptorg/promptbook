@@ -9,14 +9,14 @@ import { controlSource } from './sources.js';
 
 /**
  * Whether a finished `start`, `restart` or `init` continues into the project dashboard: only in an ordinary suitable
- * interactive terminal, unless `--no-dashboard`, raw/`--no-ui`, `--non-interactive`, `--json` or redirected streams
+ * interactive terminal, unless `--no-console`, raw/`--no-ui`, `--non-interactive`, `--json` or redirected streams
  * ask for the one-shot result. The viewer never owns the daemon.
  *
  * @private dashboard handoff
  */
 export function wantsDashboardHandoff(context: CommandContext): boolean {
     const { terminal } = context;
-    return terminal.interactive && terminal.pretty && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY) && flag(context, 'dashboard') !== false && flag(context, 'json') !== true;
+    return terminal.interactive && terminal.pretty && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY) && flag(context, 'console') !== false && flag(context, 'json') !== true;
 }
 
 /**

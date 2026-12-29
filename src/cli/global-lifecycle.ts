@@ -52,7 +52,7 @@ export async function runGlobalLifecycle(
             const terminal = createTerminalProfile({ raw: true, nonInteractive: true, terminalTitle: false, env: context.env });
             const local: CommandContext = {
                 ...context,
-                options: { ...context.options, global: false, path: target.projectRoot, raw: true, interactive: false, 'non-interactive': true, dashboard: false },
+                options: { ...context.options, global: false, path: target.projectRoot, raw: true, interactive: false, 'non-interactive': true, console: false },
                 explicit: new Set([...context.explicit].filter((name) => !['global', 'interactive'].includes(name)).concat(['path', 'raw', 'non-interactive', 'dashboard'])),
                 terminal: { ...terminal, write: (text) => { output.push(text); }, writeError: (text) => { errors.push(text); } },
             };

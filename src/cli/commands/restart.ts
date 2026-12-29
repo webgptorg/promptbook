@@ -13,7 +13,7 @@ import { liveSnapshot, renderServiceResult } from '../service-view.js';
  * Explicit options that change a restart's launch configuration (presentation/selection options do not).
  */
 function launchChanges(context: CommandContext): string[] {
-    return [...context.explicit].filter((name) => !['path', 'raw', 'no-ui', 'interactive', 'non-interactive', 'terminal-title', 'json', 'daemon', 'timeout', 'dashboard'].includes(name));
+    return [...context.explicit].filter((name) => !['path', 'raw', 'no-ui', 'interactive', 'non-interactive', 'terminal-title', 'json', 'daemon', 'timeout', 'console'].includes(name));
 }
 
 /**

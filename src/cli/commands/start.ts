@@ -167,7 +167,7 @@ export default async function start(context: CommandContext): Promise<number> {
     const existing = await lookupService(project);
     if (existing.state === 'running') {
         await automaticOwnerSetup(context, project);
-        const ignored = [...context.explicit].filter((name) => !['path', 'raw', 'no-ui', 'interactive', 'non-interactive', 'terminal-title', 'daemon', 'dashboard', 'saved-launch', 'paused', 'open'].includes(name));
+        const ignored = [...context.explicit].filter((name) => !['path', 'raw', 'no-ui', 'interactive', 'non-interactive', 'terminal-title', 'daemon', 'console', 'saved-launch', 'paused', 'open'].includes(name));
         // A paused start only applies to an absent engine: the live owner keeps its state.
         const pausedNote = flag(context, 'paused') ? `; --paused applies only when no service runs, so its ${existing.record.mode} state was kept (\`ptbk pause\` pauses it)` : '';
         if (wantsDashboardHandoff(context)) {

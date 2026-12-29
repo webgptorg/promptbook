@@ -2083,7 +2083,7 @@ export default async function init(context: CommandContext): Promise<number> {
 /**
  * Interactive init's automatic handoff: a brief cancellable countdown, then the ordinary independent dashboard attached
  * to the service that was just started or reused (never another start, initialization or worker). Skipping it or
- * later closing the viewer leaves the engine running; `--no-dashboard` and raw/no-UI/noninteractive use return
+ * later closing the viewer leaves the engine running; `--no-console` and raw/no-UI/noninteractive use return
  * without it.
  */
 async function handOffToDashboard(context: CommandContext, project: Project): Promise<void> {

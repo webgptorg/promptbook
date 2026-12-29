@@ -93,14 +93,18 @@ test('contradictory options are diagnosed before any work', async (t) => {
     assert.deepEqual(await readdir(directory), [], 'nothing was created');
 });
 
-test('start, restart and init document their automatic dashboard handoff and its --no-dashboard opt-out', async () => {
+test('start, restart and init document their automatic dashboard handoff and its --no-console opt-out', async () => {
     for (const command of ['start', 'restart', 'init']) {
         const help = await ptbk([command, '--help', '--raw']);
         assert.equal(help.code, 0, help.output);
-        assert.match(help.stdout, /--no-dashboard/, `ptbk ${command} --help`);
+        assert.match(help.stdout, /--no-console/, `ptbk ${command} --help`);
+        assert.doesNotMatch(help.stdout, /--no-dashboard/);
+        const obsolete = await ptbk([command, '--no-dashboard', '--raw']);
+        assert.equal(obsolete.code, 2, obsolete.output);
+        assert.match(obsolete.stderr, /Unknown option --no-dashboard/);
     }
     assert.match((await ptbk(['start', '--help', '--raw'])).stdout, /open(s)? (its|the ordinary project) (Project Console|dashboard)/);
-    assert.doesNotMatch((await ptbk(['pause', '--help', '--raw'])).stdout, /--no-dashboard/, 'pause/resume/stop stay one-shot');
+    assert.doesNotMatch((await ptbk(['pause', '--help', '--raw'])).stdout, /--no-console/, 'pause/resume/stop stay one-shot');
 });
 
 test('help, about and version never initialize or touch a project', async (t) => {

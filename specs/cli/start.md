@@ -22,15 +22,15 @@ Default start launches a background daemon with restart persistence and a lightw
 
 Discover agents with the shared resolver and enabled named tools with the shared registry. Attach/start each enabled browser's [profile pool](browser.md) at engine startup rather than waiting for its first task; a browser failure is a limitation of work needing that browser, not a prerequisite of unrelated task claims or a failure of the whole service. Wallet unlock uses protected host credentials without a reboot prompt. Reuse global harness setup and apply [update policy](harness-updates.md) safely across shared executables. Installed unselected harnesses are not implicit choices. Referenceable hidden/dependency agents are not automatically goal-discovery candidates. The launching terminal may complete genuinely missing attended initialization before detaching, not hide runtime decisions on stdin.
 
-After a bounded successful daemon launch, an ordinary suitable interactive terminal **automatically attaches the ordinary project dashboard** and keeps that viewer open. This is the same independent viewer as `ptbk dashboard`; leaving it keeps the daemon running.
+After a bounded successful daemon launch, an ordinary suitable interactive terminal **automatically attaches the ordinary project dashboard** and keeps that viewer open. This is the same independent viewer as `ptbk console`; leaving it keeps the daemon running.
 
 This automatic attachment also happens when `ptbk start` discovers that the selected engine is already running. Repeated start therefore remains idempotent for engine state while still being a convenient "start-or-open" command.
 
-`--no-dashboard` suppresses the automatic viewer and returns after the bounded start/existing-service result. Raw/`--no-ui`, `--non-interactive`, redirected or otherwise unsuitable terminal use also returns without attaching. These presentation choices do not change daemon lifetime or HTTP enablement.
+`--no-console` suppresses the automatic viewer and returns after the bounded start/existing-service result. Raw/`--no-ui`, `--non-interactive`, redirected or otherwise unsuitable terminal use also returns without attaching. These presentation choices do not change daemon lifetime or HTTP enablement.
 
 Explicit `--foreground` already owns its live foreground view and does not open a second attached dashboard; raw foreground emits plain events. Report truthful launch state before/within the handoff and never wait for the first task result.
 
-Report one compact [App connection](../app/connection.md) line: the linked App address, or that the project is not linked and how to link it. Do not print the local dashboard address. Respect raw output and local authentication controls; hint `ptbk dashboard`, `ptbk show` and `ptbk stop`. Do not wait for the first task. Init's finite finish uses its separate [UX](initialization-ui.md).
+Report one compact [App connection](../app/connection.md) line: the linked App address, or that the project is not linked and how to link it. Do not print the local dashboard address. Respect raw output and local authentication controls; hint `ptbk console`, `ptbk show` and `ptbk stop`. Do not wait for the first task. Init's finite finish uses its separate [UX](initialization-ui.md).
 
 ## Automatic progression and synchronization
 
@@ -44,4 +44,4 @@ Follow [automatic repair](../concepts/automatic-repair.md) as a core principle: 
 
 Survive ordinary task/check/provider/browser/update/synchronization/persistence failures with bounded recovery, useful traces and controls. Empty queues or missing resources do not mean service exit. Deliberate pause/stop remains authoritative. The product targets extended unattended operation, not guaranteed work while a host sleeps or external accounts are unavailable.
 
-Repeated start never creates duplicate workers, reinitializes, silently replaces configuration or cancels pause reasons. In ordinary interactive daemon mode it attaches the existing engine's dashboard; with `--no-dashboard`/raw/noninteractive presentation it reports once and returns. `ptbk dashboard` remains the explicit manual attachment command. See [controls](controls.md), [persistence](persistence.md), [process modes](process-modes.md) and [execution](execution.md).
+Repeated start never creates duplicate workers, reinitializes, silently replaces configuration or cancels pause reasons. In ordinary interactive daemon mode it attaches the existing engine's dashboard; with `--no-console`/raw/noninteractive presentation it reports once and returns. `ptbk console` remains the explicit manual attachment command. See [controls](controls.md), [persistence](persistence.md), [process modes](process-modes.md) and [execution](execution.md).
