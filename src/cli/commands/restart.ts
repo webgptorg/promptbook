@@ -2,6 +2,7 @@ import { EXIT, PtbkError } from '../../common/errors.js';
 import { lookupService, type ServiceLookup } from '../../service/control.js';
 import { launchDaemon, restartService, stopService } from '../../service/launcher.js';
 import { registerPersistence, unregisterPersistence } from '../../service/persistence.js';
+import { windowsServiceRegistration, windowsServiceStartError } from '../../service/windows-service.js';
 import { readLaunchMetadata } from '../../service/records.js';
 import { browserOverrides, selectedProject, settingOverrides, tasksOverride, validateCombinations } from '../common.js';
 import { flag, option, type CommandContext } from '../context.js';
@@ -36,6 +37,9 @@ export default async function restart(context: CommandContext, expectedInstanceI
     const persistent = overrides['service.isPersistent'] !== false;
     const tasksDirectory = tasksOverride(context) ?? previous?.tasksDirectory;
     const lookup = await lookupService(project);
+    const registration = await windowsServiceRegistration(project);
+    if (registration && lookup.state !== 'running') throw windowsServiceStartError(project, registration);
+    if (registration && !persistent) throw new PtbkError('Windows Service persistence is controlled by its administrator; uninstall it before using --no-persist.', { kind: 'conflict', project: project.root });
     if (expectedInstanceId && (lookup.state !== 'running' || lookup.record.instanceId !== expectedInstanceId)) {
         throw new PtbkError('The discovered engine stopped, changed owner or no longer answers; it was not restarted.', { kind: 'conflict', project: project.root, next: ['Inspect it with `ptbk dashboard --global` and retry.'] });
     }
@@ -61,6 +65,7 @@ export default async function restart(context: CommandContext, expectedInstanceI
             return EXIT.incomplete;
         }
         if (result.kind === 'unsupported') {
+            if (registration) throw windowsServiceStartError(project, registration);
             // An engine that predates the shared restart: stop it gracefully, then launch exactly one replacement.
             const stopped = await stopService(project, { force: false, timeoutMs: option<number>(context, 'timeout') });
             if (!stopped.stopped) {
