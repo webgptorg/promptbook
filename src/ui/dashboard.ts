@@ -1045,7 +1045,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
     /** Asks for the Tasks page's text filter outside the live view (empty clears it; cancelling keeps the current one). */
     const findTasks = async (page: Extract<DashboardPage, { kind: 'tasks' }>): Promise<void> => {
         const text = await outside(async () => {
-            const value = await composeText(terminal, { frame: { title: 'ptbk dashboard', step: 'Tasks · find', summary: ['Shows the tasks whose title, source, agent, status reason or origin contain the text; empty shows every task.'] }, question: 'Find tasks containing:', initial: page.filter.text ?? '', singleLine: true });
+            const value = await composeText(terminal, { frame: { title: 'ptbk console', step: 'Tasks · find', summary: ['Shows the tasks whose title, source, agent, status reason or origin contain the text; empty shows every task.'] }, question: 'Find tasks containing:', initial: page.filter.text ?? '', singleLine: true });
             return value === CANCELLED ? undefined : value.trim();
         });
         if (text === undefined) return;
@@ -1109,7 +1109,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
             notify(`Tab control: ${errorMessage(error)}`);
             return;
         }
-        const frame = { title: 'ptbk dashboard', step: `Tools · ${browser} · take control` };
+        const frame = { title: 'ptbk console', step: `Tools · ${browser} · take control` };
         const choice = await outside(async () => {
             const picked = await selectOne<string>(terminal, {
                 frame,
@@ -1352,7 +1352,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
     const walletReset = async (warning: string): Promise<void> => {
         const typed = await outside(async () => {
             terminal.write(`\n${style.error('Reset the Wallet')}\nNo key on this computer and no 12 words can unlock this Wallet, so its old data cannot be recovered.\n${warning}\n\n`);
-            const answer = await inputLine(terminal, { frame: { title: 'ptbk dashboard', step: 'Wallet · reset' }, question: 'Type RESET to discard every old Wallet login (anything else cancels):' });
+            const answer = await inputLine(terminal, { frame: { title: 'ptbk console', step: 'Wallet · reset' }, question: 'Type RESET to discard every old Wallet login (anything else cancels):' });
             return answer === CANCELLED ? undefined : answer.trim();
         });
         if (typed !== 'RESET') {
@@ -2087,7 +2087,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
                     title.stop();
                     screen.leave();
                     process.stdout.write(plainDifference(undefined, snapshot).map(plainLine).join(''));
-                    process.stdout.write(plainLine('Plain presentation; press O for the dashboard.'));
+                    process.stdout.write(plainLine('Plain presentation; press O for the Project Console.'));
                 } else {
                     keyboard.trackPointer(terminal.pointer === true, { releases: true });
                     title.start();
@@ -2217,7 +2217,7 @@ export async function runDashboard(terminal: TerminalProfile, source: DashboardS
     // The viewers end with this dashboard; their tabs stay with the user (no handoff) until returned or reopened.
     await browserHandoffs?.close();
     await Promise.all([...viewers.values()].map(async (entry) => await entry.relay.close('The terminal dashboard closed. The tab stays with you until you return it from a dashboard.')));
-    process.stdout.write(`${style.muted(`Left the dashboard at ${formatShortTime(Date.now())}.`)}${source.owning ? '' : style.muted(reason === 'ended' ? ' The service is no longer running.' : ' The service keeps running; `ptbk stop` stops it.')}\n`);
+    process.stdout.write(`${style.muted(`Left the Project Console at ${formatShortTime(Date.now())}.`)}${source.owning ? '' : style.muted(reason === 'ended' ? ' The service is no longer running.' : ' The service keeps running; `ptbk stop` stops it.')}\n`);
     return reason;
 }
 

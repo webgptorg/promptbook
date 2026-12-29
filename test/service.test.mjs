@@ -246,7 +246,7 @@ test('init starts the agenda automatically, returns without waiting, and an expl
     assert.equal(init.code, 0, init.output);
     assert.match(init.stdout, /^Project ready · agenda running/m, init.output);
     assert.match(init.stdout, /Service: running in the background \(PID \d+\)/);
-    assert.match(init.stdout, /Next: ptbk dashboard/);
+    assert.match(init.stdout, /Next: ptbk console/);
     assert.doesNotMatch(init.stdout, /ptbk start \(/, 'a successful init never asks for another start');
     assert.equal((await status(project, env)).service.state === 'stopped', false, 'the service runs after init returned');
     await waitFor(async () => findGenerated(await subjects(project), 'Review the initialized project', 'ptbk: '), { message: 'the Expert bootstrap task, executed by the service' });

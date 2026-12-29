@@ -2437,7 +2437,7 @@
     /** The External activity log page: saved records of external actions, separate from runtime activity, traces and Git history. */
     function renderActionsPage(snapshot) {
         const actions = snapshot.actions;
-        if (!actions) return pageFrame('actions', 'External actions', h('p', { className: 'muted' }, 'This engine does not report external actions yet.'));
+        if (!actions) return pageFrame('actions', 'External activity log', h('p', { className: 'muted' }, 'This engine does not report external activities yet.'));
         const activity = activityState();
         if (!activity.loading && activity.loaded !== activityWanted(activity, actions.revision)) void loadActivity();
         const view = activity.view;
@@ -2750,7 +2750,7 @@
                 const actions = snapshot.actions;
                 if (!actions) return [h('span', { className: 'muted' }, 'Not reported by this engine yet.')];
                 const latest = actions.recent[0];
-                if (!latest) return [h('span', { className: 'muted' }, 'No external actions recorded')];
+                if (!latest) return [h('span', { className: 'muted' }, 'No external activities recorded')];
                 return [h('strong', {}, `${actions.total} recorded`), h('span', {}, `${latest.operation}${latest.service ? ` · ${latest.service}` : ''} `, outcomeBadge(latest.outcome)), actions.pending ? h('span', { className: 'warn' }, `${actions.pending} not committed yet`) : null];
             }
             case 'usage': {
@@ -4390,7 +4390,7 @@
         const direction = h('button', { onclick: () => ((state.tasks.descending = !state.tasks.descending), loadTasks(true)) }, state.tasks.descending ? 'Descending' : 'Ascending');
         // Talking to Tasker is the main authoring action (the ordinary chat); sorting is only a view.
         const tasker = h('button', { className: 'primary', onclick: () => chatWithAgent('Tasker') }, 'Talk to Tasker');
-        // Supporting system work is muted and grouped lower; this shows or collapses that group (presentation only).
+        // Operational work is muted and grouped lower; this shows or collapses that group (presentation only).
         const supporting = state.tasks.supporting ? h('button', { 'aria-pressed': String(state.tasks.showSupporting), onclick: () => ((state.tasks.showSupporting = !state.tasks.showSupporting), loadTasks(true)) }, state.tasks.showSupporting ? 'Hide system work' : `Show system work (${state.tasks.supporting})`) : null;
         const filtered = isTaskFilterActive();
         const count = !state.tasks.items ? 'All tasks (…)' : filtered ? `Tasks (${state.tasks.items.length} of ${state.tasks.total})` : `All tasks (${state.tasks.items.length})`;
@@ -4405,10 +4405,10 @@
                 'ul',
                 { className: 'list' },
                 state.tasks.items.flatMap((item, index) => [
-                    index === state.tasks.firstSupporting ? h('li', { className: 'group-heading muted' }, `Supporting system work (${state.tasks.supporting}) — muted, scheduled as usual`) : null,
+                    index === state.tasks.firstSupporting ? h('li', { className: 'group-heading muted' }, `Operational work (${state.tasks.supporting}) — muted, scheduled as usual`) : null,
                     h(
                         'li',
-                        // Supporting system work is muted; a human request on it stays conspicuous.
+                        // Operational work is muted; a human request on it stays conspicuous.
                         { className: item.purpose === 'system' && item.readiness !== 'awaiting-user' ? 'supporting' : '' },
                         // An engine-owned task shows its kind and actual executor instead of a project source.
                         item.kind === 'engine'
@@ -4435,7 +4435,7 @@
                 ]),
             ),
         );
-        if (state.tasks.supporting && state.tasks.firstSupporting === null && !state.tasks.filter.purpose) card.append(h('p', { className: 'muted' }, `${state.tasks.supporting} supporting system task${state.tasks.supporting === 1 ? '' : 's'} hidden. `, h('button', { className: 'link', onclick: () => ((state.tasks.showSupporting = true), loadTasks(true)) }, 'Show system work'), '.'));
+        if (state.tasks.supporting && state.tasks.firstSupporting === null && !state.tasks.filter.purpose) card.append(h('p', { className: 'muted' }, `${state.tasks.supporting} operational task${state.tasks.supporting === 1 ? '' : 's'} hidden. `, h('button', { className: 'link', onclick: () => ((state.tasks.showSupporting = true), loadTasks(true)) }, 'Show system work'), '.'));
         // Filtering is a view only: clearing it makes every task reachable again.
         if (!state.tasks.items.length && filtered) card.append(h('p', { className: 'muted' }, `No task matches the filter. `, h('button', { className: 'link', onclick: clearTaskFilter }, `Clear it to show all ${state.tasks.total} tasks`), '.'));
         else if (!state.tasks.items.length && !state.tasks.supporting) card.append(h('p', { className: 'muted' }, 'No tasks yet. Talk to Tasker to create one.'));

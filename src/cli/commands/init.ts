@@ -1931,7 +1931,7 @@ async function registerAndStart(context: CommandContext, result: InitResult): Pr
     if (!result.project || (result.outcome !== 'ready' && result.outcome !== 'incomplete')) return undefined;
     // Every initialized project is known to this host: the global dashboard lists it even while stopped or incomplete.
     const known = await ensureKnownProject(result.project, context.env, result.newlyInitialized);
-    if (known.problem) context.terminal.write(`${context.terminal.style.warning('Note:')} the project could not be registered for \`ptbk dashboard --global\`: ${known.problem}\n`);
+    if (known.problem) context.terminal.write(`${context.terminal.style.warning('Note:')} the project could not be registered for \`ptbk console --global\`: ${known.problem}\n`);
     if (result.outcome !== 'ready') return undefined;
     return flag(context, 'start') === false ? { kind: 'skipped', reason: 'not started (--no-start)' } : await startService(context, result.project);
 }
@@ -1961,7 +1961,7 @@ export async function newProjectFromGlobalDashboard(context: CommandContext): Pr
 
 /**
  * Renders init's concise, finite final summary: project, engine version, setup result and confirmed service state,
- * with `ptbk dashboard` as the primary next action.
+ * with `ptbk console` as the primary next action.
  */
 function renderInitSummary(context: CommandContext, input: { result: InitResult; service?: StartOutcome }): void {
     const { terminal } = context;
@@ -1981,10 +1981,10 @@ function renderInitSummary(context: CommandContext, input: { result: InitResult;
           : service?.kind === 'skipped'
             ? service.reason
             : 'not started (setup is incomplete)';
-    const commandFor = (command: 'dashboard' | 'stop' | 'start' | 'init'): string => root && root !== canonicalPath(context.cwd) ? projectPathCommand(command, root, context.env) : `ptbk ${command}`;
+    const commandFor = (command: 'console' | 'dashboard' | 'stop' | 'start' | 'init'): string => root && root !== canonicalPath(context.cwd) ? projectPathCommand(command, root, context.env) : `ptbk ${command}`;
     const next: Array<[string, string]> = running
         ? [
-              [commandFor('dashboard'), 'watch and control the running agenda'],
+              [commandFor('console'), 'watch and control the running agenda'],
               [commandFor('stop'), 'stop the background service'],
           ]
         : ready
@@ -2089,10 +2089,10 @@ export default async function init(context: CommandContext): Promise<number> {
 async function handOffToDashboard(context: CommandContext, project: Project): Promise<void> {
     const { terminal } = context;
     if (!wantsDashboardHandoff(context)) return;
-    if ((await countdownHandoff(terminal, { label: 'Opening the dashboard' })) === 'skip') return;
+    if ((await countdownHandoff(terminal, { label: 'Opening the Project Console' })) === 'skip') return;
     const lookup = await lookupService(project);
     if (lookup.state !== 'running') {
-        terminal.write(`${terminal.style.warning('The dashboard cannot attach right now')}; run \`ptbk status\` or \`ptbk dashboard\`.\n`);
+        terminal.write(`${terminal.style.warning('The Project Console cannot attach right now')}; run \`ptbk status\` or \`ptbk console\`.\n`);
         return;
     }
     await attachDashboard(context, project, lookup);

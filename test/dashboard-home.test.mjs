@@ -372,7 +372,7 @@ test('External activity log tile and page: saved external actions with explicit 
     const view = terminal(120, 40);
     const tile = renderHome(snapshot({ actions }), view, { focus: 'actions', attention: new Map(), frame: 0, legend: '' }).map(stripAnsi).join('\n');
     assert.match(tile, /External activity log/);
-    assert.match(tile, /2 external actions recorded/);
+    assert.match(tile, /2 external activities recorded/);
     assert.match(tile, /uncertain Publish post/, 'the outcome comes first and stays visible');
     assert.match(tile, /1 not committed yet/);
     const open = (query = {}, source = records) => pageBody({ ...pageForTile('actions'), ...query, view: buildActionView(source, query) }, { snapshot: snapshot({ actions }), terminal: view, frame: 0, owning: false });

@@ -801,7 +801,7 @@ export async function runGlobalDashboard(
         }
     })();
     await done;
-    process.stdout.write(`${style.muted(`Closed the global dashboard at ${clockTime()}; every engine was left as it was.`)}\n`);
+    process.stdout.write(`${style.muted(`Closed Projects on This Computer at ${clockTime()}; every engine was left as it was.`)}\n`);
 }
 
 /**

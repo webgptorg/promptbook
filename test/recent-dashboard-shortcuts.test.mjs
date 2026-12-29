@@ -74,7 +74,7 @@ test('attended initialization prints only the final folder and dashboard command
             return true;
         },
         pause: async () => {
-            assert.doesNotMatch(c.lines.join(''), /ptbk dashboard|proposed-name/);
+            assert.doesNotMatch(c.lines.join(''), /ptbk (dashboard|console)|proposed-name/);
             await saveOnboarding(staging, { ...draft, step: 'published', folder: 'actual-name' });
         },
     });
@@ -83,7 +83,7 @@ test('attended initialization prints only the final folder and dashboard command
     const output = c.lines.join('');
     assert.match(output, /Project initialized at /);
     assert.ok(output.includes(target.root));
-    assert.equal(output.trimEnd().split('\n').at(-1), projectPathCommand('dashboard', target.root, env));
+    assert.equal(output.trimEnd().split('\n').at(-1), projectPathCommand('console', target.root, env));
     assert.doesNotMatch(output, /proposed-name|\.ptbk-onboarding/);
 });
 
@@ -98,7 +98,7 @@ test('an interrupted, deferred or missing project never prints a successful dash
     assert.match(c.lines.join(''), /Initialization saved. Resume with ptbk onboarding --id/);
     await saveOnboarding(staging, { ...draft, step: 'done', folder: 'missing' });
     await assert.rejects(waitForProjectInitialization(c, staging), /folder is no longer available/);
-    assert.doesNotMatch(c.lines.join(''), /Project initialized at|ptbk dashboard/);
+    assert.doesNotMatch(c.lines.join(''), /Project initialized at|ptbk (dashboard|console)/);
 });
 
 test('recent picker lists only initialized existing projects in the rolling 24-hour window, newest first', async (t) => {
@@ -123,7 +123,7 @@ test('recent picker lists only initialized existing projects in the rolling 24-h
     const recent = await recentInitializedProjects(entries, current.root, now);
     assert.deepEqual(recent.map((entry) => entry.projectRoot), [newest.root, edge.root]);
     assert.deepEqual(bareChoices({ kind: 'stopped', project: current }, { knownProjects: entries.length, recentProjects: recent }).map((choice) => choice.label), [
-        'Start project', 'Open global dashboard', 'Open dashboard: newest', 'Open dashboard: exactly 24 hours', 'Open help',
+        'Start project', 'Projects on This Computer', 'Open Project Console: newest', 'Open Project Console: exactly 24 hours', 'Open help',
     ]);
 });
 
@@ -148,9 +148,9 @@ test('selecting a recent menu shortcut invokes dashboard for its absolute path, 
     const target = await createProject(join(home, 'new project'));
     await ensureKnownProject(target, env, true);
     let invocation;
-    const commands = COMMANDS.map((command) => command.name === 'dashboard' ? { ...command, run: async (value) => { invocation = value; return 0; } } : command);
+    const commands = COMMANDS.map((command) => command.name === 'console' ? { ...command, run: async (value) => { invocation = value; return 0; } } : command);
     const terminal = { prompts: async ({ choices }) => {
-        const choice = choices.find((item) => item.label === 'Open dashboard: new project');
+        const choice = choices.find((item) => item.label === 'Open Project Console: new project');
         assert.ok(choice);
         return { action: 'answer', value: choice.value };
     } };

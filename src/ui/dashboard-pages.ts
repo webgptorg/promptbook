@@ -825,8 +825,8 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
             const actions = snapshot.actions;
             const view = page.view;
             const title = ['External activity log', ...(view?.path ?? []).map((item) => terminalSafe(item.label))].join(' › ');
-            if (!actions) return { title, context: 'This engine does not report external actions yet.', body: [style.muted('Not available.')], legend: back };
-            if (page.problem) return { title, context: 'Saved external action records', body: [style.warning(`The log could not be read: ${page.problem}`)], legend: back };
+            if (!actions) return { title, context: 'This engine does not report external activities yet.', body: [style.muted('Not available.')], legend: back };
+            if (page.problem) return { title, context: 'Saved external activity records', body: [style.warning(`The log could not be read: ${page.problem}`)], legend: back };
             if (!view) return { title, context: 'Reading saved records…', body: [style.muted('Loading…')], legend: back };
             const body: string[] = [];
             let anchor = 0;
@@ -845,7 +845,7 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
             if (!view.rows.length) {
                 if (view.hidden) body.push(style.muted(`${view.hidden} row${view.hidden === 1 ? ' is' : 's are'} below impact ${view.cutoff}; A shows all.`));
                 else if (view.outcome) body.push(style.muted(`No action has the outcome ${view.outcome}; X clears the filter.`));
-                else body.push(style.muted('No external action has been recorded. Records are captured from now on; earlier tasks may have external work without a record.'));
+                else body.push(style.muted('No external activity has been recorded. Records are captured from now on; earlier tasks may have external work without a record.'));
             }
             if (view.rows.length < view.totalRows) body.push('', style.muted(`… ${view.totalRows - view.rows.length} more load as you move down`));
             const top = !view.path.length;
@@ -981,10 +981,10 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
             let anchor = 0;
             items.forEach((item, index) => {
                 const when = item.until ? `next ${formatShortTime(Date.parse(item.until))}` : item.lastDone ? `done ${formatShortTime(Date.parse(item.lastDone))}` : '';
-                if (index === presentation.firstSupporting) body.push('', style.muted(`Supporting system work (${presentation.supporting}) · muted, scheduled as usual · W hides it`));
+                if (index === presentation.firstSupporting) body.push('', style.muted(`Operational work (${presentation.supporting}) · muted, scheduled as usual · W hides it`));
                 if (index === page.focus) anchor = body.length;
                 const engine = item.kind === 'engine';
-                // Supporting system work is muted; a human request on it stays conspicuous.
+                // Operational work is muted; a human request on it stays conspicuous.
                 const title = isSupportingWork(item) ? style.muted(item.title) : item.title;
                 body.push(`${choice(index, body.length)} ${style.muted(item.readiness.padEnd(16).slice(0, 16))} ${engine ? `${style.muted('[engine]')} ` : ''}${title}${style.muted(`${item.agent ? ` · ${item.agent}` : ''}${item.priority && !engine ? ` · P${item.priority}` : ''}${engine && item.priorityText ? ` · ${item.priorityText} priority` : ''}${item.repeat ? ` · every ${item.repeat}` : ''}${when ? ` · ${when}` : ''}`)}`);
                 if (index === page.focus && page.detail) {
@@ -1028,7 +1028,7 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
             // Filtering is a view only: clearing it makes every task (distant and completed ones included) reachable again.
             const filtered = isTaskFilterActive(page.filter);
             if (!items.length && !presentation.supporting) body.push(style.muted(filtered ? `No task matches ${describeTaskFilter(page.filter)}; X clears the filter and shows all ${context.inventory.length} tasks.` : 'No tasks yet; press T to talk to Tasker.'));
-            if (presentation.supporting && presentation.firstSupporting === undefined) body.push('', style.muted(`Supporting system work: ${presentation.supporting} task${presentation.supporting === 1 ? '' : 's'} (W shows ${presentation.supporting === 1 ? 'it' : 'them'})`));
+            if (presentation.supporting && presentation.firstSupporting === undefined) body.push('', style.muted(`Operational work: ${presentation.supporting} task${presentation.supporting === 1 ? '' : 's'} (W shows ${presentation.supporting === 1 ? 'it' : 'them'})`));
             const focusedWait = items[page.focus]?.waitingFor;
             const walletId = focusedWait?.kind === 'wallet' ? focusedWait.requestId : undefined;
             const walletLink = snapshot.wallet?.pending.some(({ id }) => id === walletId) ? 'L Wallet request · ' : '';
@@ -1122,7 +1122,7 @@ export function engineUpdateLines(update: NonNullable<ServiceSnapshot['update']>
     else if (update.available) lines.push(style.accent(`Available: ptbk ${update.current} → ${update.available}${!update.isSupported ? '; see the installation instructions above' : '; I installs once without turning automatic updates on'}.`));
     if (update.lastOutcome) lines.push(`${style.muted('Last      ')} ${update.lastOutcome.outcome === 'verified' ? style.success('verified') : style.warning('failed')} ${update.lastOutcome.from} → ${update.lastOutcome.to}${style.muted(` · ${time(update.lastOutcome.at)} · ${update.lastOutcome.detail}`)}`);
     if (update.canPrioritize && update.target) lines.push(style.muted('  Install now (N) moves the update ahead of queued work and waits for active work to settle.'));
-    if (update.target && !update.prioritized) lines.push(style.muted('  A pending update is a low-priority system task in Tasks; ordinary work goes first and a manual pause or stop holds it.'));
+    if (update.target && !update.prioritized) lines.push(style.muted('  A pending update is a low-priority engine-owned task in Tasks; ordinary work goes first and a manual pause or stop holds it.'));
     return lines;
 }
 

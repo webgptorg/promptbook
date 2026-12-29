@@ -997,3 +997,5 @@
 
 - Release the macOS and Windows desktop installers again: the desktop UI build reads the now public `webgptorg/app` without the personal `PROMPTBOOK_APP_READ_TOKEN`, whose expiry failed every release from 0.120.0-22 to 0.120.0-32.
 - Add the capability-gated project Browser page: private manual tabs in enabled browser profiles, public HTTPS navigation checks, existing live clipboard transport, and explicit exact-origin Wallet fill/save actions. These navigation checks are not a network sandbox.
+
+- Align product terms with the Promptbook glossary: Project Console (`ptbk console`, retaining `ptbk dashboard`), Harnesses, operational work, external activity. Existing commands, Book sources, wire identifiers and behavior remain supported.

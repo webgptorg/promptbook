@@ -2401,7 +2401,7 @@ export class Agenda {
         this.armChatRecheck(stored.chat.name, schedule);
         await this.saveChatRechecks();
         this.log(
-            schedule.aiToolId ? `No reply in {${stored.chat.name}} (${cause}). Sign in again in Settings > AI tools; the waiting reply resumes after verification, without periodic retries.`
+            schedule.aiToolId ? `No reply in {${stored.chat.name}} (${cause}). Sign in again in Settings > Harnesses (AI tools in older App versions); the waiting reply resumes after verification, without periodic retries.`
                 : `No reply in {${stored.chat.name}} (${cause}). Nobody needs to retry it: automatic recheck ${rounds} is due ${formatShortTime(Date.parse(schedule.nextAt), now, this.timeZone)}${equivalent ? ' (the same failure repeated, so it waits longer)' : ''}, sooner when tools change or you write again.`,
             'warning',
         );

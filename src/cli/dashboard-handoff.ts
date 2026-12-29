@@ -20,7 +20,7 @@ export function wantsDashboardHandoff(context: CommandContext): boolean {
 }
 
 /**
- * Attaches the ordinary independent project dashboard to a running service (the same viewer as `ptbk dashboard`):
+ * Attaches the ordinary independent project dashboard to a running service (the same viewer as `ptbk console`):
  * a service of an incompatible ptbk version is shown by its own installation. Leaving it keeps the service running.
  *
  * @private dashboard handoff

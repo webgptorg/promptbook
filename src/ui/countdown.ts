@@ -30,7 +30,7 @@ export async function countdownHandoff(terminal: TerminalProfile, options: { rea
         const finish = (outcome: 'open' | 'skip'): void => {
             if (timer) clearInterval(timer);
             keyboard.stop();
-            renderer.finish([outcome === 'open' ? `  ${style.accent(options.label)}…` : `  ${style.muted('Skipped; the engine keeps running. Open it later with `ptbk dashboard`.')}`]);
+            renderer.finish([outcome === 'open' ? `  ${style.accent(options.label)}…` : `  ${style.muted('Skipped; the engine keeps running. Open it later with `ptbk console`.')}`]);
             resolve(outcome);
         };
         const keyboard = new KeyboardSession((event: KeyEvent) => {

@@ -68,8 +68,8 @@ export async function bareContext(project: Project): Promise<BareContext> {
 }
 
 /**
- * The choices: the focused action of the directory's state (Initialize project, Start project or Open dashboard),
- * then Open global dashboard when any project is registered on this host (in any state), direct recent-project
+ * The choices: the focused action of the directory's state (Initialize project, Start project or Open Project Console),
+ * then Projects on This Computer when any project is registered on this host (in any state), direct recent-project
  * dashboard shortcuts, then Open help. Restart is
  * never offered here and the three lifecycle actions never appear together.
  *
@@ -79,12 +79,12 @@ export function bareChoices(context: Exclude<BareContext, { kind: 'unknown' }>, 
     const help: Choice<PickedAction> = { value: 'help', label: 'Open help', description: '`ptbk help`: every command and option' };
     const known = options.knownProjects ?? 0;
     const recent: Choice<PickedAction>[] = (options.recentProjects ?? []).map((entry) => ({
-        value: `recent:${entry.projectRoot}`, label: `Open dashboard: ${entry.projectName}`, description: `Recently initialized · ${entry.projectRoot}`,
+        value: `recent:${entry.projectRoot}`, label: `Open Project Console: ${entry.projectName}`, description: `Recently initialized · ${entry.projectRoot}`,
     }));
-    const rest: Choice<PickedAction>[] = [...(known ? [{ value: 'global' as const, label: 'Open global dashboard', description: `\`ptbk dashboard --global\`: every known project on this host (${known})` }] : []), ...recent, help];
+    const rest: Choice<PickedAction>[] = [...(known ? [{ value: 'global' as const, label: 'Projects on This Computer', description: `\`ptbk console --global\`: every known project on this host (${known})` }] : []), ...recent, help];
     if (context.kind === 'uninitialized') return [{ value: 'init', label: 'Initialize project', description: '`ptbk init`: describe your project and set it up here' }, ...rest];
-    if (context.kind === 'stopped') return [{ value: 'start', label: 'Start project', description: '`ptbk start`: run the agenda in the background, then open its dashboard' }, ...rest];
-    return [{ value: 'dashboard', label: 'Open dashboard', description: `\`ptbk dashboard\`: watch and control the ${context.state ?? 'running'} engine` }, ...rest];
+    if (context.kind === 'stopped') return [{ value: 'start', label: 'Start project', description: '`ptbk start`: run the agenda in the background, then open its Project Console' }, ...rest];
+    return [{ value: 'dashboard', label: 'Open Project Console', description: `\`ptbk console\`: watch and control the ${context.state ?? 'running'} engine` }, ...rest];
 }
 
 /**
@@ -110,7 +110,7 @@ function rawOption(argv: readonly string[], name: string): string | undefined {
 
 /**
  * Bare interactive `ptbk`: the focused action of the selected directory's verified state (`--path`, else the current
- * directory), Open global dashboard when the host's registry knows any project, shortcuts to recently initialized
+ * directory), Projects on This Computer when the host's registry knows any project, shortcuts to recently initialized
  * projects, and Open help. Showing or cancelling it
  * changes nothing (the registry is only read). Before acting the
  * state is revalidated, so a concurrent init/start cannot lead to a duplicate engine or a silent initialization; the

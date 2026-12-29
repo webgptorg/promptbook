@@ -99,7 +99,7 @@ test('start, restart and init document their automatic dashboard handoff and its
         assert.equal(help.code, 0, help.output);
         assert.match(help.stdout, /--no-dashboard/, `ptbk ${command} --help`);
     }
-    assert.match((await ptbk(['start', '--help', '--raw'])).stdout, /open(s)? (its|the ordinary project) dashboard/);
+    assert.match((await ptbk(['start', '--help', '--raw'])).stdout, /open(s)? (its|the ordinary project) (Project Console|dashboard)/);
     assert.doesNotMatch((await ptbk(['pause', '--help', '--raw'])).stdout, /--no-dashboard/, 'pause/resume/stop stay one-shot');
 });
 
@@ -126,12 +126,12 @@ test('bare picker: the focused action of the directory state, the global dashboa
     assert.deepEqual(labels(empty), ['Initialize project', 'Open help']);
     assert.deepEqual(labels(stopped), ['Start project', 'Open help']);
     for (const state of ['running', 'pausing', 'pause', 'stopping']) {
-        assert.deepEqual(labels({ kind: 'live', project: stopped.project, version: version, state }), ['Open dashboard', 'Open help'], `${state} is a live engine: dashboard, never another start or restart`);
+        assert.deepEqual(labels({ kind: 'live', project: stopped.project, version: version, state }), ['Open Project Console', 'Open help'], `${state} is a live engine: dashboard, never another start or restart`);
     }
     // Registered projects in any state (stopped ones included) put the global dashboard second and Help third.
     const known = (context) => bareChoices(context, { knownProjects: 2 }).map((choice) => choice.label);
-    assert.deepEqual(known(empty), ['Initialize project', 'Open global dashboard', 'Open help']);
-    assert.deepEqual(known(stopped), ['Start project', 'Open global dashboard', 'Open help']);
+    assert.deepEqual(known(empty), ['Initialize project', 'Projects on This Computer', 'Open help']);
+    assert.deepEqual(known(stopped), ['Start project', 'Projects on This Computer', 'Open help']);
     assert.deepEqual(bareChoices(stopped, { knownProjects: 0 }).map((choice) => choice.label), ['Start project', 'Open help'], 'with none known, Help stays second');
     assert.deepEqual((await readdir(directory)).sort(), ['notes.txt', 'ptbk.json'], 'inspecting the directory changes nothing');
 });
@@ -147,4 +147,27 @@ test('remote dashboard commands and options are removed from help and rejected b
         assert.equal(result.code, 2, `${args.join(' ')}: ${result.output}`);
         assert.match(result.stderr, /Unknown (?:option|command)/);
     }
+});
+
+test('console is the preferred spelling; dashboard is a compatible alias with the same options', async () => {
+    const { parseInvocation } = await import('../dist/cli/parser.js');
+    const { COMMANDS } = await import('../dist/cli/registry.js');
+    const { legacyConsoleArgv } = await import('../dist/cli/commands/dashboard.js');
+    for (const flags of [['--global', '--raw'], ['--path', 'console', '--view', 'tasks', '--raw']]) {
+        const preferred = parseInvocation(['console', ...flags], COMMANDS);
+        const legacy = parseInvocation(['dashboard', ...flags], COMMANDS);
+        assert.equal(preferred.kind, 'command');
+        assert.equal(legacy.kind, 'command');
+        assert.deepEqual(preferred, legacy);
+        assert.deepEqual(legacyConsoleArgv(['console', ...flags], preferred.spec), ['dashboard', ...flags]);
+        assert.deepEqual(legacyConsoleArgv(['dashboard', ...flags], preferred.spec), ['dashboard', ...flags]);
+    }
+    const before = ['--path', 'console', 'console', '--view', 'tasks'];
+    const parsed = parseInvocation(before, COMMANDS);
+    assert.deepEqual(legacyConsoleArgv(before, parsed.spec), ['--path', 'console', 'dashboard', '--view', 'tasks']);
+    const [current, old] = await Promise.all([ptbk(['console', '--help', '--raw']), ptbk(['dashboard', '--help', '--raw'])]);
+    assert.equal(current.code, 0);
+    assert.equal(current.stdout, old.stdout);
+    assert.match(current.stdout, /ptbk console/);
+    assert.match(current.stdout, /ptbk dashboard/);
 });

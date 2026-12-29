@@ -93,7 +93,7 @@ export async function liveSnapshot(project: Project, lookup: Extract<ServiceLook
                 kind: 'setup',
                 title: `Service runs ptbk ${lookup.engine.version}`,
                 reason: `This ptbk ${ENGINE_VERSION} cannot read its live details (different control contract).`,
-                action: 'Use `ptbk dashboard` (it opens the service\'s own installation), or `ptbk stop` and `ptbk start` to switch versions.',
+                action: 'Use `ptbk console` (it opens the service\'s own installation), or `ptbk stop` and `ptbk start` to switch versions.',
             },
         ],
     };
