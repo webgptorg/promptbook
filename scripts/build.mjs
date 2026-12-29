@@ -37,6 +37,8 @@ if (process.env.PTBK_BUILD_PROFILE === 'staging' || process.env.PTBK_BUILD_PROFI
 }
 // Computer Control belongs to the engine, including npm/CLI installs; native sources never depend on Electron.
 await cp(join(root, 'src', 'computer', 'native'), join(dist, 'computer', 'native'), { recursive: true });
+// The opt-in SCM installer is shipped with the same engine version it manages.
+await cp(join(root, 'deploy', 'windows'), join(dist, 'windows-service'), { recursive: true });
 // Native macOS builds compile locally; the Linux npm publisher receives the same tagged artifact from its macOS job.
 await buildComputerHelper();
 const nativePayload = join(root, '.ptbk', 'computer-native', 'macos-arm64');
