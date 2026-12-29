@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { ensureDirectory, pathExists, readTextIfExists } from '../common/fs.js';
 import { shortHash } from '../common/ids.js';
 import { runProcess } from '../common/process.js';
+import { PtbkError } from '../common/errors.js';
+import { windowsServiceRegistration } from './windows-service.js';
 import { ENGINE_ROOT } from '../common/version.js';
 import type { Project } from '../project/workspace.js';
 
@@ -83,8 +85,14 @@ ${command.map((argument) => `        <string>${xml(argument)}</string>`).join('\
         }
         if (process.platform === 'win32') {
             const startup = join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup');
-            await ensureDirectory(startup);
             const file = join(startup, `${name}.vbs`);
+            const service = await windowsServiceRegistration(project);
+            if (service) {
+                // A restart from the CLI under the same account must not recreate its former login registration.
+                await rm(file, { force: true });
+                return { persistent: true, note: 'Managed by the administrator-installed Windows Service; a crashed worker restarts paused.', location: service };
+            }
+            await ensureDirectory(startup);
             const line = command.map((argument) => `""${argument.replace(/"/g, '')}""`).join(' ');
             const content = `' Promptbook agenda for ${project.root.replace(/\r?\n/g, ' ')}\r\nSet shell = CreateObject("WScript.Shell")\r\nshell.CurrentDirectory = "${project.root.replace(/"/g, '')}"\r\nshell.Run "${line}", 0, False\r\n`;
             await writeIfChanged(file, content);
@@ -120,6 +128,10 @@ ${command.map((argument) => `        <string>${xml(argument)}</string>`).join('\
  * @private startup persistence
  */
 export async function unregisterPersistence(project: Project): Promise<void> {
+    const service = await windowsServiceRegistration(project);
+    if (service) throw new PtbkError('Remove the Windows Service with the administrator installer first.', {
+        kind: 'conflict', project: project.root,
+    });
     const name = registrationName(project);
     const candidates =
         process.platform === 'darwin'
