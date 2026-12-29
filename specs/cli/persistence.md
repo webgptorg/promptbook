@@ -40,6 +40,23 @@ Detached/recovered launches retain the original intended OS-user scope under the
 
 Reconcile previous work before continuing; restart is not permission to repeat completed work or external actions. Website credentials also retain unattended startup through [Wallet](wallet.md)/[project encryption](project-encryption.md): host-protected automatic unlock works without recovery-word/master-password prompts after reboot. Never copy raw keys or recovery words into restart metadata. A missing host binding requests one protected restoration and blocks only affected login work.
 
+## Opt-in Windows Server service
+
+The ordinary Windows desktop sign-in registration remains the default. An administrator may instead install an SCM
+Windows Service for one already initialized persistent project, under the **same dedicated, non-administrator account**
+that owns the project and its Wallet. The service uses the saved Node executable and engine installation. It owns the
+existing daemon supervisor, not a second watchdog, and reports running only when the worker answers. Installation
+and removal are explicit administrator operations; a registered project cannot start a second independent daemon or
+foreground engine or silently switch to no-persist. Remove the SCM registration before forgetting the project.
+
+SCM Stop immediately interrupts work through the existing verified force-stop operation; a later SCM Start or reboot
+restores the project paused and requires explicit Resume. Deliberate in-engine Stop/Panic ends SCM availability too.
+Do not enable SCM automatic failure recovery: only Promptbook's existing supervisor restarts crashed workers paused.
+Windows service shutdown is conservative: when clean host-termination intent cannot be guaranteed, restore paused.
+Services run in session 0; desktop interaction and login-dependent harnesses are not promised. The host must provide
+the same account profile, Wallet binding and supported headless tools; missing credentials remain blocked. No IIS,
+HTTP bindings, firewall rules or other services are changed. See [installation and verification](../../deploy/windows/README.md).
+
 See [process modes](process-modes.md), [updates](updates.md) and [recovery](recovery.md).
 
 ## Acceptance outcomes
