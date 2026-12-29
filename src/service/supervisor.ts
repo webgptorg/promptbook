@@ -81,7 +81,14 @@ async function supervise(): Promise<void> {
         if (!launch?.persistent || launch.intentionallyStopped) return;
         if (Date.now() - started > HEALTHY_RUN_MS) backoff = 1000;
         process.stdout.write(`${new Date().toISOString()} worker exited with ${String(code)}; restarting paused in ${Math.round(backoff / 1000)}s\n`);
-        await new Promise((resolve) => setTimeout(resolve, backoff));
+        // A stopped SCM service must not wait up to five minutes for a sleeping watchdog. Check the same
+        // persisted stop intent during backoff; this never grants permission to start a worker.
+        const retryAt = Date.now() + backoff;
+        while (Date.now() < retryAt) {
+            await new Promise((resolve) => setTimeout(resolve, Math.min(1000, Math.max(0, retryAt - Date.now()))));
+            const waiting = await readLaunchMetadata(project);
+            if (terminating || !waiting?.persistent || waiting.intentionallyStopped) return;
+        }
         backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
         // A deliberate stop recorded during the backoff (e.g. `ptbk panic` of the crashed worker) is never undone.
         const current = await readLaunchMetadata(project);
