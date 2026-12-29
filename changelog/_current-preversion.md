@@ -1,3 +1,5 @@
+- Document the approved headless browser audio routing behavior and add a real-browser compatibility probe for silent host output and independent per-tab capture. No production audio behavior changes in this spike.
+
 - Introduce Decision Books, an engine-owned inbox of human choices with impact, append-only attribution, project references, scoped task checkpoints and a CLI/App review surface.
 
 - Show provider-reported account usage, credits and reset times in each harness detail in the Console and compatible App Settings. Refresh without inference; unavailable and stale data are explicit and routing is unchanged.

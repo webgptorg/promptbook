@@ -1,0 +1,41 @@
+name: Browser audio compatibility probe
+on:
+  pull_request:
+    paths:
+      - 'scripts/probe-browser-audio.mjs'
+      - 'test/browser-audio-probe.test.mjs'
+      - '.github/workflows/browser-audio-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-audio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install fixture-only audio tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils ffmpeg
+          pulseaudio --start --exit-idle-time=-1
+          pactl info
+      - name: Download official stable Chrome for Testing
+        shell: bash
+        run: |
+          curl -fsSL --retry 3 https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json -o "$RUNNER_TEMP/chrome-versions.json"
+          url=$(node -p 'require(process.env.RUNNER_TEMP + "/chrome-versions.json").channels.Stable.downloads.chrome.find(x => x.platform === "linux64").url')
+          case "$url" in https://storage.googleapis.com/chrome-for-testing-public/*) ;; *) exit 1 ;; esac
+          curl -fsSL --retry 3 "$url" -o "$RUNNER_TEMP/chrome.zip"
+          unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP/ptbk-chrome"
+      - name: Check signal detector
+        run: node --test test/browser-audio-probe.test.mjs
+      - name: Measure host silence and independent tab capture
+        env:
+          PTBK_AUDIO_PROBE_NO_SANDBOX: '1'
+        run: node scripts/probe-browser-audio.mjs "$RUNNER_TEMP/ptbk-chrome/chrome-linux64/chrome"
