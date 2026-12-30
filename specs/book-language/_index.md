@@ -43,4 +43,4 @@ Task evolution uses [TASK CHANGE](commitments/task-change.md) and [TASK REOPEN](
 
 ## Decision Books
 
-`DECISION <name>` is the fourth Book declaration. Its commitments and lifecycle are defined in [Decisions](../cli/decisions.md).
+`DECISION <name>` is the fourth Book declaration. Its commitments and lifecycle are defined in [Decisions](../cli/decisions.md). `EXTERNAL ACTIVITY <name>` is the fifth declaration, defined in [External activity](../cli/action-log.md).

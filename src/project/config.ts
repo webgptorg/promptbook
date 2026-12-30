@@ -30,7 +30,7 @@ export type SettingApplication = 'live' | 'next-task' | 'restart';
 /**
  * Value type of a setting.
  */
-type SettingType = 'boolean' | 'string' | 'nullable-string' | 'language-tag' | 'integer' | 'positive-integer' | 'duration' | 'enum' | 'port' | 'version-range';
+type SettingType = 'boolean' | 'string' | 'nullable-string' | 'language-tag' | 'integer' | 'nonnegative-number' | 'positive-integer' | 'duration' | 'enum' | 'port' | 'version-range';
 
 /**
  * Specification of one scalar setting.
@@ -61,6 +61,10 @@ export type SettingSpec = {
  * @private project configuration
  */
 export const SETTING_SPECS: readonly SettingSpec[] = [
+    { key: 'decisionAutonomy.mode', type: 'enum', values: ['cautious', 'balanced', 'autonomous'], default: 'balanced', description: 'Project-wide decision autonomy preset.', application: 'live' },
+    { key: 'decisionAutonomy.lowImpact', type: 'nonnegative-number', default: undefined, description: 'Exclusive impact limit for learning from repeated human decisions.', application: 'live' },
+    { key: 'decisionAutonomy.highImpact', type: 'nonnegative-number', default: undefined, description: 'Impact at or above which human review is mandatory.', application: 'live' },
+    { key: 'decisionAutonomy.sampleSize', type: 'positive-integer', default: undefined, description: 'Minimum matching human precedents (at least two).', application: 'live' },
     { key: 'isAutoSync', type: 'boolean', default: false, description: 'Automatic Git synchronization with the existing origin and current branch (pull every 60 s and at operation boundaries, push completed work).', application: 'live' },
     { key: 'paths.agents', type: 'string', default: 'agents', description: 'Directory of agent Books.', application: 'restart' },
     { key: 'paths.tasks', type: 'string', default: 'tasks', description: 'Task source directory.', application: 'restart' },
@@ -276,6 +280,10 @@ export function parseSettingValue(spec: SettingSpec, raw: unknown): { ok: true; 
             const language = normalizeProjectLanguage(raw);
             return language ? { ok: true, value: language } : { ok: false, message: 'expected a language tag such as cs, fr or pt-BR, or null' };
         }
+        case 'nonnegative-number': {
+            const number = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw;
+            return typeof number === 'number' && Number.isFinite(number) && number >= 0 ? { ok: true, value: number } : { ok: false, message: 'expected a finite nonnegative number' };
+        }
         case 'integer': {
             const number = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw;
             if (typeof number === 'number' && Number.isInteger(number) && number >= 0) return { ok: true, value: number };
@@ -366,7 +374,7 @@ export const SUPERSEDED_ROUTING_KEYS = ['harness', 'model', 'thinkingLevel', 'pr
 /**
  * Known top-level keys of `ptbk.json` (canonical spellings).
  */
-const KNOWN_TOP_LEVEL_KEYS = ['$schema', 'promptbookVersion', 'isAutoSync', 'tools', 'paths', 'routing', 'execution', 'traces', 'computer', 'server', 'service', 'updates', 'discovery', 'learning', 'team', 'limit', 'language', 'timezone', 'initialized'];
+const KNOWN_TOP_LEVEL_KEYS = ['$schema', 'promptbookVersion', 'isAutoSync', 'tools', 'paths', 'routing', 'execution', 'traces', 'computer', 'server', 'service', 'updates', 'discovery', 'learning', 'team', 'limit', 'language', 'timezone', 'initialized', 'decisionAutonomy'];
 
 /**
  * Known property names per configuration object path (for tolerant key canonicalization).

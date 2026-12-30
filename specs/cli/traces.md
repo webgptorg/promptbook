@@ -40,7 +40,7 @@ Local `.ptbk/` holds live ownership/recovery, read markers and system diagnostic
 
 Redact before storing/displaying. Never version browser profiles/credentials or newly captured images. Known-secret/token redaction cannot identify every sensitive statement in ordinary task prose, and opt-in local visual recordings may show private content. This change does not erase historical artifacts or Git history. Retention/truncation is visible and protects pending-work evidence before optional capture.
 
-The independent [external activity log](action-log.md) uses this exact source-basename mapping under `actions/`, with one Markdown record per logical external action, including meaningful failed attempts. Its audit is versioned even with ignored traces and survives later task failure. Traces may link it but are not its sole durable replacement. Pure reads/downloads remain ordinary evidence; reading that changes external state, such as marking an email read, is a logged action.
+The independent [external activity log](action-log.md) uses this exact source-basename mapping under `actions/`, with one Book record per logical external action, including meaningful failed attempts. Its audit is versioned even with ignored traces and survives later task failure. Traces may link it but are not its sole durable replacement. Pure reads/downloads remain ordinary evidence; reading that changes external state, such as marking an email read, is a logged action.
 
 ## Acceptance outcomes
 

@@ -1,3 +1,5 @@
+- Add project-wide configurable decision autonomy with CLI/App setup, human-only reusable precedent, explicit supersession and agent review, and native External Activity Books with cross-references and independently preserved audit and recovery.
+
 - Extend the combined maintainer release to dispatch and verify the actual dashboard deployment at app.ptbk.io and signed UI publication for engines accessed over Relay. Reuse exact GitHub Actions run IDs on retries, require green App main CI, preserve signing and UI update policies, and report web failures independently of local engine/desktop updates.
 
 - Add a Windows maintainer command and VS Code release terminal to publish a prerelease, safely update local engines, wait for the matching verified desktop installer, and update the installed native client and its managed CLI without downgrading or force-stopping project engines.

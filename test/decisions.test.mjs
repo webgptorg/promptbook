@@ -159,3 +159,50 @@ test('project checkpoint: a decision reserves only the affected task and wakes/r
     assert.equal(resumed.runId, record.runId);
     assert.match(await agenda.decisions.feedback(resumed.waitingDecisions), /Use A/);
 });
+
+test('project-wide autonomy, explicit rules, suspension, expiry and aggregate risk', async t => {
+    const root = await mkdtemp(join(tmpdir(), 'ptbk-policy-'));
+    t.after(() => rm(root, {recursive:true,force:true}));
+    const store = new DecisionStore({root, policy:()=>({mode:'autonomous',lowImpact:3,highImpact:4,sampleSize:2}), activityImpact: async()=>4.2});
+    const first = (await store.request({agent:'A'},request('case one',2))).decision;
+    const saved = await store.mutate({name:first.name,revision:first.revision,kind:'answer',choices:['a'],rule:'Use A for this exact route.'},actor);
+    assert.ok((await store.request({agent:'B'},request('case two',2))).autonomous);
+    assert.equal((await store.request({agent:'B'}, {...request('batch',1),activities:['act-one']})).decision.impact,4.2);
+    await assert.rejects(() => store.review({agent:'B'},saved.name,saved.revision,'suspend','Stale'), /cannot/);
+    const suspended = await store.review({agent:'Teacher'},saved.name,saved.revision,'suspend','Stale');
+    assert.equal(suspended.suspended,true);
+    assert.equal(suspended.history.length,1);
+    assert.equal(suspended.resolution.actor.id,actor.id);
+    assert.ok((await store.request({agent:'B'},request('case three',2))).decision);
+    const pending = (await store.request({agent:'A'},request('withdraw me',5))).decision;
+    const withdrawn = await store.review({agent:'A'},pending.name,pending.revision,'withdraw','No longer necessary');
+    assert.equal(withdrawn.status,'revoked');
+    assert.equal(withdrawn.history.length,0);
+    const next = await store.mutate({name:suspended.name,revision:suspended.revision,kind:'answer',choices:['a'],rule:'Old rule',expiresAt:'2000-01-01T00:00:00Z'},actor);
+    assert.equal(next.suspended,false);
+    assert.ok((await store.request({agent:'B'},request('expired rule',2))).decision);
+});
+
+test('human supersession replaces only named precedent; a rejected successor cannot resurrect the former rule', async t => {
+    const root = await mkdtemp(join(tmpdir(), 'ptbk-supersession-'));
+    t.after(() => rm(root,{recursive:true,force:true}));
+    const store = new DecisionStore({root});
+    const old = (await store.request({agent:'@A'},request('first'))).decision;
+    const approved = await store.mutate({name:old.name,revision:old.revision,kind:'answer',choices:['a'],rule:'Use A'},actor);
+    const next = (await store.request({agent:'B'},request('high impact',4))).decision;
+    const revised = await store.mutate({name:next.name,revision:next.revision,kind:'answer',choices:['b'],rule:'Use B',supersedes:[approved.name]},actor);
+    assert.deepEqual(revised.resolution.supersedes,[approved.name]);
+    assert.doesNotMatch(await store.contextFor('C'),/Use A/);
+    await store.mutate({name:revised.name,revision:revised.revision,kind:'revoke'},actor);
+    assert.doesNotMatch(await store.contextFor('C'),/Use A/);
+    assert.ok((await store.request({agent:'C'},request('new'))).decision);
+});
+
+test('effective decision autonomy presets and overrides use project configuration', async () => {
+    const {decisionPolicyOf,cumulativeImpact} = await import('../dist/decisions/policy.js');
+    assert.deepEqual(decisionPolicyOf({}),{mode:'balanced',lowImpact:2,highImpact:3,sampleSize:3});
+    assert.deepEqual(decisionPolicyOf({'decisionAutonomy.mode':'cautious'}),{mode:'cautious',lowImpact:1,highImpact:2,sampleSize:5});
+    assert.deepEqual(decisionPolicyOf({'decisionAutonomy.mode':'autonomous','decisionAutonomy.sampleSize':4}),{mode:'autonomous',lowImpact:3,highImpact:4,sampleSize:4});
+    assert.equal(decisionPolicyOf({'decisionAutonomy.lowImpact':5,'decisionAutonomy.highImpact':1}).highImpact,0);
+    assert.equal(cumulativeImpact([1,null]),null);
+});
