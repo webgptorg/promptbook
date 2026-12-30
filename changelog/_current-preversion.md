@@ -1,3 +1,5 @@
+- Add project-wide configurable decision autonomy with CLI/App setup, human-only reusable precedent, explicit supersession and agent review, and native External Activity Books with cross-references and independently preserved audit and recovery.
+
 - Standardize glossary terminology across Engine and App: CLI `console` and `--no-console` replace the old command and flag without aliases; migrate Book `TEAM` to `TURN TO` and `TASK PURPOSE SYSTEM` to `TASK PURPOSE OPERATIONAL`; distinguish Tool, Harness Tool, Browser Tool, Built-in/Core/Specialist Agents, Billable Agents, Content/Operational/Engine-owned Tasks, External Activity and Trace. Preserve v1 wire compatibility and user controls.
 
 - Extend the combined maintainer release to dispatch and verify the actual dashboard deployment at app.ptbk.io and signed UI publication for engines accessed over Relay. Reuse exact GitHub Actions run IDs on retries, require green App main CI, preserve signing and UI update policies, and report web failures independently of local engine/desktop updates.

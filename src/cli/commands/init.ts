@@ -1,3 +1,4 @@
+import { AUTONOMY_PRESETS, type AutonomyMode } from '../../decisions/policy.js';
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -137,7 +138,7 @@ function answered<T>(value: T | typeof CANCELLED): T {
 /**
  * User-facing wizard steps, in order.
  */
-type StepId = 'intent' | 'update' | 'destination' | 'installation' | 'harnesses' | 'browser' | 'traces' | 'wallet' | 'sync' | 'review';
+type StepId = 'intent' | 'update' | 'destination' | 'installation' | 'harnesses' | 'browser' | 'traces' | 'wallet' | 'autonomy' | 'sync' | 'review';
 
 /**
  * Titles of the user-facing steps.
@@ -151,6 +152,7 @@ const STEP_TITLES: Readonly<Record<StepId, string>> = {
     browser: 'Project browser',
     traces: 'Traces',
     wallet: 'Wallet',
+    autonomy: 'Decision autonomy',
     sync: 'Automatic synchronization',
     review: projectSetupCopy.review.title,
 };
@@ -314,8 +316,8 @@ export async function initializeProject(context: CommandContext, options: { proj
     const notes: string[] = [];
     const missingDecisions: string[] = [];
     const title = options.fromStart ? 'ptbk start · setup' : 'ptbk init';
-    const steps = new StepTracker(['intent', 'update', 'destination', 'installation', 'harnesses', 'browser', 'traces', 'wallet', 'sync', 'review']);
-    const stepOrder: readonly StepId[] = ['intent', 'update', 'destination', 'installation', 'harnesses', 'browser', 'traces', 'wallet', 'sync', 'review'];
+    const steps = new StepTracker(['intent', 'update', 'destination', 'installation', 'harnesses', 'browser', 'traces', 'wallet', 'autonomy', 'sync', 'review']);
+    const stepOrder: readonly StepId[] = ['intent', 'update', 'destination', 'installation', 'harnesses', 'browser', 'traces', 'wallet', 'autonomy', 'sync', 'review'];
     const frame = (id: StepId, note?: string, activity: BadgeActivity = 'working'): WizardFrame => ({
         title,
         step: steps.label(id),
@@ -347,6 +349,7 @@ export async function initializeProject(context: CommandContext, options: { proj
         inspections: Map<string, HarnessInspection>;
         browserProfile?: string;
         browserMode?: 'headless' | 'headful';
+        autonomy?: AutonomyMode;
         traces?: { commit: boolean; ignoreVideos: boolean; recordVideo: boolean };
         /** Whether the owner chose to write down recovery words during the wizard. */
         wallet?: boolean;
@@ -827,6 +830,27 @@ export async function initializeProject(context: CommandContext, options: { proj
             await stageWallet();
         },
         // 9. Automatic synchronization: one opt-in decision, default off; "no" asks nothing further.
+        autonomy: async () => {
+            const raw = await savedConfiguration(state.root);
+            const saved = getPath(raw, 'decisionAutonomy.mode');
+            const explicit = option<string>(context, 'autonomy');
+            const mode = String(explicit ?? saved ?? state.autonomy ?? 'balanced').toLowerCase();
+            if (!Object.hasOwn(AUTONOMY_PRESETS, mode)) throw new PtbkError('Unknown autonomy mode.', {kind:'usage'});
+            state.autonomy = mode as AutonomyMode;
+            if (saved !== undefined || explicit || !interactive) { steps.set('autonomy', false); return; }
+            shown.add('autonomy');
+            state.autonomy = answered(await selectOne(terminal, {
+                frame: frame('autonomy'),
+                question: 'How independently should agents make decisions?',
+                choices: [
+                    { value: 'balanced' as const, label: 'Balanced (recommended)', description: 'Learn from three consistent human precedents; escalate high impact.' },
+                    { value: 'cautious' as const, label: 'Cautious', description: 'Ask more often; require five consistent precedents.' },
+                    { value: 'autonomous' as const, label: 'Autonomous', description: 'Learn from two consistent precedents; always escalate high impact.' },
+                ],
+                defaultValue: state.autonomy,
+            }));
+            answers.set('autonomy', 'Decision autonomy: ' + state.autonomy);
+        },
         sync: async () => {
             const saved = await savedConfiguration(state.root);
             const explicit = flag(context, 'auto-sync') ?? (flag(context, 'auto-pull') || flag(context, 'auto-push') ? true : undefined);
@@ -1210,6 +1234,7 @@ export async function initializeProject(context: CommandContext, options: { proj
         const tracesFlagged = flag(context, 'commit-traces') !== undefined && flag(context, 'ignore-trace-videos') !== undefined && flag(context, 'record-video') !== undefined;
         steps.set('traces', !(tracesSaved || tracesFlagged));
         steps.set('wallet', !(await pathExists(join(destination.runtime.root, 'encryption', 'project.json'))));
+        steps.set('autonomy', getPath(raw, 'decisionAutonomy.mode') === undefined && !option<string>(context, 'autonomy'));
         steps.set('sync', !(typeof raw.isAutoSync === 'boolean' || flag(context, 'auto-sync') !== undefined || flag(context, 'auto-pull') || flag(context, 'auto-push')));
     };
 
@@ -1496,7 +1521,7 @@ export async function initializeProject(context: CommandContext, options: { proj
     };
 
     // Questions, with Esc going back to the previous screen.
-    const order: StepId[] = ['intent', 'update', 'destination', 'installation', 'harnesses', 'browser', 'traces', 'wallet', 'sync', 'review'];
+    const order: StepId[] = ['intent', 'update', 'destination', 'installation', 'harnesses', 'browser', 'traces', 'wallet', 'autonomy', 'sync', 'review'];
     for (let index = 0; index < order.length; ) {
         const id = order[index]!;
         // Named after the destination folder, which the destination step may change.
@@ -1734,6 +1759,7 @@ export async function initializeProject(context: CommandContext, options: { proj
     ] as const) {
         if (getPath(raw, key) === undefined) set(key, value);
     }
+    if (state.autonomy && (getPath(raw, 'decisionAutonomy.mode') === undefined || option<string>(context, 'autonomy'))) set('decisionAutonomy.mode', state.autonomy);
     if (state.sync && (!state.sync.reused || raw.isAutoSync === undefined)) raw.isAutoSync = state.sync.enabled;
     const existingTools = Array.isArray(raw.tools) ? (raw.tools as unknown[]) : [];
     const typedTools = interpretConfig({ raw, exists: true, diagnostics: [] }).tools;

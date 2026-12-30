@@ -53,3 +53,5 @@ Preserve a long brief and ordered attachments through navigation/resize and save
 ## Optional local desktop presentation
 
 The [desktop client](desktop.md) presents this same wizard through clickable prompts and an embedded native terminal for sign-in. Share the state machine, prompt validation and domain operations; preserve all terminal behavior when the private presentation transport is absent.
+
+New projects offer a decision autonomy preset before the final review: Cautious, Balanced (default), or Autonomous. The same project-wide value is saved to `ptbk.json`; see [Decisions](decisions.md#autonomy).

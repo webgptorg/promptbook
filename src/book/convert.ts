@@ -51,7 +51,7 @@ function canonicalKeyword(written: string): string {
 /**
  * Commitment that receives descriptive text without an owner in former syntax.
  */
-const DESCRIPTION_KEYWORD: Readonly<Record<EntityKind, string>> = { task: 'GOAL', agent: 'PERSONA', chat: 'NOTE', decision: 'DECISION CONTEXT' };
+const DESCRIPTION_KEYWORD: Readonly<Record<EntityKind, string>> = { task: 'GOAL', agent: 'PERSONA', chat: 'NOTE', decision: 'DECISION CONTEXT', activity: 'ACTIVITY BRIEF' };
 
 /**
  * Converts a Book in former syntax into the canonical form, preserving its name, content, links and history.

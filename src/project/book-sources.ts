@@ -123,7 +123,8 @@ export async function readBookSource(projectRoot: string, catalog: AgentCatalog,
         path = resolution.entry.path;
     } else throw new PtbkError('Name a Book by reference or path.', { kind: 'usage' });
     const relativePath = toProjectRelative(projectRoot, path).split(sep).join('/');
-    if (!editablePath(relativePath)) throw new PtbkError(`${relativePath} is not an editable project Book.`, { kind: 'usage', next: ['Open agent, task or chat Books of the project (.book files outside .ptbk/, traces/ and actions/).'] });
+    const activitySource = relativePath.startsWith('actions/') && relativePath.endsWith('.book') && catalog.index.all().some(entry => entry.path === path && entry.kind === 'activity');
+    if (!editablePath(relativePath) && !activitySource) throw new PtbkError(`${relativePath} is not an editable project Book.`, { kind: 'usage', next: ['Open agent, task or chat Books of the project (.book files outside .ptbk/, traces/ and actions/).'] });
     const text = await readFile(path, 'utf8').catch(() => {
         throw new PtbkError(`The Book ${relativePath} cannot be read.`, { kind: 'not-found' });
     });
@@ -143,7 +144,7 @@ export async function readBookSource(projectRoot: string, catalog: AgentCatalog,
             if (!diagnostics.some((existing) => existing.message === diagnostic.message)) diagnostics.push({ line: diagnostic.line, message: diagnostic.message, severity: diagnostic.severity });
         }
     }
-    return { path: relativePath, name: document.name, kind: document.kind === 'empty' ? 'invalid' : document.kind, text, revision: sha256(text), editable: true, diagnostics };
+    return { path: relativePath, name: document.name, kind: document.kind === 'empty' ? 'invalid' : document.kind, text, revision: sha256(text), editable: document.kind !== 'activity' && document.kind !== 'decision', ...(document.kind === 'activity' || document.kind === 'decision' ? {reason:'Engine-owned audit and human decision history; use the activity/decision controls.'} : {}), diagnostics };
 }
 
 /** Serializes the same effective instructions, model and learning policy used for execution. */

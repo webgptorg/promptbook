@@ -90,13 +90,16 @@ test('an additional harness failure remains visible with the real completed chec
     assert.doesNotMatch(JSON.stringify(state), /PRIVATE_PROVIDER_DIAGNOSTIC/);
     await session.answer(answer(state, { kind: 'text', text: 'Browser project', fileIds: [] }));
     await session.answer(answer(session.state(), { kind: 'text', text: 'browser-project', fileIds: [] }));
+    assert.equal(session.state().prompt.title, 'Decision autonomy');
+    assert.deepEqual(session.state().prompt.initial, ['balanced']);
+    await session.answer(answer(session.state(), {kind:'choice',choiceIds:['cautious']}));
     const review = session.state();
     assert.equal(review.canDefer, false);
     assert.equal(review.prompt.title, 'Review your project setup');
     assert.match(review.prompt.question, /first task/);
     assert.equal(review.prompt.confirmLabel, 'Create and start project');
     assert.equal(review.prompt.declineLabel, 'Edit folder');
-    assert.deepEqual(review.prompt.details.map(item => item.label), ['Project', 'Folder', 'AI tools', 'AI tools needing setup']);
+    assert.deepEqual(review.prompt.details.map(item => item.label), ['Project', 'Folder', 'AI tools', 'AI tools needing setup', 'Decision autonomy']);
     assert.equal(review.prompt.details[0].text, 'Browser project');
     assert.equal(review.prompt.details[1].text, 'browser-project');
     assert.equal(review.prompt.details[2].text, 'OpenAI Codex', 'only verified routes are used for project creation checks');
@@ -113,6 +116,7 @@ test('an additional harness failure remains visible with the real completed chec
     const built = projectAt(join(project.root, 'workspace', 'browser-project'));
     await initializeStaged(project, built, { ...saved, step: 'create' }, session.uploads, fixture.env);
     const config = JSON.parse(await readFile(built.configPath, 'utf8'));
+    assert.equal(config.decisionAutonomy.mode, 'CAUTIOUS');
     const tools = config.tools.filter(tool => tool.type === 'HARNESS');
     assert.deepEqual(tools.map(tool => [tool.name, tool.authentication, tool.isEnabled]), [
         ['claude-code', 'NATIVE', true], ['openai-codex', 'NATIVE', true], ['qwen-code', 'API_KEY', true],
@@ -125,7 +129,7 @@ test('an additional harness failure remains visible with the real completed chec
     assert.match(await readFile(join(built.root, 'agents', '.core', 'router.book'), 'utf8'), /^MODEL harness=OPENAI_CODEX /m);
 
     // Reopening the picker after a successful route check must keep the owner's incomplete choices checked.
-    for (let count = 0; count < 3; count++) await restored.answer({ promptId: restored.state().prompt.id, action: 'back' });
+    for (let count = 0; count < 4; count++) await restored.answer({ promptId: restored.state().prompt.id, action: 'back' });
     assert.deepEqual(restored.state().prompt.initial, ['claude-code', 'openai-codex', 'qwen-code']);
     await restored.answer(answer(restored.state(), { kind: 'choice', choiceIds: ['openai-codex'] }));
     await waitFor(() => restored.state().prompt?.title === 'Project name');
@@ -162,8 +166,11 @@ test('temporary provider restrictions settle onboarding without a sign-in or ski
         assert.equal(session.state().activity.find(item => item.id === 'openai-codex-check').availability.kind, kind);
         await session.answer(answer(session.state(), { kind: 'text', text: 'Deferred project', fileIds: [] }));
         await session.answer(answer(session.state(), { kind: 'text', text: 'deferred-project', fileIds: [] }));
+        assert.deepEqual(session.state().prompt.initial, ['balanced']);
+        await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['balanced'] }));
         await session.answer(answer(session.state(), { kind: 'confirm', confirmed: true }));
         saved = await confirmed.promise;
+        assert.equal(saved.autonomy, 'balanced');
         assert.deepEqual(saved.harnesses, ['openai-codex']);
         assert.equal(saved.deferredHarnesses['openai-codex'].availability.kind, kind);
     }
@@ -210,6 +217,8 @@ test('Codex can finish while the first tool is still being checked; skipping its
 
     await session.answer(answer(session.state(), { kind: 'text', text: 'Skip test', fileIds: [] }));
     await session.answer(answer(session.state(), { kind: 'text', text: 'skip-test', fileIds: [] }));
+    assert.equal(session.state().prompt.title, 'Decision autonomy');
+    await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['balanced'] }));
     assert.deepEqual(session.state().prompt.details.slice(2, 4), [
         { label: 'AI tools', text: 'OpenAI Codex' }, { label: 'Skipped AI tools', text: 'Qwen Code' },
     ]);
@@ -439,6 +448,9 @@ test('a rootless server with systemd 255 can review and create its project with 
     await waitFor(() => session.state().prompt?.title === 'Project name');
     await session.answer(answer(session.state(), { kind: 'text', text: 'Database', fileIds: [] }));
     await session.answer(answer(session.state(), { kind: 'text', text: 'database', fileIds: [] }));
+    assert.equal(session.state().prompt.title, 'Decision autonomy');
+    assert.deepEqual(session.state().prompt.initial, ['balanced']);
+    await session.answer(answer(session.state(), {kind:'choice',choiceIds:['cautious']}));
     const review = session.state();
     assert.match(review.prompt.details.find(item => item.label === 'Wallet').text, /Wallet cannot save logins.*systemd 256/i);
     api.ENGINE_API_ROUTES.getOnboarding.responses[200].schema.parse(review);
@@ -580,6 +592,8 @@ test('the daemon waits without a project, restores a draft, then publishes one a
     const name = await state(second);
     await second.request('onboarding-answer', answer(name, { kind: 'text', text: 'Project result', fileIds: [] }));
     await second.request('onboarding-answer', answer(await state(second), { kind: 'text', text: 'project-result', fileIds: [] }));
+    assert.deepEqual((await state(second)).prompt.initial, ['balanced']);
+    await second.request('onboarding-answer', answer(await state(second), { kind: 'choice', choiceIds: ['balanced'] }));
     await assert.rejects(stat(root), { code: 'ENOENT' });
     await second.request('onboarding-answer', answer(await state(second), { kind: 'confirm', confirmed: true }));
     await waitFor(async () => {
@@ -604,6 +618,7 @@ test('the daemon waits without a project, restores a draft, then publishes one a
     assert.equal(starterTasks.length, 1);
     const initialConfig = JSON.parse(await git(root, ['show', `${firstCommit}:ptbk.json`]));
     assert.equal(initialConfig.language, 'fr');
+    assert.equal(initialConfig.decisionAutonomy.mode, 'BALANCED');
     const initialTask = await git(root, ['show', `${firstCommit}:${starterTasks[0]}`]);
     assert.match(initialTask, /^TASK Préparer le projet selon le cahier des charges initial — /m);
     assert.match(initialTask, /^TASK AGENT @Expert$/m);
@@ -871,6 +886,8 @@ test('a selected API key survives engine restart and reaches the ignored .env an
     client = (await run()).lookup.client;
     await send({ kind: 'text', text: 'API project', fileIds: [] });
     await send({ kind: 'text', text: 'api-project', fileIds: [] });
+    assert.deepEqual((await view()).onboarding.prompt.initial, ['balanced']);
+    await send({ kind: 'choice', choiceIds: ['autonomous'] });
     await send({ kind: 'confirm', confirmed: true });
     await waitFor(async () => {
         const saved = await readOnboarding(project);
@@ -878,6 +895,7 @@ test('a selected API key survives engine restart and reaches the ignored .env an
         return saved.step === 'done';
     }, { timeoutMs: 25_000 });
     const config = JSON.parse(await readFile(finalProject.configPath, 'utf8'));
+    assert.equal(config.decisionAutonomy.mode, 'AUTONOMOUS');
     assert.deepEqual(config.tools.find(({ variant: tool }) => tool === variant.variant), {
         type: 'HARNESS', variant: 'QWEN_CODE', name: 'qwen-code', isEnabled: true, authentication: 'API_KEY',
         apiKey: '${{ env.PTBK_QWEN_CODE_API_KEY }}', baseUrl: variant.setupApiKey.baseUrl,

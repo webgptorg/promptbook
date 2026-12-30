@@ -86,6 +86,7 @@ const focused = {
         source: [
             "import { DECISION_ROUTES as routes } from '../../../packages/engine-api/src/capabilities/decisions';",
             'export const DECISIONS_CAPABILITY = routes.listDecisions.capability;',
+            'export const DECISION_AUTONOMY_CAPABILITY = routes.getDecisionPolicy.capability;',
             'export const DECISION_ROUTES = Object.values(routes);',
         ],
     },

@@ -10,19 +10,19 @@ Pure reading/searching and ordinary downloads without another effect are exclude
 
 Internal project edits, planning, agent communication, engine operation, local Wallet maintenance and the engine's own project Git synchronization are outside this log. Their evidence remains in Git, task details, harness sessions, System diagnostics or protected storage. An explicit task publishing to an external service differs from the engine synchronizing its own project. Supporting/system purpose never exempts an actual external operation.
 
-Store records under root **`actions/<task-file-basename>/`**, using the literal source-filename mapping, collision, rename and provenance rules of [traces](traces.md#literal-source-filename-mapping). **One Markdown file represents one logical external action**, including a meaningful failed attempt. Use readable collision-safe filenames. Reconciliation/retries update that record; recurring occurrences retain separate attribution under the source directory. No qualifying actions means no task action directory. Capture prospectively; never invent or silently backfill old actions from traces.
+Store records under root **`actions/<task-file-basename>/`**, using the literal source-filename mapping, collision, rename and provenance rules of [traces](traces.md#literal-source-filename-mapping). **One `.book` file with `EXTERNAL ACTIVITY <name>` represents one logical external action**, including a meaningful failed attempt. Use readable collision-safe filenames. Reconciliation/retries update that record; recurring occurrences retain separate attribution under the source directory. No qualifying actions means no task action directory. Capture prospectively; never invent or silently backfill old actions from traces.
 
 Each record retains a stable logical-action identity (audit metadata, not another Book/entity ID), time, actual agent/task/occurrence/source revision, operation/service/account/target, attempted/sent/changed content and available safe evidence/receipt. Include readable content or a durable project-relative reference. Retain attempt times and outcome changes. Distinguish success, failed, pending, partial and uncertain outcomes; a task's result or a timeout proves neither action success nor failure. Redact passwords, keys, factors, tokens and secret URL parameters. Permitted content still follows the repository's visibility choice.
 
 Retain a numeric **impact or explicitly unknown**, contextual rationale and [methodology provenance](../concepts/common-knowledge.md#evaluation-provenance). Impact describes the consequence **if successful**, independently of outcome. The executing agent estimates it from inherited knowledge; the engine computes aggregation/filtering/ranking. Failed/successful variants of the same action at equal age therefore rank equally.
 
-These are audit data, not a new Book entity or executable instructions. Exclude `actions/` from Book discovery/execution even when records quote Book syntax.
+The activity is a fifth Book entity, indexed for reference resolution but never executable or editable by ordinary agents. ACTIVITY AGENT, TASK, DECISION and RELATED are Book references; ACTIVITY DATA, BRIEF, CONTENT, OBSERVED, EXECUTION, HISTORY and DECISION REVISION carry structured audit fields. A Markdown detail view may be derived by the client, not stored as the entity. Old Markdown activity files remain untouched and are excluded from the new list; no migration is required.
 
 ## Durable capture and Git
 
 Save meaningful attempts and known effects promptly, including when later work/checks/result persistence fails. Records **are versioned independently of trace/video settings** and do not wait solely for successful task completion. Use a scoped action audit commit or compatible already-due owning-operation commit with Task-Name/provenance; never absorb unrelated unfinished work. No commit is needed per browser click. An explicit no-commit workflow retains saved records and visibly pending persistence; there is no new action-audit disable switch.
 
-A failed Git operation retries persistence, not the completed remote operation. An empty commit cannot replace a newly captured action's Markdown record. Successful action-audit commits are not extra successful task-result commits.
+A failed Git operation retries persistence, not the completed remote operation. An empty commit cannot replace a newly captured action's Book record. Successful action-audit commits are not extra successful task-result commits.
 
 ## Reconcile before retry
 

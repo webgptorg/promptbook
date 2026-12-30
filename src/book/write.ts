@@ -6,7 +6,7 @@ import { fenceMarker, parseBook, type EntityKind } from './parse.js';
  *
  * @private Book language
  */
-export const DECLARATION_KEYWORD: Readonly<Record<EntityKind, 'AGENT' | 'TASK' | 'CHAT' | 'DECISION'>> = { agent: 'AGENT', task: 'TASK', chat: 'CHAT', decision: 'DECISION' };
+export const DECLARATION_KEYWORD: Readonly<Record<EntityKind, 'AGENT' | 'TASK' | 'CHAT' | 'DECISION' | 'EXTERNAL ACTIVITY'>> = { agent: 'AGENT', task: 'TASK', chat: 'CHAT', decision: 'DECISION', activity: 'EXTERNAL ACTIVITY' };
 
 /**
  * Whether a content line must be escaped (leading backslash) so it stays literal: it would start a commitment, begin

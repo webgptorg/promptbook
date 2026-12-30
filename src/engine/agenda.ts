@@ -1,3 +1,4 @@
+import { decisionPolicyOf, validateDecisionPolicy, type DecisionPolicy } from '../decisions/policy.js';
 import { HarnessUsageService, usageSettings, type HarnessUsageSnapshot } from '../harness/usage.js';
 import { ProjectIntegrationService } from '../integrations/project.js';
 import type { BrowserHandoffView, BrowserHandoffWork } from '../browser/handoffs.js';
@@ -729,6 +730,8 @@ export class Agenda {
             ...(Number(options.env.PTBK_DESKTOP_FILES_MAX_AGE_MS) > 0 ? { maxAgeMs: Number(options.env.PTBK_DESKTOP_FILES_MAX_AGE_MS) } : {}),
         });
         this.decisions = new DecisionStore({
+            policy: () => this.getDecisionPolicy(),
+            activityImpact: ids => this.actions.decisionImpact(ids),
             root: options.project.root,
             reserve: path => this.authoredPaths.add(resolve(options.project.root, path)),
             persist: async (path, name) => {
@@ -745,6 +748,7 @@ export class Agenda {
             },
         });
         this.actions = new ActionLog({
+            decisionEvidence: (task, id) => this.decisions.activityEvidence(task, id),
             beforeBegin: (subject, id) => this.decisions.actionBlocker(subject.taskName, id),
             project: options.project,
             env: options.env,
@@ -1912,6 +1916,14 @@ export class Agenda {
     // ── Chats (shared by terminal, browser, API and `ptbk answer`) ─────────────
 
     /** Chats whose agent waits for the user. */
+    public getDecisionPolicy(): DecisionPolicy {
+        return decisionPolicyOf(this.settings?.values ?? {});
+    }
+    public async setDecisionPolicy(policy: DecisionPolicy): Promise<DecisionPolicy> {
+        if (!validateDecisionPolicy(policy)) throw new PtbkError('Invalid autonomy policy: require 0 ≤ low ≤ high and at least two precedents.', {kind:'usage'});
+        await this.updateSettings(Object.fromEntries(Object.entries(policy).map(([key, value]) => ['decisionAutonomy.' + key, value])), true, 'Update decision autonomy');
+        return this.getDecisionPolicy();
+    }
     /** Human-only edit through a trusted application or local control boundary. */
     public async mutateDecision(input: DecisionMutation, actor: DecisionActor): Promise<Decision> {
         return await this.decisions.mutate(input, actor);
@@ -2147,18 +2159,23 @@ export class Agenda {
      * message is a conversation turn the chat's agent replies to.
      */
     public async chatSend(name: string, text: string, options: { readonly expected?: number; readonly via?: string; readonly segments?: readonly ComposedSegment[]; readonly decisionActor?: DecisionActor } = {}): Promise<ChatWrite> {
-        // Only a deliberate, exact response in a linked chat may be applied. Never infer approval from chat prose.
         const decisionCommand = /^\/decision\s+\{([^{}]+)\}\s+([\s\S]+)$/.exec(text.trim());
-        if (decisionCommand && options.decisionActor) {
-            const item = await this.decisions.get(decisionCommand[1]!);
-            if (!item || !item.chats.some(chat => nameKey(chat) === nameKey(name))) throw new PtbkError('Decision is not linked to this chat.', {kind:'usage'});
-            if (item.status !== 'pending') throw new PtbkError('Decision is already settled; revise it in Decisions.', {kind:'conflict'});
-            const answer = decisionCommand[2]!.trim();
-            const keys = answer.split(',').map(key => key.trim());
-            const choices = keys.every(key => item.options.some(option => option.key === key)) ? keys : undefined;
-            await this.mutateDecision({name:item.name,revision:item.revision,kind:'answer',...(choices?{choices}:{answer}),future:true}, {...options.decisionActor,via:'chat'});
-        }
+        const candidates = options.decisionActor ? (await this.decisions.list()).filter(item => item.status === 'pending' && item.chats.some(chat => nameKey(chat) === nameKey(name))) : [];
+        const choiceText = decisionCommand?.[2]?.trim() ?? text.trim().replace(/^(?:I choose|I select|Volím|Vybírám)\s+/iu, '').replace(/[.!]$/, '').trim();
+        const matches = candidates.flatMap<{item: Decision; choices?: string[]; answer?: string}>(item => {
+            if (decisionCommand && nameKey(item.name) !== nameKey(decisionCommand[1]!)) return [];
+            const keys = choiceText.split(',').map(key => key.trim());
+            const choices = keys.map(key => item.options.filter(option => option.key.toLowerCase() === key.toLowerCase() || option.label.toLowerCase() === key.toLowerCase()));
+            return choices.every(matches => matches.length === 1) && (item.multiple || choices.length === 1)
+                ? [{item, choices: choices.map(matches => matches[0]!.key), answer: undefined}]
+                : decisionCommand ? [{item, choices: undefined, answer: choiceText}] : [];
+        });
+        if (decisionCommand && matches.length !== 1) throw new PtbkError('A unique pending decision linked to this chat is required.', {kind:'usage'});
         const { written, needsReply, replyAgent, replyAgents, waitingTask, answered } = await appendUserMessage(this.chats, this.state, name, text, { expected: options.expected, segments: options.segments, catalog: this.catalog });
+        if (options.decisionActor && matches.length === 1 && (decisionCommand || /^(?:I choose|I select|Volím|Vybírám)\s+/iu.test(text.trim()) || (candidates.length === 1 && matches[0]!.item.options.some(option => option.label.toLowerCase() === choiceText.toLowerCase() && option.label.length >= 8)))) {
+            const {item, choices, answer} = matches[0]!;
+            await this.mutateDecision({name:item.name,revision:item.revision,kind:'answer',choices,answer,future:true,chat:written.chat.name}, {...options.decisionActor,via:'chat'}).catch(error => this.log('Chat saved, decision not applied: ' + String(error), 'warning'));
+        }
         this.log(`Message in {${written.chat.name}}${options.via ? ` via ${options.via}` : ''}${answered && waitingTask ? ` answers ${questionAuthor(waitingTask)}'s question of "${waitingTask.taskTitle}"` : ''}${written.commit ? ` (${written.commit.slice(0, 8)})` : ''}.`);
         await this.refreshChats();
         // Typed input during native voice is already supplied to that session by refreshChats. Answering it
