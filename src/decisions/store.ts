@@ -1,3 +1,4 @@
+import { AUTONOMY_PRESETS, type DecisionPolicy } from './policy.js';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -11,7 +12,7 @@ import { createRedactor } from '../common/redact.js';
 import type { BridgeTool, ToolResult } from '../engine/bridge.js';
 
 /** Default thresholds; deliberately centralized for a future project policy. @private decisions */
-export const DECISION_POLICY = { lowImpact: 2, highImpact: 3, sampleSize: 3 } as const;
+export const DECISION_POLICY = AUTONOMY_PRESETS.balanced;
 /** One genuinely selectable alternative. @private decisions */
 export type DecisionOption = { readonly key: string; readonly label: string; readonly detail: string };
 /** Authenticated human attribution; never supplied by a model. @private decisions */
@@ -30,6 +31,9 @@ export type DecisionEvent = {
     readonly comment?: string;
     readonly future?: boolean;
     readonly rule?: string;
+    readonly expiresAt?: string;
+    readonly supersedes?: readonly string[];
+    readonly chat?: string;
 };
 /** Engine projection of the durable Book. @private decisions */
 export type Decision = {
@@ -53,8 +57,12 @@ export type Decision = {
     readonly status: 'pending' | 'answered' | 'revoked' | 'archived';
     readonly history: readonly DecisionEvent[];
     readonly resolution?: DecisionEvent;
+    readonly reviews?: readonly DecisionReview[];
+    readonly suspended?: boolean;
 };
 /** Context of a request, derived by the engine, not supplied by an agent. @private decisions */
+/** Agent-authored review is distinct from human resolution. @private decisions */
+export type DecisionReview = { readonly kind: 'suspend' | 'withdraw'; readonly at: string; readonly agent: string; readonly reason: string };
 export type DecisionOrigin = {
     readonly agent: string;
     readonly task?: string;
@@ -71,10 +79,15 @@ export type DecisionMutation = {
     readonly comment?: string;
     readonly future?: boolean;
     readonly rule?: string;
+    readonly expiresAt?: string;
+    readonly supersedes?: readonly string[];
+    readonly chat?: string;
 };
 /** Store hooks: the engine owns commits and wakes the scheduler. @private decisions */
 export type DecisionStoreOptions = {
     readonly root: string;
+    readonly policy?: () => DecisionPolicy;
+    readonly activityImpact?: (ids: readonly string[]) => Promise<number | null>;
     readonly now?: () => string;
     readonly reserve?: (path: string) => void;
     readonly persist?: (path: string, name: string) => Promise<void>;
@@ -137,7 +150,7 @@ export function parseDecision(source: string, path: string): Decision {
     const agents = refs(bodies('DECISION AGENT'));
     const tasks = refs(bodies('DECISION TASK'));
     const chats = refs(bodies('DECISION CHAT'));
-    const activities = bodies('DECISION ACTIVITY');
+    const activities = refs(bodies('DECISION ACTIVITY')).map(value => value.replace(/^Activity /, ''));
     if (!agents.length) throw new Error('Missing responsible agent.');
     const createdAt = required(last('DECISION CREATED'), 'Creation time', 100);
     if (!Number.isFinite(Date.parse(createdAt))) throw new Error('Invalid creation time.');
@@ -156,8 +169,19 @@ export function parseDecision(source: string, path: string): Decision {
     const history: DecisionEvent[] = [];
     let status: Decision['status'] = 'pending';
     let resolution: DecisionEvent | undefined;
-    for (const body of bodies('DECISION RESOLUTION')) {
-        const event = JSON.parse(body) as DecisionEvent;
+    const reviews: DecisionReview[] = [];
+    let suspended = false;
+    for (const commitment of book.commitments) {
+        if (commitment.keyword === 'DECISION REVIEW') {
+            const review = JSON.parse(commitment.body) as DecisionReview;
+            if (!['suspend','withdraw'].includes(review.kind) || !review.agent || !review.reason || !Number.isFinite(Date.parse(review.at))) throw new Error('Invalid decision review.');
+            if (review.kind === 'suspend' && status === 'answered') suspended = true;
+            if (review.kind === 'withdraw' && status === 'pending') status = 'revoked';
+            reviews.push(review);
+            continue;
+        }
+        if (commitment.keyword !== 'DECISION RESOLUTION') continue;
+        const event = JSON.parse(commitment.body) as DecisionEvent;
         if (
             !['answer', 'comment', 'defer', 'revoke', 'archive', 'reopen'].includes(event.kind) ||
             !event.actor?.id ||
@@ -167,9 +191,12 @@ export function parseDecision(source: string, path: string): Decision {
         )
             throw new Error('Invalid decision history attribution.');
         if (event.kind === 'answer') {
+            if (event.supersedes !== undefined) refs(event.supersedes);
+            if (event.expiresAt !== undefined && !Number.isFinite(Date.parse(event.expiresAt))) throw new Error('Invalid decision expiry.');
             validateAnswer(event, options, multiple);
             status = 'answered';
             resolution = event;
+            suspended = false;
         } else if (event.kind === 'archive' || event.kind === 'revoke' || event.kind === 'reopen') {
             status = event.kind === 'archive' ? 'archived' : event.kind === 'revoke' ? 'revoked' : 'pending';
             resolution = undefined;
@@ -197,6 +224,7 @@ export function parseDecision(source: string, path: string): Decision {
         status,
         history,
         resolution,
+        ...(reviews.length ? {reviews, suspended} : {}),
     };
 }
 /** Exactly one custom answer or valid, unique choice keys. */
@@ -221,7 +249,7 @@ export function answerText(decision: Decision): string {
     const answer = decision.resolution;
     if (!answer)
         return `Decision {${decision.name}} is ${decision.status}; no approval was granted. Do not execute an effect that needed approval.`;
-    return `Decision {${decision.name}} answered by ${answer.actor.name} at ${answer.at}: ${answer.answer ?? answer.choices?.map((key) => decision.options.find((option) => option.key === key)?.label ?? key).join('; ')}${answer.comment ? `\nComment: ${answer.comment}` : ''}${answer.rule ? `\nFuture rule: ${answer.rule}` : ''}`;
+    return `${decision.suspended ? 'Future authority suspended. Historical answer only. ' : ''}Decision {${decision.name}} answered by ${answer.actor.name} at ${answer.at}: ${answer.answer ?? answer.choices?.map((key) => decision.options.find((option) => option.key === key)?.label ?? key).join('; ')}${answer.comment ? `\nComment: ${answer.comment}` : ''}${answer.rule ? `\nFuture rule: ${answer.rule}` : ''}`;
 }
 /** The canonical engine-owned decision service; Book sources remain the durable history. @private decisions */
 export class DecisionStore {
@@ -280,33 +308,41 @@ export class DecisionStore {
             .filter((item) => item.status === 'pending' && item.tasks.some((name) => normalizeAgentName(name) === key))
             .map((item) => item.name);
     }
+    /** Capture the exact human revision applicable to this explicitly linked effect. */
+    public async activityEvidence(_task: string, id: string): Promise<{name: string; revision: string}[]> {
+        return (await this.list()).filter(item => item.status === 'answered' && item.activities.includes(id) && !item.suspended).map(item => ({name:item.name, revision:item.revision}));
+    }
     /** Refuse an action tied to an unresolved or withdrawn decision. Never block outcome recording. */
     public async actionBlocker(task: string, action: string): Promise<string | undefined> {
         const items = await this.list();
         const blocked = items.find(
             (item) =>
-                (item.activities.includes(action) && item.status !== 'answered') ||
+                (item.activities.includes(action) && (item.status !== 'answered' || item.suspended)) ||
                 (item.status === 'pending' &&
                     item.tasks.some((name) => normalizeAgentName(name) === normalizeAgentName(task))),
         );
         return blocked ? `External activity is blocked by decision {${blocked.name}} (${blocked.status}).` : undefined;
     }
-    /** Supplies only relevant valid human precedent; no global prompt expansion with private unrelated decisions. */
-    public async contextFor(agent: string, task?: string): Promise<string> {
-        const key = normalizeAgentName(agent);
-        const list = (await this.list()).filter(
-            (item) =>
-                item.resolution &&
-                (item.tasks.some(
-                    (name) => task !== undefined && normalizeAgentName(name) === normalizeAgentName(task),
-                ) ||
-                    (item.resolution.future === true &&
-                        (key === normalizeAgentName('Teacher') ||
-                            item.agents.some((name) => normalizeAgentName(name) === key)))),
-        );
+    /** Future authority expires without deleting the actual human answer. */
+    private active(item: Decision): boolean {
+        return item.status === 'answered' && !item.suspended && item.resolution?.future === true &&
+            (!item.resolution.expiresAt || Date.parse(item.resolution.expiresAt) > Date.parse(this.settings.now?.() ?? new Date().toISOString()));
+    }
+    /** Explicit human supersession is historical: expiring the successor cannot resurrect the old rule. */
+    private precedents(all: readonly Decision[]): Decision[] {
+        return all.filter(item => this.active(item) && !all.some(successor => successor.name !== item.name &&
+            successor.history.some(event => event.kind === 'answer' && (event.supersedes ?? []).some(name => normalizeAgentName(name) === normalizeAgentName(item.name)) &&
+                Date.parse(event.at) >= Date.parse(item.resolution!.at))));
+    }
+    /** Supplies project-wide human precedent, independent of executing agent. */
+    public async contextFor(_agent: string, task?: string): Promise<string> {
+        const all = await this.list();
+        const activeNames = new Set(this.precedents(all).map(item => item.name));
+        const list = all.filter(item => item.resolution &&
+            (item.tasks.some(name => task !== undefined && normalizeAgentName(name) === normalizeAgentName(task)) || activeNames.has(item.name)));
         return list
             .slice(0, 40)
-            .map((item) => `${item.summary}\n${answerText(item)}${item.topic ? `\nTopic: ${item.topic}` : ''}`)
+            .map((item) => `${item.summary}\n${answerText(item)}${item.topic ? `\nTopic: ${item.topic}; revision ${item.revision}` : ''}`)
             .join('\n\n');
     }
     /** Writes immediately; the owning engine persists scoped Git evidence separately from task results. */
@@ -328,22 +364,27 @@ export class DecisionStore {
             const summary = required(input.summary, 'TLDR');
             const context = required(input.context, 'Detailed context', 1_000_000);
             const options = optionsOf(input.options);
-            const impact = input.impact === null || (typeof input.impact === 'string' && input.impact.trim().toLowerCase() === 'unknown') ? null : typeof input.impact === 'string' && input.impact.trim() ? Number(input.impact.trim()) : input.impact;
+            let impact = input.impact === null || (typeof input.impact === 'string' && input.impact.trim().toLowerCase() === 'unknown') ? null : typeof input.impact === 'string' && input.impact.trim() ? Number(input.impact.trim()) : input.impact;
             if (impact !== null && (typeof impact !== 'number' || !Number.isFinite(impact) || impact < 0))
                 throw new PtbkError('Impact must be finite, nonnegative or unknown.', { kind: 'usage' });
             const reason = required(input.impactReason, 'Impact rationale');
             const topic = optional(input.topic, 'Comparable precedent topic', 500);
             const recommendation = optional(input.recommendation, 'Recommendation');
-            const tasks = [...new Set([...(origin.task ? [origin.task] : []), ...refs(input.tasks)])];
-            const chats = [...new Set([...(origin.chat ? [origin.chat] : []), ...refs(input.chats)])];
-            const agents = [...new Set([origin.agent, ...refs(input.agents)])];
-            const activities = refs(input.activities);
+            const tasks = [...new Set([...refs(origin.task ? [origin.task] : []), ...refs(input.tasks)])];
+            const chats = [...new Set([...refs(origin.chat ? [origin.chat] : []), ...refs(input.chats)])];
+            const agents = [...new Set([...refs([origin.agent]), ...refs(input.agents)])];
+            const activities = refs(input.activities).map(value => value.replace(/^Activity /, ''));
+            if (activities.length && this.settings.activityImpact) {
+                const aggregate = await this.settings.activityImpact(activities);
+                impact = aggregate === null || impact === null ? null : Math.max(aggregate, Number(impact));
+            }
             const multiple = input.multiple === true;
             const all = await this.list();
             const sameOptions = (item: Decision) =>
                 JSON.stringify(item.options) === JSON.stringify(options) && item.multiple === multiple;
+            const comparable = (item: Decision) => item.multiple === multiple && item.options.length === options.length && item.options.every(option => options.some(other => other.key === option.key && other.label.trim().toLowerCase() === option.label.trim().toLowerCase() && other.detail.trim().toLowerCase() === option.detail.trim().toLowerCase()));
             const sameAgent = (item: Decision) =>
-                item.agents.some((name) => normalizeAgentName(name) === normalizeAgentName(origin.agent));
+                item.agents.some((name) => normalizeAgentName(name) === (parseReferenceValue(origin.agent)?.normalized ?? normalizeAgentName(origin.agent)));
             const duplicate = all.find(
                 (item) =>
                     item.status === 'pending' &&
@@ -372,7 +413,7 @@ export class DecisionStore {
                 add('DECISION TASK', duplicate.tasks, tasks);
                 add('DECISION CHAT', duplicate.chats, chats);
                 add('DECISION AGENT', duplicate.agents, agents);
-                add('DECISION ACTIVITY', duplicate.activities, activities, false);
+                add('DECISION ACTIVITY', duplicate.activities.map(id => 'Activity ' + id), activities.map(id => 'Activity ' + id));
                 return {
                     decision:
                         sha256(source) === duplicate.revision
@@ -382,31 +423,29 @@ export class DecisionStore {
             }
             // Never infer general authority, use conflicting samples, or learn from revoked/archived decisions.
             // The topic must be explicit, options identical, impact low, and ALL relevant future-enabled answers agree.
-            if (topic && typeof impact === 'number' && impact < DECISION_POLICY.lowImpact) {
-                const samples = all.filter(
-                    (item) =>
-                        sameAgent(item) &&
-                        item.topic === topic &&
-                        item.status === 'answered' &&
-                        item.resolution?.future &&
-                        item.impact !== null &&
-                        item.impact < DECISION_POLICY.lowImpact,
-                );
-                const first = samples[0]?.resolution?.choices;
-                if (
-                    samples.length >= DECISION_POLICY.sampleSize &&
-                    first?.length &&
-                    samples.every(
-                        (item) =>
-                            sameOptions(item) &&
-                            !item.resolution?.comment &&
-                            !item.resolution?.answer &&
-                            JSON.stringify(item.resolution?.choices) === JSON.stringify(first),
-                    )
-                )
-                    return {
-                        autonomous: `Comparable low-impact precedents (${samples.map((item) => `{${item.name}}`).join(', ')}): ${first.map((key) => options.find((option) => option.key === key)?.label).join('; ')}. Continue only within existing authority; this is not a new human approval.`,
-                    };
+            const policy = this.settings.policy?.() ?? DECISION_POLICY;
+            if (topic && typeof impact === 'number' && impact < policy.highImpact) {
+                const topicKey = (value: string | undefined) => value?.trim().toLowerCase().replace(/\s+/g, ' ');
+                const relevant = this.precedents(all).filter(item => topicKey(item.topic) === topicKey(topic));
+                const first = relevant[0]?.resolution;
+                const signature = (event: DecisionEvent | undefined) => JSON.stringify({ choices: [...(event?.choices ?? [])].sort(), answer: event?.answer?.trim(), rule: event?.rule?.trim() });
+                const consistent = first && relevant.every(item => comparable(item) &&
+                    (!item.resolution?.comment || !!item.resolution.rule) && signature(item.resolution) === signature(first));
+                const explicit = relevant.some(item => !!item.resolution?.rule && item.impact !== null && item.impact < policy.highImpact);
+                const learned = impact < policy.lowImpact && relevant.length >= policy.sampleSize &&
+                    relevant.every(item => item.impact !== null && item.impact < policy.lowImpact && !item.resolution?.answer);
+                if (consistent && (explicit || learned)) {
+                    // References added by engine are provenance, not another human decision or sample.
+                    for (const sample of relevant) {
+                        const missing = activities.filter(id => !sample.activities.includes(id));
+                        if (!missing.length) continue;
+                        const source = await readFile(join(this.settings.root, sample.path), 'utf8');
+                        if (sha256(source) !== sample.revision) throw new PtbkError('Precedent changed; re-evaluate.', {kind:'conflict'});
+                        await this.save(sample.path, source.trimEnd() + '\n' + missing.map(id => renderCommitment('DECISION ACTIVITY', formatAgentReference('Activity ' + id)).join('\n')).join('\n') + '\n', sample.name);
+                    }
+                    const answer = first!.answer ?? first!.choices?.map(key => options.find(option => option.key === key)?.label).join('; ');
+                    return { autonomous: `Comparable project precedents (${relevant.map(item => `{${item.name}}`).join(', ')}): ${answer}${first!.rule ? '\nHuman future rule (all conditions apply): ' + first!.rule : ''}. Continue only within the exact scope of the existing authority; this is not a new human approval.` };
+                }
             }
             const now = this.settings.now?.() ?? new Date().toISOString();
             const suffix = randomBytes(4).toString('hex');
@@ -420,7 +459,7 @@ export class DecisionStore {
             agents.forEach((value) => add('DECISION AGENT', formatAgentReference(value)));
             tasks.forEach((value) => add('DECISION TASK', formatAgentReference(value)));
             chats.forEach((value) => add('DECISION CHAT', formatAgentReference(value)));
-            activities.forEach((value) => add('DECISION ACTIVITY', value));
+            activities.forEach((value) => add('DECISION ACTIVITY', formatAgentReference('Activity ' + value)));
             add('DECISION SUMMARY', summary);
             add('DECISION CONTEXT', context);
             add('DECISION IMPACT', JSON.stringify({ score: impact, reason, methodology: origin.methodology }));
@@ -445,6 +484,15 @@ export class DecisionStore {
                 throw new PtbkError('Invalid decision operation.', { kind: 'usage' });
             if (input.kind === 'answer') validateAnswer({ ...input, answer }, item.options, item.multiple);
             if (input.kind === 'comment' && !comment) throw new PtbkError('A comment is required.', { kind: 'usage' });
+            if (input.expiresAt && (!Number.isFinite(Date.parse(input.expiresAt)) || input.future === false)) throw new PtbkError('Expiry must be a valid date for a future decision.', {kind:'usage'});
+            const supersedes = refs(input.supersedes);
+            if (supersedes.length) {
+                if (input.kind !== 'answer' || input.future === false || !item.topic) throw new PtbkError('Supersession requires a future human answer and a scoped topic.', {kind:'usage'});
+                for (const name of supersedes) {
+                    const old = await this.get(name);
+                    if (!old || old.name === item.name || old.status !== 'answered' || old.topic?.trim().toLowerCase() !== item.topic.trim().toLowerCase()) throw new PtbkError('Only a distinct answered decision of the same topic may be superseded.', {kind:'usage'});
+                }
+            }
             const event: DecisionEvent = {
                 kind: input.kind,
                 at: this.settings.now?.() ?? new Date().toISOString(),
@@ -455,7 +503,7 @@ export class DecisionStore {
                 },
                 ...(comment ? { comment } : {}),
                 ...(input.kind === 'answer'
-                    ? { choices: input.choices, answer, future: input.future !== false, rule }
+                    ? { choices: input.choices, answer, future: input.future !== false, rule, expiresAt: input.expiresAt, ...(supersedes.length ? {supersedes} : {}), chat: input.chat }
                     : {}),
             };
             const source = await readFile(join(this.settings.root, item.path), 'utf8');
@@ -464,11 +512,25 @@ export class DecisionStore {
             return await this.save(
                 item.path,
                 source.trimEnd() +
-                    '\n\n' +
+                    '\n\n' + (input.chat && !item.chats.includes(input.chat) ? renderCommitment('DECISION CHAT', formatAgentReference(input.chat)).join('\n') + '\n' : '') +
+                    supersedes.map(name => renderCommitment('DECISION SUPERSEDES', formatAgentReference(name)).join('\n') + '\n').join('') +
                     renderCommitment('DECISION RESOLUTION', JSON.stringify(event)).join('\n') +
                     '\n',
                 item.name,
             );
+        });
+    }
+    /** Agent lifecycle changes are separate from human answers. */
+    public async review(origin: DecisionOrigin, name: string, revision: string, kind: 'suspend' | 'withdraw', reason: string): Promise<Decision> {
+        return await this.mutex.run(async () => {
+            const item = await this.get(name);
+            if (!item || item.revision !== revision) throw new PtbkError('Decision changed or missing; reload.', {kind:'conflict'});
+            const teacher = (parseReferenceValue(origin.agent)?.normalized ?? normalizeAgentName(origin.agent)) === normalizeAgentName('Teacher');
+            if (kind === 'suspend' ? !teacher || item.status !== 'answered' : kind !== 'withdraw' || item.status !== 'pending' || !item.agents.some(agent => normalizeAgentName(agent) === (parseReferenceValue(origin.agent)?.normalized ?? normalizeAgentName(origin.agent)))) throw new PtbkError('This agent cannot perform that lifecycle operation.', {kind:'usage'});
+            const source = await readFile(join(this.settings.root, item.path), 'utf8');
+            if (sha256(source) !== revision) throw new PtbkError('Decision changed; reload.', {kind:'conflict'});
+            const review: DecisionReview = {kind, at: this.settings.now?.() ?? new Date().toISOString(), agent: parseReferenceValue(origin.agent)?.name ?? origin.agent, reason: required(reason, 'Review reason')};
+            return this.save(item.path, source.trimEnd() + '\n' + renderCommitment('DECISION REVIEW', JSON.stringify(review)).join('\n') + '\n', item.name);
         });
     }
     /** Tool available to an agent, with human wait callback tied to the actual executor. */
@@ -476,10 +538,12 @@ export class DecisionStore {
         return {
             name: 'request_decision',
             description:
-                'Escalate a genuinely unresolved human decision, not an ordinary factual question. Include TLDR, detailed evidence, alternatives, impact/rationale and precise comparable topic if applicable. Link concrete affected work and planned activity IDs. End task turn with waiting-for-user if pending. Never grant your own authority or write a human resolution.',
+                'Escalate a genuinely unresolved human decision, not an ordinary factual question. Include TLDR, detailed evidence, alternatives, impact/rationale and precise comparable intended-effect topic (independent of execution channel or agent), using stable semantic option keys and labels if applicable. Link concrete affected work and planned activity IDs. End task turn with waiting-for-user if pending. Never grant your own authority or write a human resolution. For stale pending requests, the originating agent may withdraw; Teacher may suspend stale answered precedents (operation list retrieves current revisions; review operations take name, revision and reason).',
             inputSchema: {
                 type: 'object',
                 properties: {
+                    operation: { type: 'string', enum: ['request','list','suspend','withdraw'] },
+                    name: {type:'string'}, revision: {type:'string'}, reason: {type:'string'},
                     title: { type: 'string' },
                     summary: { type: 'string' },
                     context: { type: 'string' },
@@ -505,10 +569,15 @@ export class DecisionStore {
                     agents: { type: 'array', items: { type: 'string' } },
                     activities: { type: 'array', items: { type: 'string' } },
                 },
-                required: ['title', 'summary', 'context', 'options', 'impact', 'impactReason'],
+                required: [],
             },
             handler: async (input): Promise<ToolResult> => {
                 try {
+                    if (input.operation === 'list') return {text:JSON.stringify((await this.list()).map(({name,revision,status,summary,topic,suspended,agents})=>({name,revision,status,summary,topic,suspended,agents})))};
+                    if (input.operation === 'suspend' || input.operation === 'withdraw') {
+                        const item = await this.review(origin, required(input.name, 'Decision name'), required(input.revision, 'Revision'), input.operation, required(input.reason, 'Reason'));
+                        return {text: 'Decision {' + item.name + '} updated by agent review; no human resolution created.'};
+                    }
                     const result = await this.request(origin, input);
                     if (result.autonomous) return { text: result.autonomous };
                     const item = result.decision!;

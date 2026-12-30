@@ -1,3 +1,5 @@
+- Add project-wide configurable decision autonomy with CLI/App setup, human-only reusable precedent, explicit supersession and agent review, and native External Activity Books with cross-references and independently preserved audit and recovery.
+
 - Document the approved headless browser audio routing behavior and add a real-browser compatibility probe for silent host output and independent per-tab capture. No production audio behavior changes in this spike.
 
 - Introduce Decision Books, an engine-owned inbox of human choices with impact, append-only attribution, project references, scoped task checkpoints and a CLI/App review surface.

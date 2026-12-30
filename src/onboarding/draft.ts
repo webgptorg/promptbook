@@ -1,3 +1,4 @@
+import type { AutonomyMode } from '../decisions/policy.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -15,7 +16,7 @@ import type { HarnessAvailability } from '../harness/types.js';
 import type { OnboardingActivity } from './contract.js';
 
 /** The persisted transition, independent of any running client. @private onboarding */
-export type DraftStep = 'intent' | 'harnesses' | 'local-models' | 'local-model-ids' | 'prepare' | 'title' | 'folder' | 'review' | 'create' | 'publish' | 'published' | 'done';
+export type DraftStep = 'intent' | 'harnesses' | 'local-models' | 'local-model-ids' | 'prepare' | 'title' | 'folder' | 'autonomy' | 'review' | 'create' | 'publish' | 'published' | 'done';
 
 /** Private receipt moved into the final project with its initialized files. @private onboarding */
 export const ONBOARDING_RECEIPT = 'onboarding-engine-id';
@@ -49,6 +50,7 @@ export type OnboardingDraft = {
     readonly readyLocalModels?: readonly LocalModelSelection[];
     readonly title?: string;
     readonly folder?: string;
+    readonly autonomy?: AutonomyMode;
     readonly activity?: readonly OnboardingActivity[];
     /** Inform the owner before creation if this host cannot protect Wallet credentials. */
     readonly walletProblem?: string;

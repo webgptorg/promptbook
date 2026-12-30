@@ -1,3 +1,4 @@
+import { AUTONOMY_PRESETS, validateDecisionPolicy, type DecisionPolicy, type AutonomyMode } from '../../decisions/policy.js';
 import { EXIT, PtbkError } from '../../common/errors.js';
 import type { Decision, DecisionMutation } from '../../decisions/store.js';
 import { lookupService } from '../../service/control.js';
@@ -11,6 +12,21 @@ export default async function decisions(context: CommandContext): Promise<number
     const service = await lookupService(project);
     if (service.state !== 'running')
         throw new PtbkError('Start the project service to manage decisions.', { kind: 'usage' });
+    const mode = option<string>(context, 'autonomy') as AutonomyMode | undefined;
+    const overrides = ['low-impact', 'high-impact', 'precedents'] as const;
+    if (flag(context, 'policy') || mode || overrides.some(key => option<string>(context, key) !== undefined)) {
+        const current = await service.client.request<DecisionPolicy>('decision-policy-get');
+        if (mode && !Object.hasOwn(AUTONOMY_PRESETS, mode)) throw new PtbkError('Unknown autonomy preset.', {kind:'usage'});
+        const next = mode ? { mode, ...AUTONOMY_PRESETS[mode] } : {...current};
+        for (const [index, key] of overrides.entries()) {
+            const value = option<string>(context, key);
+            if (value !== undefined) next[(['lowImpact','highImpact','sampleSize'] as const)[index]!] = Number(value);
+        }
+        if (!validateDecisionPolicy(next)) throw new PtbkError('Invalid decision autonomy thresholds.', {kind:'usage'});
+        const result = mode || overrides.some(key => option<string>(context, key) !== undefined) ? await service.client.request<DecisionPolicy>('decision-policy-set', next) : current;
+        printJson(result);
+        return EXIT.success;
+    }
     const items = await service.client.request<Decision[]>('decisions-list');
     const terminal = context.terminal;
     const pending = items.filter((item) => item.status === 'pending');
@@ -47,6 +63,7 @@ export default async function decisions(context: CommandContext): Promise<number
         terminal.write(
             `${event.at} ${event.actor.name} (${event.actor.via}): ${event.kind} ${event.answer ?? event.choices?.join(', ') ?? ''} ${event.comment ?? ''}\n`,
         );
+    for (const review of item.reviews ?? []) terminal.write(`${review.at} ${review.agent} (agent review, not human): ${review.kind} — ${review.reason}\n`);
     let kind = option<DecisionMutation['kind']>(context, 'operation');
     if (!kind && terminal.interactive && !words.length) {
         const picked = await selectOne(terminal, {
@@ -103,6 +120,8 @@ export default async function decisions(context: CommandContext): Promise<number
             ? {
                   ...(choices ? { choices } : { answer }),
                   future,
+                  expiresAt: option<string>(context, 'expires-at'),
+                  supersedes: option<string>(context, 'supersedes') ? [option<string>(context, 'supersedes')!] : undefined,
                   ...(option<string>(context, 'rule') ? { rule: option<string>(context, 'rule') } : {}),
               }
             : {}),

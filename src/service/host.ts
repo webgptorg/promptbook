@@ -1,3 +1,4 @@
+import type { DecisionPolicy } from '../decisions/policy.js';
 import { userInfo } from 'node:os';
 import type { DecisionMutation } from '../decisions/store.js';
 import { summarizeLicenseUsage } from '../app/license-usage.js';
@@ -908,6 +909,8 @@ export class ServiceHost {
                 return await agenda.recheckTools();
             case 'local-models':
                 return await applyLocalModelsAction(agenda, params, typeof params.via === 'string' ? params.via : 'cli');
+            case 'decision-policy-get': return agenda.getDecisionPolicy();
+            case 'decision-policy-set': return await agenda.setDecisionPolicy(params as DecisionPolicy);
             case 'decisions-list': return await agenda.decisions.list();
             case 'decisions-mutate': {
                 const name = userInfo().username;

@@ -90,13 +90,16 @@ test('an additional harness failure remains visible with the real completed chec
     assert.doesNotMatch(JSON.stringify(state), /PRIVATE_PROVIDER_DIAGNOSTIC/);
     await session.answer(answer(state, { kind: 'text', text: 'Browser project', fileIds: [] }));
     await session.answer(answer(session.state(), { kind: 'text', text: 'browser-project', fileIds: [] }));
+    assert.equal(session.state().prompt.title, 'Decision autonomy');
+    assert.deepEqual(session.state().prompt.initial, ['balanced']);
+    await session.answer(answer(session.state(), {kind:'choice',choiceIds:['cautious']}));
     const review = session.state();
     assert.equal(review.canDefer, false);
     assert.equal(review.prompt.title, 'Review your project setup');
     assert.match(review.prompt.question, /first task/);
     assert.equal(review.prompt.confirmLabel, 'Create and start project');
     assert.equal(review.prompt.declineLabel, 'Edit folder');
-    assert.deepEqual(review.prompt.details.map(item => item.label), ['Project', 'Folder', 'AI tools', 'AI tools needing setup']);
+    assert.deepEqual(review.prompt.details.map(item => item.label), ['Project', 'Folder', 'AI tools', 'AI tools needing setup', 'Decision autonomy']);
     assert.equal(review.prompt.details[0].text, 'Browser project');
     assert.equal(review.prompt.details[1].text, 'browser-project');
     assert.equal(review.prompt.details[2].text, 'OpenAI Codex', 'only verified routes are used for project creation checks');
@@ -113,6 +116,7 @@ test('an additional harness failure remains visible with the real completed chec
     const built = projectAt(join(project.root, 'workspace', 'browser-project'));
     await initializeStaged(project, built, { ...saved, step: 'create' }, session.uploads, fixture.env);
     const config = JSON.parse(await readFile(built.configPath, 'utf8'));
+    assert.equal(config.decisionAutonomy.mode, 'CAUTIOUS');
     const tools = config.tools.filter(tool => tool.type === 'HARNESS');
     assert.deepEqual(tools.map(tool => [tool.name, tool.authentication, tool.isEnabled]), [
         ['claude-code', 'NATIVE', true], ['openai-codex', 'NATIVE', true], ['qwen-code', 'API_KEY', true],
@@ -125,7 +129,7 @@ test('an additional harness failure remains visible with the real completed chec
     assert.match(await readFile(join(built.root, 'agents', '.core', 'router.book'), 'utf8'), /^MODEL harness=OPENAI_CODEX /m);
 
     // Reopening the picker after a successful route check must keep the owner's incomplete choices checked.
-    for (let count = 0; count < 3; count++) await restored.answer({ promptId: restored.state().prompt.id, action: 'back' });
+    for (let count = 0; count < 4; count++) await restored.answer({ promptId: restored.state().prompt.id, action: 'back' });
     assert.deepEqual(restored.state().prompt.initial, ['claude-code', 'openai-codex', 'qwen-code']);
     await restored.answer(answer(restored.state(), { kind: 'choice', choiceIds: ['openai-codex'] }));
     await waitFor(() => restored.state().prompt?.title === 'Project name');
@@ -439,6 +443,9 @@ test('a rootless server with systemd 255 can review and create its project with 
     await waitFor(() => session.state().prompt?.title === 'Project name');
     await session.answer(answer(session.state(), { kind: 'text', text: 'Database', fileIds: [] }));
     await session.answer(answer(session.state(), { kind: 'text', text: 'database', fileIds: [] }));
+    assert.equal(session.state().prompt.title, 'Decision autonomy');
+    assert.deepEqual(session.state().prompt.initial, ['balanced']);
+    await session.answer(answer(session.state(), {kind:'choice',choiceIds:['cautious']}));
     const review = session.state();
     assert.match(review.prompt.details.find(item => item.label === 'Wallet').text, /Wallet cannot save logins.*systemd 256/i);
     api.ENGINE_API_ROUTES.getOnboarding.responses[200].schema.parse(review);

@@ -72,7 +72,7 @@ Exactly one of these starts a Book. Its content is the entity's name; subsequent
 
 ## Historical syntax
 
-[Former ENTITY declaration](entity.md) documents conversion of existing sources only. It is not a canonical commitment or an alternative to the opening AGENT, TASK, CHAT or DECISION.
+[Former ENTITY declaration](entity.md) documents conversion of existing sources only. It is not a canonical commitment or an alternative to the opening AGENT, TASK, CHAT, DECISION or EXTERNAL ACTIVITY.
 
 ## Task amendments and reopening
 

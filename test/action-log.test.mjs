@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ActionLog, parseActionRecord, renderActionRecord, saveEngineAction } from '../dist/engine/action-log.js';
+import { ActionLog, parseActionRecord, parseActivityBook, renderActionRecord, renderActionMarkdown, saveEngineAction } from '../dist/engine/action-log.js';
 import { projectAt } from '../dist/project/workspace.js';
 import { actionDirectoryOf, traceDirectoryOf } from '../dist/tasks/identity.js';
 import { drive, findGenerated, git, initializedProject, messages, ptbk, rawSubjects, subjects, temporaryDirectory, waitFor } from './helpers.mjs';
@@ -23,7 +23,7 @@ async function addTask(project, env, title) {
     return (await git(project, ['show', '--name-only', '--format=', 'HEAD'])).trim().split('\n').find((file) => file.startsWith('tasks/') && file.endsWith('.book'));
 }
 
-test('action records: the Markdown record round-trips its readable metadata', () => {
+test('action records: the Book record round-trips its readable metadata', () => {
     const intent = {
         version: 1,
         id: 'act-abc123',
@@ -41,7 +41,10 @@ test('action records: the Markdown record round-trips its readable metadata', ()
         closed: true,
         record: 'actions/2026-10-29-newsletter/x.md',
     };
-    const summary = parseActionRecord('actions/2026-10-29-newsletter/x.md', renderActionRecord(intent, 'a'.repeat(40)));
+    const book = renderActionRecord(intent, 'a'.repeat(40));
+    assert.match(book, /^EXTERNAL ACTIVITY Activity act-abc123/);
+    assert.equal(parseActivityBook(book).subject.taskName, intent.subject.taskName);
+    const summary = parseActionRecord('actions/2026-10-29-newsletter/x.book', book);
     assert.deepEqual(
         { operation: summary.operation, service: summary.service, outcome: summary.outcome, agent: summary.agent, taskName: summary.taskName, source: summary.source, id: summary.id, at: summary.at, reference: summary.reference, task: summary.task },
         { operation: 'Send email', service: 'Gmail', outcome: 'success', agent: '@Developer', taskName: 'Weekly newsletter', source: 'tasks/2026-10-29-newsletter.book', id: 'act-abc123', at: '2026-10-29T10:00:00+01:00', reference: '<msg-1>', task: '2026-10-29-newsletter' },
@@ -84,7 +87,7 @@ test('action records: reading a record offers only verified links (existing task
     }
 });
 
-test('action records: one committed Markdown per remote mutation, independent of ignored traces and a failed check; reconciled without duplicates', async (t) => {
+test('action records: one committed Book per remote mutation, independent of ignored traces and a failed check; reconciled without duplicates', async (t) => {
     const { project, env } = await initializedProject(t, { check: CHECK });
     // Traces stay out of Git by default (traces.isCommitted false): action records are versioned anyway.
     assert.equal(JSON.parse(await readFile(join(project, 'ptbk.json'), 'utf8')).traces?.isCommitted ?? false, false);
@@ -100,12 +103,12 @@ test('action records: one committed Markdown per remote mutation, independent of
     const records = await Promise.all(files.map(async (file) => ({ file, content: await readFile(join(directory, file), 'utf8') })));
     const byOperation = Object.fromEntries(records.map((record) => [parseActionRecord(`${actionDirectoryOf(source)}/${record.file}`, record.content).operation, record]));
     assert.deepEqual(Object.keys(byOperation).sort(), ['Delete record', 'Publish post', 'Send email']);
-    assert.match(byOperation['Send email'].content, /^- \*\*Outcome:\*\* success$/m);
+    assert.match(renderActionMarkdown(parseActivityBook(byOperation['Send email'].content)), /^- \*\*Outcome:\*\* success$/m);
     assert.match(byOperation['Send email'].content, /token=\[REDACTED\]/, 'secret URL parameters are redacted before storage');
     assert.doesNotMatch(byOperation['Send email'].content, /SECRETTOKEN/);
-    assert.match(byOperation['Publish post'].content, /^- \*\*Outcome:\*\* success$/m, 'the uncertain post was reconciled in place');
+    assert.match(renderActionMarkdown(parseActivityBook(byOperation['Publish post'].content)), /^- \*\*Outcome:\*\* success$/m, 'the uncertain post was reconciled in place');
     assert.match(byOperation['Publish post'].content, /uncertain: The request timed out/, 'its history keeps the earlier uncertainty');
-    assert.match(byOperation['Delete record'].content, /^- \*\*Outcome:\*\* uncertain$/m, 'an intent without an outcome is preserved as uncertain, never assumed');
+    assert.match(renderActionMarkdown(parseActivityBook(byOperation['Delete record'].content)), /^- \*\*Outcome:\*\* uncertain$/m, 'an intent without an outcome is preserved as uncertain, never assumed');
 
     assert.equal((await git(project, ['status', '--porcelain', '--', 'actions'])).trim(), '', 'every record is committed');
     assert.deepEqual((await git(project, ['ls-files', 'actions'])).trim().split('\n').sort(), files.map((file) => `${actionDirectoryOf(source)}/${file}`).sort());
@@ -192,9 +195,9 @@ test('external activity: the API shares the views, stays read-only, and a batch 
 test('action records: an engine-owned operation records its effect under actions/.engine/ without an invented task', async (t) => {
     const directory = await temporaryDirectory(t, 'ptbk engine action');
     const path = await saveEngineAction({ root: directory }, { system: 'Initialization', operation: 'Create repository', service: 'GitHub', account: 'owner', target: 'github.com/owner/project', content: 'Created the private repository.', observed: '`gh repo create` succeeded.', reference: 'https://github.com/owner/project', timeZone: 'UTC' });
-    assert.match(path, /^actions\/\.engine\/initialization\/\d{4}-\d{2}-\d{2}-\d{4}-create-repository-github\.md$/);
+    assert.match(path, /^actions\/\.engine\/initialization\/\d{4}-\d{2}-\d{2}-\d{4}-create-repository-github\.book$/);
     const content = await readFile(join(directory, path), 'utf8');
-    assert.match(content, /^- \*\*System operation:\*\* Initialization$/m);
+    assert.match(renderActionMarkdown(parseActivityBook(content)), /^- \*\*System operation:\*\* Initialization$/m);
     assert.doesNotMatch(content, /\*\*(Task|Task source|Evidence|Agent):\*\*/, 'no invented task, source, evidence or agent');
     const summary = parseActionRecord(path, content);
     assert.deepEqual({ system: summary.system, taskName: summary.taskName, source: summary.source, outcome: summary.outcome, reference: summary.reference }, { system: 'Initialization', taskName: undefined, source: undefined, outcome: 'success', reference: 'https://github.com/owner/project' });
@@ -279,14 +282,14 @@ test('external activity: estimates are validated, unknown is explicit, and a rea
     }
     const missing = /^Saved (\S+) /.exec((await log.record(subjectOf(), { operation: 'Open email', service: 'Gmail', outcome: 'success' })).text)[1];
     const missingContent = await readFile(join(directory, missing), 'utf8');
-    assert.match(missingContent, /^- \*\*Impact:\*\* unknown$/m);
+    assert.match(renderActionMarkdown(parseActivityBook(missingContent)), /^- \*\*Impact:\*\* unknown$/m);
     assert.equal(parseActionRecord(missing, missingContent).impact, undefined, 'unknown never becomes 0');
 
     const above = /^Saved (\S+) .*id (act-[a-z0-9]+)/.exec((await log.record(subjectOf(), { operation: 'Delete record', service: 'CRM', outcome: 'success', impact: 7.25, impact_reason: 'Irreversible, every customer.' })).text);
     assert.equal(parseActionRecord(above[1], await readFile(join(directory, above[1]), 'utf8')).impact, 7.25, 'fractional and above 6, unclamped');
     await log.record(subjectOf('2'), { id: above[2], outcome: 'success', impact: 3, impact_reason: 'Only a test tenant.' });
     const reassessed = await readFile(join(directory, above[1]), 'utf8');
-    assert.match(reassessed, /^- \*\*Impact:\*\* 3$/m);
+    assert.match(renderActionMarkdown(parseActivityBook(reassessed)), /^- \*\*Impact:\*\* 3$/m);
     assert.match(reassessed, /impact reassessed from 7\.25 to 3: Only a test tenant/);
     assert.match(reassessed, /Irreversible, every customer/, 'the original reason stays in its history');
     // A later attempt changes the record's latest state, not when the action happened.
@@ -301,6 +304,7 @@ test('external activity: estimates are validated, unknown is explicit, and a rea
     const legacy = 'actions/2026-01-01-old/2026-01-01-0900-send.md';
     await mkdir(join(directory, 'actions/2026-01-01-old'), { recursive: true });
     await writeFile(join(directory, legacy), '# Send email · Gmail\n\n- **Outcome:** confirmed\n- **Recorded:** 2026-01-01T09:00:00Z\n- **Action ID:** act-old\n');
+    assert.ok(!(await log.activity()).rows.some(row => row.action?.path === legacy));
     const parsed = parseActionRecord(legacy, await readFile(join(directory, legacy), 'utf8'));
     assert.deepEqual({ outcome: parsed.outcome, impact: parsed.impact, at: parsed.at }, { outcome: 'success', impact: undefined, at: '2026-01-01T09:00:00Z' });
 });
@@ -322,9 +326,9 @@ test('external activity: the methodology behind an estimate stays durable and ho
     const saved = await log.record(subjectOf('1', { methodology }), { operation: 'Send email', service: 'Gmail', outcome: 'success', impact: 2, impact_reason: 'One client.' });
     const path = /^Saved (\S+) /.exec(saved.text)[1];
     const content = await readFile(join(directory, path), 'utf8');
-    assert.match(content, /release 1\.0\.0, sha256 a{64}/);
-    assert.match(content, /gone\.book: not available when estimated \(not cached and offline\)/);
-    assert.match(content, /Local Book agents\/Developer\.book \(Developer\): revision abc123/);
+    assert.match(renderActionMarkdown(parseActivityBook(content)), /release 1\.0\.0, sha256 a{64}/);
+    assert.match(renderActionMarkdown(parseActivityBook(content)), /gone\.book: not available when estimated \(not cached and offline\)/);
+    assert.match(renderActionMarkdown(parseActivityBook(content)), /Local Book agents\/Developer\.book \(Developer\): revision abc123/);
     const snapshot = `actions/.methodology/${hash.slice(0, 24)}.book.txt`;
     assert.match(await readFile(join(directory, snapshot), 'utf8'), /weigh consequences/, 'a durable copy outlives the ignored cache');
     assert.ok(persisted[0].paths.includes(join(directory, snapshot)), 'committed together with the record at its exact native path');
@@ -488,4 +492,23 @@ test('external activity cards: cancelled plans and interrupted attempts retain t
     assert.equal((await log.read(pending.path)).summary.outcome, 'uncertain');
     assert.equal((await log.read(untouched.path)).summary.outcome, 'planned');
     assert.equal((await log.begin(subjectOf(), { id: pending.id, execution: 'API' })).isError, true);
+});
+
+test('external activity Books are referenceable, old Markdown stays invisible, aggregate counts distinct group members', async t => {
+    const directory = await temporaryDirectory(t, 'ptbk action Books');
+    const {log} = plainLog(directory);
+    const first = await log.plan(subjectOf(), {operation:'Post',service:'Web',brief:'A',impact:2,group:'batch'});
+    const second = await log.plan(subjectOf(), {operation:'Post',service:'Web',brief:'B',impact:2,group:'batch'});
+    assert.ok(first.card && second.card);
+    assert.ok(Math.abs((await log.decisionImpact([first.card.id, second.card.id])) - (2 + Math.log10(2))) < 1e-10);
+    assert.equal(await log.decisionImpact(['act-missing']),null);
+    const raw = await readFile(join(directory,first.card.path),'utf8');
+    assert.match(raw,/^EXTERNAL ACTIVITY Activity act-/);
+    assert.match(raw,/^ACTIVITY TASK /m);
+    assert.equal(parseActivityBook(raw).brief,'A');
+    const {BookIndex} = await import('../dist/project/books.js');
+    const index = await BookIndex.load(directory);
+    const resolution = await index.resolve('{Activity ' + first.card.id + '}');
+    assert.equal(resolution.kind,'book');
+    assert.equal(resolution.entry.kind,'activity');
 });
