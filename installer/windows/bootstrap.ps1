@@ -350,9 +350,10 @@ set "selection="
 set /p "selection=" < "%~dp0ptbk-target"
 if not defined selection goto unavailable
 setlocal EnableDelayedExpansion
-set "other=!selection!"
+rem Keep a non-hex sentinel so substitution never expands an undefined variable.
+set "other=#!selection!"
 for %%H in (0 1 2 3 4 5 6 7 8 9 a b c d e f) do set "other=!other:%%H=!"
-if defined other goto unavailable
+if not "!other!"=="#" goto unavailable
 if "!selection:~63,1!"=="" goto unavailable
 if not "!selection:~64,1!"=="" goto unavailable
 endlocal
