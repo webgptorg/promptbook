@@ -1,3 +1,7 @@
+- Extend the combined maintainer release to dispatch and verify the actual dashboard deployment at app.ptbk.io and signed UI publication for engines accessed over Relay. Reuse exact GitHub Actions run IDs on retries, require green App main CI, preserve signing and UI update policies, and report web failures independently of local engine/desktop updates.
+
+- Add a Windows maintainer command and VS Code release terminal to publish a prerelease, safely update local engines, wait for the matching verified desktop installer, and update the installed native client and its managed CLI without downgrading or force-stopping project engines.
+
 - Document the approved headless browser audio routing behavior and add a real-browser compatibility probe for silent host output and independent per-tab capture. No production audio behavior changes in this spike.
 
 - Introduce Decision Books, an engine-owned inbox of human choices with impact, append-only attribution, project references, scoped task checkpoints and a CLI/App review surface.
