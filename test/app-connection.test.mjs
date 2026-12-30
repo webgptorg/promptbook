@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AppConnection, storedAppView } from '../dist/app/connection.js';
 import { encodeBase64Url } from '../dist/app/encoding.js';
-import { buildHeartbeat, sendHeartbeat, signHeartbeat, withSpecialists } from '../dist/app/heartbeat.js';
+import { buildHeartbeat, sendHeartbeat, signHeartbeat, withBillableAgents } from '../dist/app/heartbeat.js';
 import { deriveEngineFingerprint, deriveEngineId, loadEngineIdentity } from '../dist/app/identity.js';
 import { forgetRegistration, readRegistration, registerEngine, signRegistration, storeRegistration } from '../dist/app/registration.js';
 import { appSettings } from '../dist/app/settings.js';
@@ -87,13 +87,13 @@ test('specialist count excludes the seven built-ins in both signed heartbeat ver
     const identity = await identityFromSeed(signed.key.seedHex, signed.key.publicKeyHex);
     for (const body of [buildHeartbeat(base), protocol.buildHeartbeatV2({ ...base, accessRequests: 0, acks: [] })]) {
         for (const count of [3, 0]) {
-            const extended = withSpecialists(body, count);
+            const extended = withBillableAgents(body, count);
             assert.deepEqual(JSON.parse(new TextDecoder().decode(extended)), { ...JSON.parse(new TextDecoder().decode(body)), specialists: count });
             assert.notEqual(await signHeartbeat(identity, extended), await signHeartbeat(identity, body));
         }
-        assert.equal(withSpecialists(body, undefined), body);
-        assert.throws(() => withSpecialists(body, 11));
-        assert.throws(() => withSpecialists(body, -1));
+        assert.equal(withBillableAgents(body, undefined), body);
+        assert.throws(() => withBillableAgents(body, 11));
+        assert.throws(() => withBillableAgents(body, -1));
     }
 });
 
@@ -581,7 +581,7 @@ test('App connection falls back to the legacy signed heartbeat only when an olde
     const registration = await registerEngine({ identity, linkCode: linkCode('l'), settings: appSettings(app.env), env: app.env, tls });
     assert.equal(registration.kind, 'registered');
     await storeRegistration(directory, registration.registration);
-    const connection = new AppConnection({ directory, env: app.env, onChange: () => undefined, figures: () => ({ agents: 10, members: 0, update: 'none', licenseUsage: { version: 1, specialists: 3, controllingUsers: null, harnessInstances: null, browserProfiles: null } }), tls });
+    const connection = new AppConnection({ directory, env: app.env, onChange: () => undefined, figures: () => ({ agents: 10, members: 0, update: 'none', licenseUsage: { version: 1, billableAgents: 3, controllingUsers: null, harnessInstances: null, browserProfiles: null } }), tls });
     t.after(() => connection.stop());
     await connection.start();
     await waitFor(() => connection.view().heartbeat?.outcome === 'accepted', { timeoutMs: 10000, intervalMs: 20, message: 'the legacy dashboard to accept a heartbeat' });
@@ -601,7 +601,7 @@ test('App connection: heartbeat and tunnel, refused streams, protocol errors rec
     assert.equal(outcome.kind, 'registered', outcome.message);
     await storeRegistration(directory, outcome.registration);
     const logs = [];
-    const connection = new AppConnection({ directory, env: app.env, onChange: () => undefined, figures: () => ({ agents: 10, members: 0, update: 'none', licenseUsage: { version: 1, specialists: 3, controllingUsers: null, harnessInstances: null, browserProfiles: null } }), log: (text, level) => logs.push({ text, level }), tls });
+    const connection = new AppConnection({ directory, env: app.env, onChange: () => undefined, figures: () => ({ agents: 10, members: 0, update: 'none', licenseUsage: { version: 1, billableAgents: 3, controllingUsers: null, harnessInstances: null, browserProfiles: null } }), log: (text, level) => logs.push({ text, level }), tls });
     t.after(() => connection.stop());
     await connection.start();
     const linked = await waitFor(() => {
@@ -718,7 +718,7 @@ test('the App install command appears once in an already-open global console whi
     const app = await fakeApp(t);
     const { env: harnessEnv } = await fakeHarness(t, home);
     const env = fixtureAccountEnvironment(home, { ...harnessEnv, ...app.env, NODE_EXTRA_CA_CERTS: fileURLToPath(CA_PATH) });
-    const watcher = spawn(process.execPath, [BIN, 'dashboard', '--global', '--raw'], { cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const watcher = spawn(process.execPath, [BIN, 'console', '--global', '--raw'], { cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     // Windows locks a running process's working directory. Stop the console inside the home cleanup, before rm.
     // If rm throws in an earlier after hook, node:test skips a later shutdown hook and the console never exits.
     cleanup.push(() => stopFixtureWatcher(watcher));

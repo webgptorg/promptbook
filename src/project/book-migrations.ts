@@ -1,4 +1,6 @@
 import { readFile } from 'node:fs/promises';
+import { listDirectory } from '../common/fs.js';
+import { migrateBookTerminology } from '../book/terminology-migration.js';
 import { dirname, join } from 'node:path';
 import { matchEnum } from '../common/naming.js';
 import { formatModelRow, modelOfDocument, parseModelRow, type ModelRow } from '../book/model.js';
@@ -40,6 +42,14 @@ export class BookWorkspace {
             if (entry.tier === 4) continue;
             const text = await readFile(entry.path, 'utf8').catch(() => undefined);
             if (text !== undefined) workspace.files.set(entry.relativePath, { original: text, current: text });
+        }
+        // Templates are not indexed as ordinary tasks, but must use the same grammar after migration.
+        const templates = join(projectRoot, locations.tasks, 'templates');
+        for (const entry of await listDirectory(templates)) {
+            if (!entry.isFile || !entry.name.endsWith('.book')) continue;
+            const relativePath = join(locations.tasks, 'templates', entry.name).replaceAll('\\', '/');
+            const text = await readFile(join(templates, entry.name), 'utf8');
+            workspace.files.set(relativePath, { original: text, current: text });
         }
         return workspace;
     }
@@ -346,12 +356,25 @@ const ROUTER_MODEL_BOOKS: BookMigration = (workspace, { before, after }) => {
     return { notes, problems };
 };
 
+/** Canonicalize only active Book commitments, not narrative or chat history. */
+const BOOK_TERMINOLOGY: BookMigration = (workspace) => {
+    const notes: string[] = [];
+    for (const path of workspace.paths()) {
+        const source = workspace.read(path)!;
+        const next = migrateBookTerminology(source);
+        if (next === source) continue;
+        workspace.write(path, next);
+        notes.push(`updated terminology in ${path}`);
+    }
+    return { notes, problems: [] };
+};
+
 /**
  * Book sides of registered steps, by target version (sparse; most steps change only the configuration).
  *
  * @private project migrations
  */
-export const BOOK_MIGRATIONS: Readonly<Record<string, BookMigration>> = { '0.119.0-32': ROUTER_MODEL_BOOKS };
+export const BOOK_MIGRATIONS: Readonly<Record<string, BookMigration>> = { '0.119.0-32': ROUTER_MODEL_BOOKS, '0.121.0-0': BOOK_TERMINOLOGY };
 
 /**
  * Result of preparing one complete migration pass in memory.

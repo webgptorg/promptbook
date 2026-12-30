@@ -50,12 +50,12 @@ async function publish(staging, draft, folder) {
 
 test('dashboard command quotes paths literally on PowerShell, Git Bash and POSIX', () => {
     const win = String.raw`C:\Users\O'Connor $home\ptbk\project\demo`;
-    assert.equal(projectPathCommand('dashboard', win, {}, 'win32'), String.raw`ptbk dashboard --path 'C:\Users\O''Connor $home\ptbk\project\demo'`);
-    assert.equal(projectPathCommand('dashboard', win, { MSYSTEM: 'MINGW64' }, 'win32'), String.raw`ptbk dashboard --path 'C:\Users\O'\''Connor $home\ptbk\project\demo'`);
+    assert.equal(projectPathCommand('console', win, {}, 'win32'), String.raw`ptbk console --path 'C:\Users\O''Connor $home\ptbk\project\demo'`);
+    assert.equal(projectPathCommand('console', win, { MSYSTEM: 'MINGW64' }, 'win32'), String.raw`ptbk console --path 'C:\Users\O'\''Connor $home\ptbk\project\demo'`);
     const posix = "/home/o'connor $HOME & stuff/ptbk/project/demo";
-    const command = projectPathCommand('dashboard', posix, {}, 'linux');
+    const command = projectPathCommand('console', posix, {}, 'linux');
     if (process.platform !== 'win32') {
-        assert.equal(execFileSync('sh', ['-c', `ptbk() { printf '%s\\n' "$@"; }; ${command}`], { encoding: 'utf8' }), `dashboard\n--path\n${posix}\n`);
+        assert.equal(execFileSync('sh', ['-c', `ptbk() { printf '%s\\n' "$@"; }; ${command}`], { encoding: 'utf8' }), `console\n--path\n${posix}\n`);
     }
 });
 
@@ -155,7 +155,7 @@ test('selecting a recent menu shortcut invokes dashboard for its absolute path, 
         return { action: 'answer', value: choice.value };
     } };
     assert.equal(await runActionPicker(commands, { argv: ['--path', current, '--tasks', 'unrelated-tasks'], terminal }), 0);
-    assert.deepEqual(invocation.argv, ['dashboard', '--path', target.root]);
+    assert.deepEqual(invocation.argv, ['console', '--path', target.root]);
     assert.equal(invocation.options.path, target.root);
     assert.equal(invocation.options.tasks, undefined);
     assert.equal((await readFile(target.configPath, 'utf8')).trim(), '{}');

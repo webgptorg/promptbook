@@ -103,7 +103,7 @@ async function project(snapshot: Snapshot, id: Id): Promise<TaskView[]> {
             : wait;
         const fileTime = task ? await stat(task.source.path).then(value => value.mtime.toISOString()).catch(() => null) : null;
         return {
-            id: id(task?.key ?? key), name: item.title.slice(0, 512), kind, purpose: item.purpose ?? null, core: item.core ?? false,
+            id: id(task?.key ?? key), name: item.title.slice(0, 512), kind, purpose: item.purpose === 'operational' ? 'system' : item.purpose ?? null, core: item.core ?? false,
             agentId: agent ? id(agent.key || normalizeAgentName(agent.name)) : null, agentName,
             executor: item.executor?.slice(0, 128) ?? null,
             priority: { rank: Math.max(0, Math.min(1_000_000, item.priority)), text: item.priorityText?.slice(0, 256) ?? null },

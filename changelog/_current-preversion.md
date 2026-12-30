@@ -1001,3 +1001,5 @@
 - Add the capability-gated project Browser page: private manual tabs in enabled browser profiles, public HTTPS navigation checks, existing live clipboard transport, and explicit exact-origin Wallet fill/save actions. These navigation checks are not a network sandbox.
 
 - Align product terms with the Promptbook glossary: Project Console (`ptbk console`, retaining `ptbk dashboard`), Harnesses, operational work, external activity. Existing commands, Book sources, wire identifiers and behavior remain supported.
+
+- Standardize product terminology: CLI `console` / `--no-console` (no legacy aliases), Book `TURN TO` and `TASK PURPOSE OPERATIONAL` with versioned migration, and compatible App contract mapping.

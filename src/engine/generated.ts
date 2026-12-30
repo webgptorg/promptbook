@@ -114,8 +114,8 @@ export async function createAssignmentTask(options: {
     const content = renderTaskBook({
         title: name,
         description: projectText(options.language, 'assignmentGoal', { task: ref }),
-        // Choosing an executor enables the target's work: supporting system work in any project (presentation only).
-        commitments: [`TASK AGENT ${formatAgentReference(options.router)}`, `TASK PRIORITY ${options.priority}`, 'TASK PURPOSE SYSTEM', `TASK PARENT ${ref}`, `TASK ORIGIN ${ASSIGNMENT_ORIGIN} ${ref}`],
+        // Choosing an executor enables the target's work: supporting operational work in any project (presentation only).
+        commitments: [`TASK AGENT ${formatAgentReference(options.router)}`, `TASK PRIORITY ${options.priority}`, 'TASK PURPOSE OPERATIONAL', `TASK PARENT ${ref}`, `TASK ORIGIN ${ASSIGNMENT_ORIGIN} ${ref}`],
     });
     options.reservePath?.(path);
     await writeFile(path, content, { flag: 'wx' });
@@ -257,7 +257,7 @@ export async function assignmentPrompt(options: { target: Task; context: Routing
         target.routing.runners.length ? `Selector hints from the source (any of): ${target.routing.runners.map((selector) => `\`${selector}\``).join(' ')}.` : '',
         target.priority.raw && !target.priority.resolved ? `Its priority is written as "${target.priority.raw}"; interpret it as a nonnegative number (higher runs first, 0 is ordinary).` : '',
         target.source.kind === 'book'
-            ? `Its TASK PURPOSE is ${target.purpose ? target.purpose.toUpperCase() : 'undefined'}. When the project's goals clearly support a different classification relative to this project (CONTENT: what the project is about; SYSTEM: supporting/service work enabling it; see the work-purpose knowledge in your context), add \`"purpose":"content"\` or \`"purpose":"system"\` with a short \`"purposeReason"\`; otherwise omit it (undefined is valid). Purpose is presentation only: it changes no priority, permission or executor, and never decide it from keywords or the executor alone.`
+            ? `Its TASK PURPOSE is ${target.purpose ? target.purpose.toUpperCase() : 'undefined'}. When the project's goals clearly support a different classification relative to this project (CONTENT: what the project is about; OPERATIONAL: supporting/service work enabling it; see the work-purpose knowledge in your context), add \`"purpose":"content"\` or \`"purpose":"operational"\` with a short \`"purposeReason"\`; otherwise omit it (undefined is valid). Purpose is presentation only: it changes no priority, permission or executor, and never decide it from keywords or the executor alone.`
             : '',
         '',
         target.routing.agent ? 'Responsible agent:' : 'Available project agents:',
@@ -396,8 +396,8 @@ export async function createRepairTask(options: {
 }): Promise<CreatedTask> {
     const path = await newTaskPath(options.tasksDirectory, options.title, Date.now(), options.timeZone);
     const name = generatedName(options.title, { taken: options.taken, timeZone: options.timeZone });
-    // A repair of the project's own setup is supporting system work, whatever the project is about.
-    const commitments = ['TASK AGENT @Fixer', ...(options.model ? renderModelLines({ rows: [options.model], explicit: true }) : []), 'TASK PURPOSE SYSTEM', `TASK ORIGIN ${options.origin}`, ...options.links.map((link) => `LINK ${link}`)];
+    // A repair of the project's own setup is supporting operational work, whatever the project is about.
+    const commitments = ['TASK AGENT @Fixer', ...(options.model ? renderModelLines({ rows: [options.model], explicit: true }) : []), 'TASK PURPOSE OPERATIONAL', `TASK ORIGIN ${options.origin}`, ...options.links.map((link) => `LINK ${link}`)];
     await writeFile(path, renderTaskBook({ title: name, description: options.description, commitments }), { flag: 'wx' });
     return { path, name };
 }

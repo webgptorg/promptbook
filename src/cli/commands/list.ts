@@ -184,9 +184,9 @@ export default async function list(context: CommandContext): Promise<number> {
     for (const { task, readiness } of items) {
         const tone = readiness.kind === 'ready' ? style.success : ['blocked', 'failed', 'needs-recovery'].includes(readiness.kind) ? style.error : ['done', 'retired', 'cancelled', 'placeholder', 'not-ready'].includes(readiness.kind) ? style.muted : style.warning;
         const priority = task.priority.value ? style.accent(`P${task.priority.value} `) : '';
-        // Supporting system work is muted (presentation only; its scheduling is unchanged).
+        // Supporting operational work is muted (presentation only; its scheduling is unchanged).
         const title = truncate(task.title, width - kindWidth - 10);
-        lines.push(`${tone(fit(readiness.kind, kindWidth))} ${priority}${task.purpose === 'system' && readiness.kind !== 'awaiting-user' ? style.muted(title) : style.bold(title)}`);
+        lines.push(`${tone(fit(readiness.kind, kindWidth))} ${priority}${task.purpose === 'operational' && readiness.kind !== 'awaiting-user' ? style.muted(title) : style.bold(title)}`);
         const route = preview.routes.get(task.ref);
         const routing = route?.kind === 'routable' ? ` · ${route.selection.agent} on ${route.selection.harness}${route.selection.model ? ` ${route.selection.model}` : ''}` : '';
         const when = readiness.kind === 'waiting-until' ? ` · ${formatShortTime(readiness.until)}` : '';

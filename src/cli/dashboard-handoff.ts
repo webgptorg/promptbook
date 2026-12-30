@@ -25,10 +25,10 @@ export function wantsDashboardHandoff(context: CommandContext): boolean {
  *
  * @private dashboard handoff
  */
-export async function attachDashboard(context: CommandContext, project: Project, lookup: Extract<ServiceLookup, { state: 'running' }>, args: readonly string[] = ['dashboard', '--path', project.root]): Promise<number> {
+export async function attachDashboard(context: CommandContext, project: Project, lookup: Extract<ServiceLookup, { state: 'running' }>, args: readonly string[] = ['console', '--path', project.root]): Promise<number> {
     if (!lookup.engine.compatible) return await delegateToEngine(project, lookup, args, context.cwd, context.env);
     const view = option<string>(context, 'view');
-    if (view && !Object.hasOwn(TILE_TITLES, view)) throw usageError(`Unknown dashboard page \"${view}\".`, 'dashboard', `Use one of ${Object.keys(TILE_TITLES).join(', ')}.`);
+    if (view && !Object.hasOwn(TILE_TITLES, view)) throw usageError(`Unknown dashboard page \"${view}\".`, 'console', `Use one of ${Object.keys(TILE_TITLES).join(', ')}.`);
     await runDashboard(context.terminal, controlSource(lookup.client), view as HomeTile | undefined);
     return 0;
 }

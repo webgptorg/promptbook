@@ -37,7 +37,7 @@ To require a particular GLM as well, put `model=<exact-installed-model-id>` on t
 
 **Prefer local models** is a soft instruction to Router, expressed in ordinary routing instructions and considered only among compatible authorized candidates. It is not another MODEL runtime value or a weakening of `runtime=local`. Once Router commits a concrete task/chat MODEL, that choice follows the existing persistence/change rules; a preference is not permission to rewrite it on each attempt. Adding a local resource does not silently add such a preference to existing Books.
 
-Local MODEL governs the attributed inference of that agent/task/chat, not all model calls induced elsewhere in the project. Router and advisors use their own requirements, with content-sharing authority checked before forwarding context; see [data scope](../../cli/inference-runtimes.md#locality-and-data-scope) and [TEAM](../../cli/team.md). Fully local projects must have compatible local bootstrap, routing and helper paths too, without cloud credentials.
+Local MODEL governs the attributed inference of that agent/task/chat, not all model calls induced elsewhere in the project. Router and advisors use their own requirements, with content-sharing authority checked before forwarding context; see [data scope](../../cli/inference-runtimes.md#locality-and-data-scope) and [TURN TO](../../cli/team.md). Fully local projects must have compatible local bootstrap, routing and helper paths too, without cloud credentials.
 
 ## Resolution and change
 

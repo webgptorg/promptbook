@@ -49,7 +49,7 @@ An agent is identified by its role and goal, not primarily by a model name. Deve
 
 The goal persists between tasks. Maintaining security or improving customer understanding can remain meaningful even when the agent has no current assignment. A persistent role does not require a model to be continuously running or consuming resources.
 
-Inheritance allows specializations to share foundations: a general developer may have frontend and backend descendants. Changing a foundation can affect several roles, so its effective instructions and origin must remain understandable. **TEAM** expresses a different relationship: whom an agent can consult and under what circumstances. Consultation is not organizational subordination; reciprocal team relationships are meaningful even though inheritance must terminate.
+Inheritance allows specializations to share foundations: a general developer may have frontend and backend descendants. Changing a foundation can affect several roles, so its effective instructions and origin must remain understandable. **TURN TO** expresses a different relationship: whom an agent can consult and under what circumstances. Consultation is not organizational subordination; reciprocal team relationships are meaningful even though inheritance must terminate.
 
 The reference design distinguishes ordinary project roles, editable supporting core roles and engine-defined special references. Manager supports work assignment; Teacher supports learning. User represents access to the person. Expert supplies knowledge of the actual running Promptbook engine, rather than a project copy that becomes stale. These distinctions organize the reference system; they are not claims that every APT implementation needs identical named roles.
 
@@ -139,7 +139,7 @@ The **framework** explains the organization of context and continuity. The **eng
 
 The reference product is one CLI, `ptbk`, installable globally or in a project. A finite run processes prepared work with a selected execution configuration. Start operates the ongoing agenda, choosing among available authorized agents and harnesses. Different projects can retain different installed engine versions.
 
-A terminal, a small localhost page and an API are views and controls over the same process. Questions have their own meaning independently of whether they came from TEAM, setup or another operation, and independently of the channel carrying the reply. Human consultation is not limited to a chat window.
+A terminal, a small localhost page and an API are views and controls over the same process. Questions have their own meaning independently of whether they came from TURN TO, setup or another operation, and independently of the channel carrying the reply. Human consultation is not limited to a chat window.
 
 Project-local installation is not a security sandbox. Automatic restart is not protection against every failure, and remote Git synchronization is not a backup of external services or browser sessions. These distinctions keep persistence from being confused with unrestricted authority or universal recoverability.
 

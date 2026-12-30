@@ -1,12 +1,11 @@
 'use strict';
 const { app, clipboard, BrowserWindow, WebContentsView, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, session, shell } = require('electron');
-const { fork, execFile } = require('node:child_process');
-const { promisify } = require('node:util');
+const { fork } = require('node:child_process');
 const { readFile, access, mkdtemp, writeFile, rm, stat } = require('node:fs/promises');
 const { createHash, randomUUID } = require('node:crypto');
 const { join, resolve, basename, delimiter, isAbsolute } = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { managedWindowsRuntime, consoleOptOutFromHelp, terminalArguments, terminalSize } = require('./model.cjs');
+const { managedWindowsRuntime, terminalArguments, terminalSize } = require('./model.cjs');
 const { createPromptServer } = require('./prompt-server.cjs');
 const { DesktopUpdates } = require('./updates.cjs');
 const { PROJECT_ORIGIN, PROJECTS_ORIGIN, loadAppBundle } = require('./app-protocol.cjs');
@@ -528,16 +527,8 @@ ipcMain.handle('desktop:terminal', async (event, options) => {
     const entry = owner(event);
     await ready;
     if (entry.terminals.size >= 8) throw new Error('Close an existing terminal before opening another.');
-    // A managed or explicitly selected runtime may be older than the desktop. Only probe read-only help for init.
-    let consoleOptOut;
-    if (options.kind === 'init') {
-        const env = { ...process.env, ...runtime.env };
-        delete env.ELECTRON_RUN_AS_NODE;
-        const { stdout } = await promisify(execFile)(runtime.nodePath, [runtime.bin, 'init', '--help', '--raw'], { env, timeout: 10000, maxBuffer: 1024 * 1024, windowsHide: true });
-        consoleOptOut = consoleOptOutFromHelp(stdout);
-    }
-    const args = terminalArguments(options.kind, options.root, options.page, consoleOptOut);
-    if (options.kind === 'dashboard') {
+    const args = terminalArguments(options.kind, options.root, options.page);
+    if (options.kind === 'console') {
         const host = await controller('observe');
         if (!host.rows.some((row) => row.projectRoot === options.root && row.status === 'live')) throw new Error('The selected project has no verified running engine.');
     }

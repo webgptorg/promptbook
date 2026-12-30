@@ -185,7 +185,7 @@ test('the dashboard title animates at a bounded cadence and is reasserted so ter
 
 test('redirected and machine-readable CLI output never contains title controls; the opt-out flag is accepted', async (t) => {
     const directory = await temporaryDirectory(t);
-    for (const args of [['--help'], ['status'], ['status', '--json'], ['dashboard', '--no-terminal-title'], ['list', '--no-terminal-title', '--raw']]) {
+    for (const args of [['--help'], ['status'], ['status', '--json'], ['console', '--no-terminal-title'], ['list', '--no-terminal-title', '--raw']]) {
         const result = await ptbk(args, { cwd: directory, env: { ...process.env, TERM: 'xterm-256color' } });
         assert.doesNotMatch(result.output, /\x1b\]|\x1b\[2[23];/, `no title control for ptbk ${args.join(' ')}`);
         assert.doesNotMatch(result.stderr, /Unknown option --no-terminal-title/);

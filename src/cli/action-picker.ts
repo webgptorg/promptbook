@@ -19,7 +19,7 @@ import type { CommandSpec } from './spec.js';
  *
  * @private bare-command picker
  */
-export type PickedAction = 'init' | 'start' | 'dashboard' | 'global' | 'help' | `recent:${string}`;
+export type PickedAction = 'init' | 'start' | 'console' | 'global' | 'help' | `recent:${string}`;
 
 /** Rolling 24-hour window for initialization shortcuts (not last use). @private bare-command picker */
 const RECENT_INITIALIZATION_MS = 24 * 60 * 60 * 1000;
@@ -84,7 +84,7 @@ export function bareChoices(context: Exclude<BareContext, { kind: 'unknown' }>, 
     const rest: Choice<PickedAction>[] = [...(known ? [{ value: 'global' as const, label: 'Projects on This Computer', description: `\`ptbk console --global\`: every known project on this host (${known})` }] : []), ...recent, help];
     if (context.kind === 'uninitialized') return [{ value: 'init', label: 'Initialize project', description: '`ptbk init`: describe your project and set it up here' }, ...rest];
     if (context.kind === 'stopped') return [{ value: 'start', label: 'Start project', description: '`ptbk start`: run the agenda in the background, then open its Project Console' }, ...rest];
-    return [{ value: 'dashboard', label: 'Open Project Console', description: `\`ptbk console\`: watch and control the ${context.state ?? 'running'} engine` }, ...rest];
+    return [{ value: 'console', label: 'Open Project Console', description: `\`ptbk console\`: watch and control the ${context.state ?? 'running'} engine` }, ...rest];
 }
 
 /**
@@ -152,7 +152,7 @@ export async function runActionPicker(commands: readonly CommandSpec[], options:
             return EXIT.success;
         }
         if (picked === 'global') {
-            const argv = ['dashboard', '--global', ...options.argv.filter((token) => token === '--interactive' || token === '--no-terminal-title')];
+            const argv = ['console', '--global', ...options.argv.filter((token) => token === '--interactive' || token === '--no-terminal-title')];
             const invocation = parseInvocation(argv, commands);
             if (invocation.kind !== 'command' || !invocation.spec.run) return EXIT.failure;
             return await invocation.spec.run(createCommandContext({ path: invocation.path, spec: invocation.spec, options: invocation.options, explicit: invocation.explicit, positionals: invocation.positionals, argv }));
@@ -165,7 +165,7 @@ export async function runActionPicker(commands: readonly CommandSpec[], options:
             }
             // Dashboard uses ordinary verified project selection. Do not forward the launch directory's task source
             // and never initialize/start a different project implicitly, even if it stopped while the menu was open.
-            const argv = ['dashboard', '--path', target.projectRoot, ...options.argv.filter((token) => token === '--interactive' || token === '--no-terminal-title')];
+            const argv = ['console', '--path', target.projectRoot, ...options.argv.filter((token) => token === '--interactive' || token === '--no-terminal-title')];
             const invocation = parseInvocation(argv, commands);
             if (invocation.kind !== 'command' || !invocation.spec.run) return EXIT.failure;
             return await invocation.spec.run(createCommandContext({ path: invocation.path, spec: invocation.spec, options: invocation.options, explicit: invocation.explicit, positionals: invocation.positionals, argv }));

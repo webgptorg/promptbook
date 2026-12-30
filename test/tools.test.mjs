@@ -62,7 +62,7 @@ test('retained revisions in the inventory: actual type/variant and owner, separa
     assert.match(crossType.items.find((item) => item.retained).summary, /Replaced in ptbk\.json by a BROWSER tool/);
 });
 
-test('retained revisions: a chat reply and its TEAM consultation hold the revision they acquired; a forced change retains it for that chat only', async (t) => {
+test('retained revisions: a chat reply and its TURN TO consultation hold the revision they acquired; a forced change retains it for that chat only', async (t) => {
     const { directory, project, env: base } = await initializedProject(t, { check: CHECK });
     const barrier = join(directory, 'consultation barrier');
     await writeFile(barrier, 'hold the advisor until the held revision is inspected\n');

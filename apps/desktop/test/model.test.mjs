@@ -3,26 +3,22 @@ import { test } from 'node:test';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { managedWindowsRuntime, PAGES, consoleOptOutFromHelp, terminalArguments, terminalSize } from '../model.cjs';
+import { managedWindowsRuntime, PAGES, terminalArguments, terminalSize } from '../model.cjs';
 
 test('embedded terminals invoke only the real CLI, with literal project paths and every named page', () => {
     const root = "C:\\Users\\Pavol\\ptbk\\project\\first & project's";
     for (const page of PAGES) {
-        assert.deepEqual(terminalArguments('dashboard', root, page), ['dashboard', '--path', root, '--view', page]);
+        assert.deepEqual(terminalArguments('console', root, page), ['console', '--path', root, '--view', page]);
     }
     assert.deepEqual(terminalArguments('init', undefined), ['init', '--no-console']);
-    assert.deepEqual(terminalArguments('init', root, undefined, '--no-console'), ['init', '--path', root, '--no-console']);
-    assert.deepEqual(terminalArguments('init', root, undefined, consoleOptOutFromHelp('Options:\n  --no-dashboard  Return once.')), ['init', '--path', root, '--no-dashboard']);
-    assert.equal(consoleOptOutFromHelp('Options:\n  --no-console  Return once.'), '--no-console');
-    assert.throws(() => consoleOptOutFromHelp('No options'));
-    assert.throws(() => terminalArguments('init', root, undefined, '--force'));
+    assert.deepEqual(terminalArguments('init', root), ['init', '--path', root, '--no-console']);
     assert.deepEqual(terminalArguments('setup'), ['init', '--with-app']);
-    assert.deepEqual(terminalArguments('global'), ['dashboard', '--global']);
+    assert.deepEqual(terminalArguments('global'), ['console', '--global']);
     assert.deepEqual(terminalArguments('keep-awake-helper', root), ['keep-awake', '--install-helper', '--path', root]);
     assert.throws(() => terminalArguments('keep-awake-helper', undefined));
     assert.throws(() => terminalArguments('shell', root));
-    assert.throws(() => terminalArguments('dashboard', root, '--force'));
-    assert.throws(() => terminalArguments('dashboard', 'bad\0path'));
+    assert.throws(() => terminalArguments('console', root, '--force'));
+    assert.throws(() => terminalArguments('console', 'bad\0path'));
 });
 
 test('native terminal dimensions are bounded and robust to invalid input', () => {

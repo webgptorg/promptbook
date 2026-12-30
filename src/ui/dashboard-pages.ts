@@ -459,7 +459,7 @@ export function teamOrder(snapshot: ServiceSnapshot, sort: TeamSortField, invent
 
 /**
  * The viewer's current task presentation: filtered and ordered, content and unclassified work first, supporting
- * system work as a lower group collapsed unless shown.
+ * operational work as a lower group collapsed unless shown.
  *
  * @private terminal dashboard pages
  */
@@ -803,7 +803,7 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
             items.forEach((agent, index) => {
                 const queued = queueOf(context.inventory, agent.name);
                 if (index === page.focus) anchor = body.length;
-                body.push(`${choice(index, body.length)} ${inlineBadge(agent.name, agent.activity, style, terminal.reducedMotion ? 0 : context.frame)} ${style.muted(`${activityLabel(agent.activity)}${queued.length ? ` · ${queued.length} queued` : ''}${agent.role === 'engine' ? ' · engine-provided' : agent.role === 'core' ? ' · core' : ''}`)}`);
+                body.push(`${choice(index, body.length)} ${inlineBadge(agent.name, agent.activity, style, terminal.reducedMotion ? 0 : context.frame)} ${style.muted(`${activityLabel(agent.activity)}${queued.length ? ` · ${queued.length} queued` : ''}${agent.role === 'engine' ? ' · Built-in Agent' : agent.role === 'core' ? ' · Core Agent' : ' · Specialist Agent'}`)}`);
                 if (index === page.focus && page.detail) {
                     const working = activeWork(snapshot).filter((item) => item.kind !== 'chat' && item.agent.name === agent.name);
                     body.push(...(working.length ? working.map((item) => `    ${style.success('now')} ${item.taskTitle} ${style.muted(`(${item.phase})`)}`) : [style.muted('    Not working on a task now.')]));
@@ -1038,7 +1038,7 @@ export function pageBody(page: DashboardPage, context: PageContext, onChoice?: (
                 body,
                 anchor,
                 browserHandoffRows,
-                legend: `↑↓ choose · Enter ${page.detail ? 'hide' : 'show'} details · ${context.taskBrowserHandoffs && items[page.focus]?.source ? 'B Browser tabs · ' : ''}${items[page.focus]?.waitingChat ? 'A open chat · ' : ''}${walletLink}${items[page.focus]?.source ? 'E edit source · O external activity · ' : ''}S sort (${TASK_SORT_FIELDS.length}) · D reverse · F find · R status · G agent · K kind · P purpose · W ${page.showSupporting ? 'hide' : 'show'} system work${filtered ? ' · X clear filter' : ''} · T Tasker · ${back}`,
+                legend: `↑↓ choose · Enter ${page.detail ? 'hide' : 'show'} details · ${context.taskBrowserHandoffs && items[page.focus]?.source ? 'B Browser tabs · ' : ''}${items[page.focus]?.waitingChat ? 'A open chat · ' : ''}${walletLink}${items[page.focus]?.source ? 'E edit source · O external activity · ' : ''}S sort (${TASK_SORT_FIELDS.length}) · D reverse · F find · R status · G agent · K kind · P purpose · W ${page.showSupporting ? 'hide' : 'show'} operational work${filtered ? ' · X clear filter' : ''} · T Tasker · ${back}`,
             };
         }
         case 'usage': {

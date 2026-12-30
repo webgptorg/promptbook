@@ -114,7 +114,7 @@ export async function readBookSource(projectRoot: string, catalog: AgentCatalog,
             return { path: `engine/@${resolution.name}`, name: resolution.name, kind: 'engine', text, revision: sha256(text), editable: false, diagnostics: [] };
         }
         if (resolution.kind === 'system-agent') {
-            if (resolution.name !== 'Expert') throw new PtbkError(`${resolution.name} is an engine system agent without a source.`, { kind: 'usage' });
+            if (resolution.name !== 'Expert') throw new PtbkError(`${resolution.name} is an built-in agent without a source.`, { kind: 'usage' });
             if (input.resolved) return resolvedSource(await resolveEffectiveAgent(catalog, 'Expert'), 'engine');
             const text = EXPERT_BOOK;
             return { path: 'engine', name: 'Expert', kind: 'engine', text, revision: sha256(text), editable: false, reason: 'Expert is engine-owned (updated with ptbk itself); inherit it with FROM @Expert to customize.', diagnostics: [] };

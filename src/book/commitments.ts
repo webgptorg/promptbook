@@ -44,7 +44,7 @@ export type CommitmentDefinition = {
  *
  * @private Book language
  */
-export const TASK_PURPOSE_VALUES = ['CONTENT', 'SYSTEM', 'UNDEFINED'] as const;
+export const TASK_PURPOSE_VALUES = ['CONTENT', 'OPERATIONAL', 'UNDEFINED'] as const;
 
 /**
  * Every recognized commitment.
@@ -109,7 +109,7 @@ export const COMMITMENTS: readonly CommitmentDefinition[] = [
     { keyword: 'USE REST', aliases: [], scope: 'both', kind: 'instruction', description: 'Reserved for REST integrations. Currently unavailable.' },
     { keyword: 'SKILL', aliases: [], scope: 'both', kind: 'instruction', description: 'Use a skill by reference, path, URL or inline Markdown.' },
     { keyword: 'SKILL MCP', aliases: [], scope: 'both', kind: 'instruction', description: 'Request a named skill from a project MCP server, e.g. SKILL MCP {Company CRM} {Review invoices}.' },
-    { keyword: 'TEAM', aliases: [], scope: 'agent', kind: 'instruction', description: 'Whom the agent may consult and when.' },
+    { keyword: 'TURN TO', aliases: [], scope: 'agent', kind: 'instruction', description: 'Whom the agent may consult and when.' },
     { keyword: 'OPEN', aliases: [], scope: 'agent', kind: 'instruction', description: 'Permits learning, optionally with natural-language limits.' },
     { keyword: 'CLOSED', aliases: [], scope: 'agent', kind: 'flag', description: 'Prohibits automatic learning changes.' },
     { keyword: 'NOTE', aliases: ['NOTES', 'COMMENT', 'NONCE', 'TODO'], scope: 'any', kind: 'instruction', description: 'Non-executable commentary.' },
@@ -139,7 +139,7 @@ export const COMMITMENTS: readonly CommitmentDefinition[] = [
         aliases: TASK_PURPOSE_VALUES.map((value) => `TASK PURPOSE ${value}`),
         scope: 'task',
         kind: 'repeatable-control',
-        description: 'Project-relative purpose `TASK PURPOSE CONTENT|SYSTEM|UNDEFINED`, appended at each actual change (earlier values stay in the Book; the last valid one is effective). Presentation only: no priority, permission or executor.',
+        description: 'Project-relative purpose `TASK PURPOSE CONTENT|OPERATIONAL|UNDEFINED`, appended at each actual change (earlier values stay in the Book; the last valid one is effective). Presentation only: no priority, permission or executor.',
     },
 ];
 

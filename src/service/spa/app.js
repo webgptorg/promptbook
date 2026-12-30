@@ -2725,8 +2725,8 @@
                 return [waiting.length ? h('strong', { className: 'warn' }, `${waiting.length} waiting for you`) : h('span', { className: 'muted' }, 'Nobody waits for you'), first ? `${first.awaiting ? first.awaiting.sender : first.agent || 'An agent'}: ${(first.awaiting ? first.awaiting.text : first.name).split('\n')[0]}` : null, h('span', { className: 'muted' }, `${snapshot.chats.total} chats${snapshot.chats.unread ? ` · ${snapshot.chats.unread} unread` : ''}`)];
             }
             case 'tasks': {
-                // Content work is emphasized: supporting system work is "next" only when nothing else is ready.
-                const next = snapshot.queue.find((item) => item.readiness === 'ready' && item.purpose !== 'system') || snapshot.queue.find((item) => item.readiness === 'ready') || snapshot.queue[0];
+                // Content work is emphasized: supporting operational work is "next" only when nothing else is ready.
+                const next = snapshot.queue.find((item) => item.readiness === 'ready' && item.purpose !== 'operational') || snapshot.queue.find((item) => item.readiness === 'ready') || snapshot.queue[0];
                 return [h('strong', {}, `${snapshot.queueTotal} unfinished`), next ? h('span', {}, h('span', { className: 'muted' }, 'next '), next.title) : h('span', { className: 'muted' }, 'No unfinished tasks.')];
             }
             case 'agents': {
@@ -4300,7 +4300,7 @@
             const query = new URLSearchParams({ sort: state.tasks.sort });
             if (state.tasks.descending) query.set('descending', '1');
             for (const [field, value] of Object.entries(state.tasks.filter)) if (value.trim()) query.set(field, value.trim());
-            // The engine groups supporting system work below content work (collapsed unless shown).
+            // The engine groups supporting operational work below content work (collapsed unless shown).
             query.set('supporting', state.tasks.showSupporting ? 'show' : 'hide');
             const request = ++state.tasks.request;
             const result = await api(`/api/tasks?${query}`);
@@ -4391,7 +4391,7 @@
         // Talking to Tasker is the main authoring action (the ordinary chat); sorting is only a view.
         const tasker = h('button', { className: 'primary', onclick: () => chatWithAgent('Tasker') }, 'Talk to Tasker');
         // Operational work is muted and grouped lower; this shows or collapses that group (presentation only).
-        const supporting = state.tasks.supporting ? h('button', { 'aria-pressed': String(state.tasks.showSupporting), onclick: () => ((state.tasks.showSupporting = !state.tasks.showSupporting), loadTasks(true)) }, state.tasks.showSupporting ? 'Hide system work' : `Show system work (${state.tasks.supporting})`) : null;
+        const supporting = state.tasks.supporting ? h('button', { 'aria-pressed': String(state.tasks.showSupporting), onclick: () => ((state.tasks.showSupporting = !state.tasks.showSupporting), loadTasks(true)) }, state.tasks.showSupporting ? 'Hide operational work' : `Show operational work (${state.tasks.supporting})`) : null;
         const filtered = isTaskFilterActive();
         const count = !state.tasks.items ? 'All tasks (…)' : filtered ? `Tasks (${state.tasks.items.length} of ${state.tasks.total})` : `All tasks (${state.tasks.items.length})`;
         card.append(h('h2', {}, h('span', {}, count), h('span', { className: 'row' }, tasker, supporting, h('label', {}, 'Sort ', sort), direction)), taskFilterControls());
@@ -4409,7 +4409,7 @@
                     h(
                         'li',
                         // Operational work is muted; a human request on it stays conspicuous.
-                        { className: item.purpose === 'system' && item.readiness !== 'awaiting-user' ? 'supporting' : '' },
+                        { className: item.purpose === 'operational' && item.readiness !== 'awaiting-user' ? 'supporting' : '' },
                         // An engine-owned task shows its kind and actual executor instead of a project source.
                         item.kind === 'engine'
                             ? h(
@@ -4435,7 +4435,7 @@
                 ]),
             ),
         );
-        if (state.tasks.supporting && state.tasks.firstSupporting === null && !state.tasks.filter.purpose) card.append(h('p', { className: 'muted' }, `${state.tasks.supporting} operational task${state.tasks.supporting === 1 ? '' : 's'} hidden. `, h('button', { className: 'link', onclick: () => ((state.tasks.showSupporting = true), loadTasks(true)) }, 'Show system work'), '.'));
+        if (state.tasks.supporting && state.tasks.firstSupporting === null && !state.tasks.filter.purpose) card.append(h('p', { className: 'muted' }, `${state.tasks.supporting} operational task${state.tasks.supporting === 1 ? '' : 's'} hidden. `, h('button', { className: 'link', onclick: () => ((state.tasks.showSupporting = true), loadTasks(true)) }, 'Show operational work'), '.'));
         // Filtering is a view only: clearing it makes every task reachable again.
         if (!state.tasks.items.length && filtered) card.append(h('p', { className: 'muted' }, `No task matches the filter. `, h('button', { className: 'link', onclick: clearTaskFilter }, `Clear it to show all ${state.tasks.total} tasks`), '.'));
         else if (!state.tasks.items.length && !state.tasks.supporting) card.append(h('p', { className: 'muted' }, 'No tasks yet. Talk to Tasker to create one.'));
@@ -4455,7 +4455,7 @@
                     h(
                         'li',
                         {},
-                        h('span', { className: 'title row' }, badge(agent, true), agent.name, h('span', { className: 'why' }, `${ACTIVITY_LABEL[agent.activity] || agent.activity}${queued(agent) ? ` · ${queued(agent)} queued` : ''}${agent.role === 'engine' ? ' · engine-provided' : agent.role === 'core' ? ' · core' : ''}`)),
+                        h('span', { className: 'title row' }, badge(agent, true), agent.name, h('span', { className: 'why' }, `${ACTIVITY_LABEL[agent.activity] || agent.activity}${queued(agent) ? ` · ${queued(agent)} queued` : ''}${agent.role === 'engine' ? ' · Built-in Agent' : agent.role === 'core' ? ' · Core Agent' : ' · Specialist Agent'}`)),
                         h('button', { onclick: () => chatWithAgent(agent.name) }, 'Chat'),
                         // The agent's Book: an editable project source, or the engine-owned Expert read-only.
                         h('button', { onclick: () => void openBook({ reference: agentReference(agent.name) }) }, 'Book'),

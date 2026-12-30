@@ -342,7 +342,7 @@ async function mapBounded<T, R>(items: readonly T[], limit: number, run: (item: 
 }
 
 /**
- * Runs `ptbk dashboard --global`: a continuously refreshed, keyboard-navigable table of every known project of this OS
+ * Runs `ptbk console --global`: a continuously refreshed, keyboard-navigable table of every known project of this OS
  * user, including stopped ones, across installations and versions, from any directory. It stays open with zero
  * projects, attaches to a live project's ordinary dashboard without `cd`, a new worker or a lock and returns to the
  * table, and offers individual and bulk Start/Stop/Force stop/Pause/Resume and stopped-entry removal through the shared

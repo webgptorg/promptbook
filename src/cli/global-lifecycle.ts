@@ -53,7 +53,7 @@ export async function runGlobalLifecycle(
             const local: CommandContext = {
                 ...context,
                 options: { ...context.options, global: false, path: target.projectRoot, raw: true, interactive: false, 'non-interactive': true, console: false },
-                explicit: new Set([...context.explicit].filter((name) => !['global', 'interactive'].includes(name)).concat(['path', 'raw', 'non-interactive', 'dashboard'])),
+                explicit: new Set([...context.explicit].filter((name) => !['global', 'interactive'].includes(name)).concat(['path', 'raw', 'non-interactive', 'console'])),
                 terminal: { ...terminal, write: (text) => { output.push(text); }, writeError: (text) => { errors.push(text); } },
             };
             let code: number;

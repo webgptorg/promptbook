@@ -33,9 +33,9 @@ test('a failed chat waits without a timer for credentials; one verified sign-in 
     fake.armChatRecheck('Blocked chat',schedule);
     assert.equal([...fake.chatRechecks.values()][0].timer,undefined);
     fake.startChatRecheck([...fake.chatRechecks.keys()][0],'manual retry');assert.equal(replies,0);
-    Agenda.prototype.resumeAiToolChats.call(fake,'claude-code');
+    Agenda.prototype.resumeHarnessChats.call(fake,'claude-code');
     await new Promise(resolve=>setTimeout(resolve,15));assert.equal(replies,1);
-    Agenda.prototype.resumeAiToolChats.call(fake,'claude-code');
+    Agenda.prototype.resumeHarnessChats.call(fake,'claude-code');
     await new Promise(resolve=>setTimeout(resolve,15));assert.equal(replies,1);
 });
 

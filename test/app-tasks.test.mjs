@@ -26,7 +26,7 @@ async function fixture(t) {
         tasks.push(readTaskBook({ source, path, relativePath: `${index}.book`, order: index, timeZone: 'UTC' }));
     }
     const inventory = tasks.map(task => ({ ref: task.ref, title: task.title, readiness: task.title === 'Child work' ? 'waiting-dependency' : task.status === 'todo' ? 'ready' : task.status, reason: 'Scheduler explanation', priority: task.priority.value, agent: task.routing.agent, purpose: task.purpose, until: task.after ? new Date(task.after).toISOString() : undefined, doneCount: task.doneStamps.length, lastDone: task.doneStamps.at(-1), source: task.source.relativePath }));
-    inventory.push({ ref: '{Engine update}', title: 'Engine update', readiness: 'ready', reason: 'Update available', priority: 0, doneCount: 0, source: '', kind: 'engine', purpose: 'system', core: true, executor: 'engine-updater' });
+    inventory.push({ ref: '{Engine update}', title: 'Engine update', readiness: 'ready', reason: 'Update available', priority: 0, doneCount: 0, source: '', kind: 'engine', purpose: 'operational', core: true, executor: 'engine-updater' });
     const books = sources.map((source, index) => ({ name: tasks[index].title, normalized: tasks[index].key, kind: 'task', document: parseBook(source) }));
     books.push({ name: 'Discussion', normalized: 'discussion', kind: 'chat', document: parseBook('CHAT Discussion\nLINK {Child work}\n') });
     const snapshot = { tasks, inventory, books, active: [], results: [], liveTasks: [], agents: [{ name: 'Developer', key: 'developer' }], timeZone: 'UTC' };

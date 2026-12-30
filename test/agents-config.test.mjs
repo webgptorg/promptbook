@@ -499,7 +499,7 @@ test('reference examples: @ and brace forms everywhere, normalized names, built-
     assert.deepEqual((await resolveEffectiveAgent(catalog, '{Frontend Developer}')).chain, ['Frontend Developer', 'Developer', 'Adam']);
     const designer = await resolveEffectiveAgent(catalog, '{UX Designer}');
     assert.deepEqual(teamReferences(designer), ['@Expert', '{Frontend Developer}']);
-    assert.deepEqual(teamReferences(await resolveEffectiveAgent(catalog, '{Template Writer}')), ['@Expert'], 'double-brace text in TEAM is not a teammate');
+    assert.deepEqual(teamReferences(await resolveEffectiveAgent(catalog, '{Template Writer}')), ['@Expert'], 'double-brace text in TURN TO is not a teammate');
     assert.equal(designer.learning.open, false);
     assert.equal((await catalog.resolve('{Design System Keeper}')).definition.tier, 4, 'Git-ignored content is the last tier');
     assert.deepEqual((await validateAgents(catalog)).filter((diagnostic) => diagnostic.severity === 'error'), []);

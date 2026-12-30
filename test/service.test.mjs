@@ -49,7 +49,7 @@ test('daemon lifecycle: one service, repeated start reports it, add is executed 
     const assignment = history.find((subject) => subject.startsWith(`ptbk: Assign routing: ${target.slice('ptbk: '.length)}`));
     assert.ok(assignment && history.indexOf(assignment) > history.indexOf(target), 'assignment precedes its target');
     const assignmentFile = (await readdir(join(project, 'tasks'))).find((file) => file.includes('-assign-') && file.includes('welcome-page'));
-    assert.match(await readFile(join(project, 'tasks', assignmentFile), 'utf8'), /^TASK PURPOSE SYSTEM$/m, 'choosing an executor is supporting system work');
+    assert.match(await readFile(join(project, 'tasks', assignmentFile), 'utf8'), /^TASK PURPOSE OPERATIONAL$/m, 'choosing an executor is supporting system work');
     assert.ok(history.filter((subject) => subject !== 'Fixture check').every((subject) => subject.startsWith('ptbk: ') && !subject.startsWith('ptbk: PTBK:')));
     const stopped = await ptbk(['stop', '--after-task', '--raw'], { cwd: project, env });
     assert.equal(stopped.code, 0, stopped.output);
@@ -60,7 +60,7 @@ test('daemon lifecycle: one service, repeated start reports it, add is executed 
     const launch = JSON.parse(await readFile(join(project, '.ptbk', 'service', 'launch.json'), 'utf8'));
     assert.equal(launch.intentionallyStopped, true);
     assert.equal((await git(project, ['status', '--porcelain'])).trim(), '');
-    const dashboard = await ptbk(['dashboard', '--raw'], { cwd: project, env });
+    const dashboard = await ptbk(['console', '--raw'], { cwd: project, env });
     assert.notEqual(dashboard.code, 0, 'dashboard never starts a service');
     assert.match(dashboard.stderr, /No ptbk service is running/);
 });
@@ -211,7 +211,7 @@ test('Book source editing over the API: problematic content saves with a warning
 test('attached raw dashboard observes the running service and leaving it does not stop the service', async (t) => {
     const { project, env } = await initializedProject(t, { check: CHECK });
     await ptbk(['start', '--no-persist', '--raw'], { cwd: project, env });
-    const child = spawn(process.execPath, [BIN, 'dashboard', '--raw'], { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [BIN, 'console', '--raw'], { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     child.stdout.setEncoding('utf8').on('data', (chunk) => (output += chunk));
     await waitFor(() => output.includes('daemon for'), { message: 'dashboard output' });

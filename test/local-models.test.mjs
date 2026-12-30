@@ -308,7 +308,7 @@ test('local models: `ptbk tool setup-local` prepares, verifies and saves the run
     const noBridge = await ptbk(['tool', 'setup-local', '--runtime', 'ollama', '--endpoint', ollama.url, '--model', 'tiny-model:1b', '--yes', '--json'], { cwd: project, env: { ...env, FAKE_CODEX_NO_MCP: '1' } });
     assert.equal(noBridge.code, 1, noBridge.output);
     const withoutMcp = JSON.parse(noBridge.stdout);
-    assert.equal(withoutMcp.status, 'failed', 'a model that writes files but never calls a Promptbook tool cannot serve TEAM, chat actions or browser tools');
+    assert.equal(withoutMcp.status, 'failed', 'a model that writes files but never calls a Promptbook tool cannot serve TURN TO, chat actions or browser tools');
     assert.match(withoutMcp.summary, /mcp — Listed the Promptbook tools but never called one/);
     assert.equal(withoutMcp.saved, undefined);
     assert.equal(await readFile(join(project, 'ptbk.json'), 'utf8'), configBefore);
@@ -732,7 +732,7 @@ test('local models (LM07): a single-slot runtime queues uses across engines, a l
     await afterCrash.release();
 });
 
-test('local models (LM07): a turn on a single-slot runtime completes its nested TEAM consultation through the same runtime', { timeout: 120_000 }, async (t) => {
+test('local models (LM07): a turn on a single-slot runtime completes its nested TURN TO consultation through the same runtime', { timeout: 120_000 }, async (t) => {
     const { root, env, pool } = await localPool(t);
     const instance = pool.instance('codex-local');
     const inspection = pool.inspectionOf('codex-local');

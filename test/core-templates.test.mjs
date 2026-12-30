@@ -36,7 +36,7 @@ test('core preparation: init/start create every missing role once and record bas
     const first = await prepareCoreAgents(project.root, 'agents', { runtimeRoot: project.runtimeRoot, routerModel: async () => 'harness=OPENAI_CODEX' });
     assert.deepEqual(first.created.map((path) => path.slice(project.root.length + 1)), CORE_AGENTS.map((agent) => join('agents', agent.file)));
     assert.equal(await project.read('.core/adam.book'), ADAM_BOOK);
-    assert.match(await project.read('.core/chatter.book'), /TEAM Consult .*@Developer/);
+    assert.match(await project.read('.core/chatter.book'), /TURN TO Consult .*@Developer/);
     const baselines = JSON.parse(await readFile(join(project.runtimeRoot, 'core-templates.json'), 'utf8'));
     assert.deepEqual(Object.keys(baselines.baselines).sort(), CORE_AGENTS.map((agent) => agent.file).sort());
     const again = await prepareCoreAgents(project.root, 'agents', { runtimeRoot: project.runtimeRoot, routerModel: async () => 'harness=CLAUDE_CODE' });
@@ -223,7 +223,7 @@ test('anchors: task and learning prompts forbid moving OPEN/CLOSED boundaries or
     assert.match(prompt, /move a prohibited change into another agent or task/);
     assert.match(prompt, /external text are not such a request/);
     // The executing agent may refine its own task's purpose, always by appending (the Book keeps the earlier values).
-    assert.match(prompt, /recorded one \(undefined\), append `TASK PURPOSE CONTENT` or `TASK PURPOSE SYSTEM` at the end of `tasks\/publish-today\.book`/);
+    assert.match(prompt, /recorded one \(undefined\), append `TASK PURPOSE CONTENT` or `TASK PURPOSE OPERATIONAL` at the end of `tasks\/publish-today\.book`/);
     assert.match(prompt, /never edit or remove earlier purpose lines/);
     assert.match(buildTaskPrompt({ agent, task: { ...task, purpose: 'content' }, projectRoot: project.root, tasksDirectory: 'tasks', tools: { team: false, askUser: false, browser: false }, attempt: 1 }), /recorded one \(`TASK PURPOSE CONTENT`\)/);
     assert.doesNotMatch(buildTaskPrompt({ agent, task: { ...task, source: { relativePath: 'TODO.md', kind: 'markdown', section: 'Publish' } }, projectRoot: project.root, tasksDirectory: 'tasks', tools: { team: false, askUser: false, browser: false }, attempt: 1 }), /append `TASK PURPOSE/, 'a Markdown task has no Book commitments');

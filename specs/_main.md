@@ -48,7 +48,7 @@ Chat primarily coordinates, checks status and creates/manages tasks; substantial
 
 [Local realtime voice](cli/voice-chats.md) starts only from the [open chat's composer](cli/voice-chat-ui.md), including before the first message of a new chat. The user can send text during a call and return to speech in the same ordered thread, with visible voice indicators and recordings on the corresponding messages. The terminal opens a [temporary browser surface](cli/interactive-feature-bridges.md) independent of the project HTTP server. The Windows/macOS app presents audio, controls and captions inside the chat. The common [harness voice capability](cli/harness-voice.md) initially supports native Codex/ChatGPT login. Other adapters explicitly report unsupported, and setup guidance follows actual installed-version/account readiness. Audio interruption and task cancellation remain distinct. Chat persistence, task control, Pause and Stop retain their ordinary semantics.
 
-Chatter is the editable core default for human-led project conversation. New chat first offers Chatter (Enter) or another agent; only the latter expands all valid targets. Initial TEAM includes the other initialized roles; specialist advice and execution use normal consultation/tasks. Existing chats/questions retain their real authors. Human-facing messages persist immediately and use debounced scoped commits; task-internal consultations retain result attribution, and conversation-only consultations use scoped authoring persistence.
+Chatter is the editable core default for human-led project conversation. New chat first offers Chatter (Enter) or another agent; only the latter expands all valid targets. Initial TURN TO includes the other initialized roles; specialist advice and execution use normal consultation/tasks. Existing chats/questions retain their real authors. Human-facing messages persist immediately and use debounced scoped commits; task-internal consultations retain result attribution, and conversation-only consultations use scoped authoring persistence.
 
 Logical task identity, Git/source provenance and evidence location remain distinct. Trace directories exactly match source basenames, not normalized TASK names or opaque IDs. Evidence preserves declared names, revisions, actual tool instances, available harness output/events and enabled attributable browser recording. Init saves independent trace-commit, video-ignore and recording choices; runtime, secret stores and browser sessions stay ignored regardless.
 
@@ -166,9 +166,9 @@ The Windows installer is an additional release artifact, not a second engine or 
 - [Agent visual identity](agents/visual-identity.md): Mascots, name identity and truthful activity.
 - [Router](agents/core-agents/router.md): Ordinary assignment, concrete bootstrap, priority-aware future routing and first-message chat routing.
 - [Tasker](agents/core-agents/tasker.md): Task authoring/maintenance and exceptional MODEL removal through editable instructions.
-- [Chatter](agents/core-agents/chatter.md): Project spokesperson, briefs, default conversation, TEAM and ordinary delegation.
+- [Chatter](agents/core-agents/chatter.md): Project spokesperson, briefs, default conversation, TURN TO and ordinary delegation.
 - [Fixer](agents/core-agents/fixer.md): Ordinary editable OPEN problem-solving core and customizable consultation policy.
-- [TEAM consultations](cli/team.md): Bounded task- or conversation-scoped specialist advice.
+- [TURN TO consultations](cli/team.md): Bounded task- or conversation-scoped specialist advice.
 - [Authoring and saving](cli/authoring.md): Commit authorized versioned changes before dispatch.
 - [Generated names](cli/generated-names.md): Readable creation time, normalized collisions and separate filenames.
 - [Task Books](cli/task-books.md): Bounded work and completion stamps.

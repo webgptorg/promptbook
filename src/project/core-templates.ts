@@ -1,3 +1,4 @@
+import { migrateBookTerminology } from '../book/terminology-migration.js';
 import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { parseBook } from '../book/parse.js';
@@ -16,7 +17,7 @@ import { CORE_AGENTS, ROUTER_NAME, type CoreBookInput } from './defaults.js';
 type CoreBaseline = {
     /** Exact template text. */
     readonly template: string;
-    /** Inputs of a dynamic template (Chatter's initial TEAM, Router's bootstrap MODEL). */
+    /** Inputs of a dynamic template (Chatter's initial TURN TO, Router's bootstrap MODEL). */
     readonly input: CoreBookInput;
     /** Engine version that recorded it. */
     readonly engineVersion: string;
@@ -231,7 +232,8 @@ export async function prepareCoreAgents(
             record(agent.file, content, input);
             continue;
         }
-        const known = baselines[agent.file];
+        const previousBaseline = baselines[agent.file];
+        const known = previousBaseline ? { ...previousBaseline, template: migrateBookTerminology(previousBaseline.template) } : undefined;
         const input: CoreBookInput = known ? {
             ...known.input,
             ...(agent.name === ROUTER_NAME && known.input.routerModel && current === known.template && known.input.routerModelIsPreference === undefined ? { routerModelIsPreference: true } : {}),
@@ -243,7 +245,10 @@ export async function prepareCoreAgents(
             ...(agent.name === ROUTER_NAME ? { routerModel: routerModelOf(current), routerModelIsPreference: false } : {}),
         };
         const template = agent.content(input);
-        if (known?.template === template) continue;
+        if (known?.template === template) {
+            if (previousBaseline?.template !== template) record(agent.file, template, input);
+            continue;
+        }
         if (current === template) {
             record(agent.file, template, input);
             continue;
@@ -333,7 +338,7 @@ export function coreReconciliationDescription(conflicts: readonly CoreConflict[]
         ].join('\n'),
     );
     return [
-        'The engine updated its default core agent templates, but these project Books could not be updated automatically. Reconcile each one: adopt the useful upstream changes while preserving every project-specific and learned instruction, customized TEAM membership and consultation policy. Do not duplicate commitments that are already present and do not reset the Book to the template.',
+        'The engine updated its default core agent templates, but these project Books could not be updated automatically. Reconcile each one: adopt the useful upstream changes while preserving every project-specific and learned instruction, customized TURN TO membership and consultation policy. Do not duplicate commitments that are already present and do not reset the Book to the template.',
         'Each Book\'s OPEN/CLOSED declaration and its limits are the user\'s anchors: keep them exactly as the project has them, do not weaken or reword a fixed goal, rule or restriction they protect, and never move an upstream change into another Book (agent or task) to get around them. A newer template is not permission to change an anchor.',
         'Resolve justified overlaps yourself under the current project policy; ask User only when their decision is actually needed. Keeping the project version unchanged is a valid outcome when the upstream change does not fit this project.',
         ...parts,

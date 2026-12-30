@@ -4,7 +4,6 @@ import { lookupService } from '../../service/control.js';
 import { runDashboard } from '../../ui/dashboard.js';
 import { runGlobalDashboard } from '../../ui/global-dashboard.js';
 import { selectedProject } from '../common.js';
-import { allOptions, type CommandSpec } from '../spec.js';
 import { flag, type CommandContext } from '../context.js';
 import { attachDashboard } from '../dashboard-handoff.js';
 import { projectPathCommand } from '../project-dashboard-shortcut.js';
@@ -21,7 +20,7 @@ import { controlSource } from '../sources.js';
  */
 async function globalDashboard(context: CommandContext): Promise<number> {
     for (const name of ['path', 'tasks', 'view']) {
-        if (context.explicit.has(name)) throw usageError(`--global observes every project; --${name} would select one project.`, 'dashboard', 'Use `ptbk console --path <dir>` for one project, or `ptbk console --global` for all of them.');
+        if (context.explicit.has(name)) throw usageError(`--global observes every project; --${name} would select one project.`, 'console', 'Use `ptbk console --path <dir>` for one project, or `ptbk console --global` for all of them.');
     }
     await runGlobalDashboard(
         context.terminal,
@@ -33,7 +32,7 @@ async function globalDashboard(context: CommandContext): Promise<number> {
             if (lookup.record.instanceId !== row.engine?.instanceId) return `${row.projectName} is now owned by another engine instance; press Enter again to attach to it.`;
             if (!lookup.engine.compatible) {
                 // Another engine version renders its own dashboard, so the view keeps that engine's version and shape.
-                await delegateToEngine(project, lookup, ['dashboard', '--path', project.root], context.cwd, context.env);
+                await delegateToEngine(project, lookup, ['console', '--path', project.root], context.cwd, context.env);
                 return undefined;
             }
             await runDashboard(context.terminal, controlSource(lookup.client));
@@ -68,19 +67,5 @@ export default async function dashboard(context: CommandContext): Promise<number
     if (lookup.state === 'unreachable') {
         throw new PtbkError('The recorded ptbk service does not answer.', { kind: 'technical', project: project.root, reason: lookup.reason, next: [`Run \`${projectPathCommand('status', project.root, context.env)}\` to inspect it, or \`${projectPathCommand('restart', project.root, context.env)}\`.`] });
     }
-    return (await attachDashboard(context, project, lookup, legacyConsoleArgv(context.argv, context.spec))) || EXIT.success;
-}
-
-/** Forward the legacy command spelling, including to installations predating `console`. Do not rewrite option values. */
-export function legacyConsoleArgv(argv: readonly string[], spec: CommandSpec): readonly string[] {
-    const options = allOptions(spec);
-    for (let i = 0; i < argv.length; i++) {
-        const token = argv[i]!;
-        if (token.startsWith('-')) {
-            if (!token.includes('=') && options.some((option) => option.type !== 'boolean' && (token === `--${option.name}` || (option.short && token === `-${option.short}`)))) i++;
-            continue;
-        }
-        return token === 'console' ? [...argv.slice(0, i), 'dashboard', ...argv.slice(i + 1)] : argv;
-    }
-    return argv;
+    return (await attachDashboard(context, project, lookup, context.argv)) || EXIT.success;
 }

@@ -63,7 +63,7 @@ test('another ptbk version: viewers open the service through its own installatio
     assert.equal(status.code, 0, status.output);
     assert.equal(JSON.parse(status.stdout).engine.version, OTHER_VERSION, 'status shows the service through its own installation');
 
-    const viewer = spawn(process.execPath, [BIN, 'dashboard', '--raw'], { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const viewer = spawn(process.execPath, [BIN, 'console', '--raw'], { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'] });
     t.after(() => viewer.kill('SIGKILL'));
     let output = '';
     viewer.stdout.setEncoding('utf8').on('data', (chunk) => (output += chunk));
@@ -80,7 +80,7 @@ test('another ptbk version: viewers open the service through its own installatio
 
     // The service's installation was upgraded in place: there is nothing left that can render it.
     await writeFile(join(other.root, 'package.json'), JSON.stringify({ name: 'ptbk', version: '0.0.1-upgraded' }));
-    const orphan = await ptbk(['dashboard', '--raw'], { cwd: project, env });
+    const orphan = await ptbk(['console', '--raw'], { cwd: project, env });
     assert.notEqual(orphan.code, 0);
     assert.match(orphan.output, new RegExp(`uses ptbk ${OTHER_VERSION.replace(/\./g, '\\.')}; this ptbk .* cannot read its status`), orphan.output);
     assert.doesNotMatch(orphan.output, /Internal error/);

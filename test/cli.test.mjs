@@ -141,37 +141,23 @@ test('bare picker: the focused action of the directory state, the global dashboa
 });
 test('remote dashboard commands and options are removed from help and rejected before startup', async (t) => {
     const directory = await temporaryDirectory(t);
-    for (const command of ['', 'init', 'start', 'restart', 'dashboard', 'status', 'show']) {
+    for (const command of ['', 'init', 'start', 'restart', 'console', 'status', 'show']) {
         const help = await ptbk([...(command ? [command] : []), '--help', '--raw']);
         assert.equal(help.code, 0, help.output);
         assert.doesNotMatch(help.stdout, /--(?:no-)?tunnel|--tunnel-provider|--no-qr|renew pairing|managed tunnel|QR art/);
     }
-    for (const args of [['start', '--tunnel'], ['start', '--no-tunnel'], ['init', '--tunnel-provider', 'cloudflare-quick'], ['dashboard', '--no-qr'], ['access', 'pair'], ['access', 'devices'], ['access', 'token', 'old']]) {
+    for (const args of [['start', '--tunnel'], ['start', '--no-tunnel'], ['init', '--tunnel-provider', 'cloudflare-quick'], ['console', '--no-qr'], ['access', 'pair'], ['access', 'devices'], ['access', 'token', 'old']]) {
         const result = await ptbk([...args, '--raw'], { cwd: directory });
         assert.equal(result.code, 2, `${args.join(' ')}: ${result.output}`);
         assert.match(result.stderr, /Unknown (?:option|command)/);
     }
 });
 
-test('console is the preferred spelling; dashboard is a compatible alias with the same options', async () => {
-    const { parseInvocation } = await import('../dist/cli/parser.js');
-    const { COMMANDS } = await import('../dist/cli/registry.js');
-    const { legacyConsoleArgv } = await import('../dist/cli/commands/dashboard.js');
-    for (const flags of [['--global', '--raw'], ['--path', 'console', '--view', 'tasks', '--raw']]) {
-        const preferred = parseInvocation(['console', ...flags], COMMANDS);
-        const legacy = parseInvocation(['dashboard', ...flags], COMMANDS);
-        assert.equal(preferred.kind, 'command');
-        assert.equal(legacy.kind, 'command');
-        assert.deepEqual(preferred, legacy);
-        assert.deepEqual(legacyConsoleArgv(['console', ...flags], preferred.spec), ['dashboard', ...flags]);
-        assert.deepEqual(legacyConsoleArgv(['dashboard', ...flags], preferred.spec), ['dashboard', ...flags]);
-    }
-    const before = ['--path', 'console', 'console', '--view', 'tasks'];
-    const parsed = parseInvocation(before, COMMANDS);
-    assert.deepEqual(legacyConsoleArgv(before, parsed.spec), ['--path', 'console', 'dashboard', '--view', 'tasks']);
-    const [current, old] = await Promise.all([ptbk(['console', '--help', '--raw']), ptbk(['dashboard', '--help', '--raw'])]);
+test('console is canonical and the old command is rejected', async () => {
+    const current = await ptbk(['console', '--help', '--raw']);
     assert.equal(current.code, 0);
-    assert.equal(current.stdout, old.stdout);
     assert.match(current.stdout, /ptbk console/);
-    assert.match(current.stdout, /ptbk dashboard/);
+    const old = await ptbk(['dashboard', '--help', '--raw']);
+    assert.equal(old.code, 2);
+    assert.match(old.stderr, /Unknown command/);
 });

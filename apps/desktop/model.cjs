@@ -4,25 +4,17 @@ const { delimiter, dirname, join } = require('node:path');
 /** Shared, presentation-only validation; engine operations remain in the installed CLI. */
 const PAGES = new Set(['harnesses', 'system', 'health', 'tools', 'wallet', 'agents', 'chats', 'tasks', 'usage', 'actions', 'history', 'files', 'app', 'sync']);
 /** Restricts PTYs to ordinary CLI entry points, with arguments instead of shell interpolation. */
-function terminalArguments(kind, projectRoot, page, consoleOptOut = '--no-console') {
-    if (!['--no-console', '--no-dashboard'].includes(consoleOptOut)) throw new Error('Unknown console opt-out.');
-    if (kind === 'global') return ['dashboard', '--global'];
+function terminalArguments(kind, projectRoot, page) {
+    if (kind === 'global') return ['console', '--global'];
     if (kind === 'setup') return ['init', '--with-app'];
-    if (kind === 'init' && projectRoot === undefined) return ['init', consoleOptOut];
+    if (kind === 'init' && projectRoot === undefined) return ['init', '--no-console'];
     if (typeof projectRoot !== 'string' || !projectRoot || projectRoot.includes('\0')) throw new Error('Select a project first.');
-    if (kind === 'init') return ['init', '--path', projectRoot, consoleOptOut];
+    if (kind === 'init') return ['init', '--path', projectRoot, '--no-console'];
     // The same local administrator approval as the CLI-only installation (it explains the helper, then asks sudo).
     if (kind === 'keep-awake-helper') return ['keep-awake', '--install-helper', '--path', projectRoot];
-    if (kind !== 'dashboard') throw new Error('Unknown terminal operation.');
+    if (kind !== 'console') throw new Error('Unknown terminal operation.');
     if (page && !PAGES.has(page)) throw new Error('Unknown dashboard page.');
-    return ['dashboard', '--path', projectRoot, ...(page ? ['--view', page] : [])];
-}
-
-/** Selects the installed CLI's option from its read-only help, rather than assuming matching versions. */
-function consoleOptOutFromHelp(help) {
-    if (/(?:^|\s)--no-console(?:\s|$)/m.test(help)) return '--no-console';
-    if (/(?:^|\s)--no-dashboard(?:\s|$)/m.test(help)) return '--no-dashboard';
-    throw new Error('The installed CLI has no supported console opt-out. Repair the installation.');
+    return ['console', '--path', projectRoot, ...(page ? ['--view', page] : [])];
 }
 
 /** Bounds terminal dimensions before passing them to a native PTY. */
@@ -49,4 +41,4 @@ async function managedWindowsRuntime(localAppData, env) {
     }
 }
 
-module.exports = { PAGES, consoleOptOutFromHelp, terminalArguments, terminalSize, managedWindowsRuntime };
+module.exports = { PAGES, terminalArguments, terminalSize, managedWindowsRuntime };

@@ -5,7 +5,7 @@ import type { CommandContext } from './context.js';
  * arguments for the supported App installer shells (PowerShell on Windows, Git Bash, and POSIX shells).
  * @private CLI dashboard shortcut
  */
-export function projectPathCommand(command: 'console' | 'dashboard' | 'start' | 'status' | 'restart' | 'stop' | 'init', root: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+export function projectPathCommand(command: 'console' | 'start' | 'status' | 'restart' | 'stop' | 'init', root: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
     const powerShell = platform === 'win32' && !env.MSYSTEM;
     const quoted = "'" + root.replaceAll("'", powerShell ? "''" : "'\\''") + "'";
     return `ptbk ${command} --path ${quoted}`;

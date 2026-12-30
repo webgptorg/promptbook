@@ -8,7 +8,7 @@ The priority is faithful durable primary data, not an elaborate current dashboar
 
 ## Capture and storage
 
-Save structured usage records separately from readable harness output, video and other evidence in the same work's evidence area. Task records use `traces/<task-file-basename>/`, for example a versioned-schema `usage.jsonl`, with the existing occurrence/attempt boundaries. Chat-only and system work retain their own explicit source/work attribution; never invent a task merely to store usage. Capture task execution, chat, routing, discovery, teaching, repairs, retries and TEAM consultations, including failed/interrupted attempts where usage is available.
+Save structured usage records separately from readable harness output, video and other evidence in the same work's evidence area. Task records use `traces/<task-file-basename>/`, for example a versioned-schema `usage.jsonl`, with the existing occurrence/attempt boundaries. Chat-only and system work retain their own explicit source/work attribution; never invent a task merely to store usage. Capture task execution, chat, routing, discovery, teaching, repairs, retries and TURN TO consultations, including failed/interrupted attempts where usage is available.
 
 Retain available provider-native usage fields together with normalized values and provenance:
 

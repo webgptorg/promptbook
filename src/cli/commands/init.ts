@@ -1594,7 +1594,7 @@ export async function initializeProject(context: CommandContext, options: { proj
     const savedPolicy = configBefore ? { commit: setting<boolean>(configBefore, 'traces.isCommitted'), ignoreVideos: setting<boolean>(configBefore, 'traces.isVideoIgnored') } : undefined;
     const traceIgnore = await ensureTraceIgnoreRules(root, savedPolicy && configBefore?.interpreted.traces ? savedPolicy : tracePolicy);
     if (traceIgnore) createdPaths.push(traceIgnore);
-    // Default roles first: a missing Chatter's initial TEAM covers the completed role set. They are the useful
+    // Default roles first: a missing Chatter's initial TURN TO covers the completed role set. They are the useful
     // boilerplate of a blank start; a supplied intent gets relevant specialists from the ordinary first task instead
     // of sample roles. Existing user-owned agents are never touched.
     if (!state.intent || blankIntent(state.intent.segments)) for (const path of await ensureDefaultRoles(root, agentsDirectory)) createdPaths.push(path);
@@ -1981,7 +1981,7 @@ function renderInitSummary(context: CommandContext, input: { result: InitResult;
           : service?.kind === 'skipped'
             ? service.reason
             : 'not started (setup is incomplete)';
-    const commandFor = (command: 'console' | 'dashboard' | 'stop' | 'start' | 'init'): string => root && root !== canonicalPath(context.cwd) ? projectPathCommand(command, root, context.env) : `ptbk ${command}`;
+    const commandFor = (command: 'console' | 'stop' | 'start' | 'init'): string => root && root !== canonicalPath(context.cwd) ? projectPathCommand(command, root, context.env) : `ptbk ${command}`;
     const next: Array<[string, string]> = running
         ? [
               [commandFor('console'), 'watch and control the running agenda'],

@@ -4,7 +4,7 @@
 
 ## One shared append-only report
 
-Chatter is the project's **spokesperson**: the normal conversational gateway and brief author, not the manager of other agents. No Reporter role or privileged reporting worker is added. Its ordinary editable instructions, OPEN/Teacher learning and TEAM can improve vocabulary, priorities and usefulness for technical, accounting, publishing or other projects.
+Chatter is the project's **spokesperson**: the normal conversational gateway and brief author, not the manager of other agents. No Reporter role or privileged reporting worker is added. Its ordinary editable instructions, OPEN/Teacher learning and TURN TO can improve vocabulary, priorities and usefulness for technical, accounting, publishing or other projects.
 
 Store briefs in root **`report.book`**, a normal Chat Book declared **`CHAT Report`** with **`CHAT MEMBER @Chatter`** alone. This explicit exception uses a stable undated name and root location rather than conventional date-named `chats/` storage. It is a one-agent report feed, not self-consultation, a human thread, a task or a fourth Book kind.
 

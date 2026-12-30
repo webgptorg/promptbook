@@ -108,7 +108,7 @@ async function launch(action, root) {
     notice('');
     if (action === 'init') await openTerminal('init', root);
     else if (action === 'setup') await openTerminal('setup');
-    else if (action === 'console') await openTerminal(root ? 'dashboard' : 'global', root);
+    else if (action === 'console') await openTerminal(root ? 'console' : 'global', root);
     else if (action === 'keep-awake-helper' && root) await openTerminal(action, root);
     else { show('overview'); renderOverview(); }
 }

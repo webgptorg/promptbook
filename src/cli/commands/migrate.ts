@@ -2,6 +2,8 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { EXIT, PtbkError } from '../../common/errors.js';
 import { ensureDirectory, isPathInside, listDirectory, pathExists, sha256, toProjectRelative } from '../../common/fs.js';
+import { migrateBookTerminology } from '../../book/terminology-migration.js';
+import { parseBook } from '../../book/parse.js';
 import { convertLegacyBook } from '../../book/convert.js';
 import { renderCommitment } from '../../book/write.js';
 import { slugify } from '../../common/ids.js';
@@ -152,8 +154,13 @@ export default async function migrate(context: CommandContext): Promise<number> 
         const location = (['agents', 'tasks', 'chats'] as const).find((root) => isPathInside(index.rootPath(root), path));
         const conversion = convertLegacyBook(source, location);
         if (conversion.kind === 'blocked') blocked.push(`${relativePath}: ${conversion.reason}`);
-        if (conversion.kind !== 'converted') continue;
-        conversions.push({ path, hash: sha256(source), content: conversion.content, name: conversion.name, notes: conversion.notes });
+        if (conversion.kind === 'blocked') continue;
+        const base = conversion.kind === 'converted' ? conversion.content : source;
+        const content = migrateBookTerminology(base);
+        if (content === source) continue;
+        const notes = conversion.kind === 'converted' ? [...conversion.notes] : [];
+        if (content !== base) notes.push('migrated Book terminology');
+        conversions.push({ path, hash: sha256(source), content, name: parseBook(content).name, notes });
     }
     if (!planned.length && !conversions.length && !blocked.length) {
         terminal.write('Nothing to migrate: no Markdown task files and no Books in former syntax.\n');

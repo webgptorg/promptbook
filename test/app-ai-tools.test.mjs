@@ -4,7 +4,7 @@ import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { delimiter } from 'node:path';
 import { test } from 'node:test';
-import { ProjectAiTools } from '../dist/app/ai-tools.js';
+import { ProjectHarnessTools } from '../dist/app/ai-tools.js';
 import { EngineApi } from '../dist/app/api/engine-api.js';
 import { AccessStore } from '../dist/app/web/access.js';
 import { AiToolList } from '../dist/vendor/ai-tools.js';
@@ -46,7 +46,7 @@ async function fixture(t) {
         discard:async()=>{},signOut:async()=>{signedIn=false;},
         verify:(...args)=>verifier(...args),
     };
-    const tools = new ProjectAiTools(backend); t.after(()=>tools.stop());
+    const tools = new ProjectHarnessTools(backend); t.after(()=>tools.stop());
     const engine = new EngineApi({projectRoot:root,stateDirectory:root,engineId:()=> 'aaaaaaaaaaaaaaaaaaaaaaaaaa',hostname:()=> 'engine.example',dashboardUrl:()=>undefined,security:()=>undefined,ui:()=>({}),aiTools:tools});
     const call = async (path,method='GET',body,who=actor) => {
         const response=await engine.handle(new Request('https://engine.example/api/v1'+path,{method,...(body===undefined?{}:{headers:{'content-type':'application/json'},body:JSON.stringify(body)})}),who,access);
@@ -285,7 +285,7 @@ test('Agenda projects only enabled records, not installed host adapters; disabli
     await save([disabled,codex]);
     const agenda=new Agenda({project,env:fake.env,mode:'foreground',instanceId:'selected-fixture',cli:{},persistent:false});
     await agenda.refreshLive();
-    const backend=agenda.aiToolsBackend();
+    const backend=agenda.harnessToolsBackend();
     const targets=await backend.targets();
     const selected=targets.find(item=>item.plugin.id==='openai-codex');
     assert.equal(selected.tool.name,'primary');assert.equal(selected.configured,true);

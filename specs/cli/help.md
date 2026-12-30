@@ -10,7 +10,7 @@ Bare interactive `ptbk` checks the selected directory's initialization/verified 
 | --- | --- |
 | Not initialized | Initialize project (`ptbk init`) |
 | Initialized, with no active engine | Start project (`ptbk start`) |
-| Initialized, with an active engine | Open dashboard (`ptbk dashboard`) |
+| Initialized, with an active engine | Open dashboard (`ptbk console`) |
 
 If at least one project is registered, append **Open global dashboard** second, then direct **Open dashboard: <project>** shortcuts for projects initialized in the last rolling 24 hours (newest first, skipping the already focused project and missing project folders), then **Open help**. A shortcut selects its absolute project path and attaches only; it never starts a stopped service. Ordinary starts and restarts do not refresh the initialization date. Count known projects in any state, including stopped/paused, not only live engines or projects in CWD. With no known projects, omit the global item and keep Help second. The menu itself is read-only and uses the shared registry/discovery logic.
 

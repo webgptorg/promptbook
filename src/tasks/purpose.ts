@@ -3,12 +3,12 @@ import { appendCommitment } from '../book/edit.js';
 import { parseBook, type BookDiagnostic, type BookDocument } from '../book/parse.js';
 
 /**
- * Project-relative purpose of a task: CONTENT addresses what this project is about, SYSTEM is supporting/service work
+ * Project-relative purpose of a task: CONTENT addresses what this project is about, OPERATIONAL is supporting/service work
  * enabling it; absent means undefined. Presentation only: never a priority, permission or executor kind.
  *
  * @private task purpose
  */
-export type TaskPurpose = 'content' | 'system';
+export type TaskPurpose = 'content' | 'operational';
 
 /**
  * One written `TASK PURPOSE` value (`UNDEFINED` explicitly removes an earlier classification).
@@ -41,7 +41,7 @@ export function taskPurposeOf(document: BookDocument): { readonly purpose?: Task
         if ((TASK_PURPOSE_VALUES as readonly string[]).includes(value)) {
             purpose = value === 'UNDEFINED' ? undefined : (value.toLowerCase() as TaskPurpose);
         } else {
-            diagnostics.push({ line: commitment.startLine + 1, message: `TASK PURPOSE must be CONTENT, SYSTEM or UNDEFINED, not "${value}"; the earlier valid purpose stays effective.`, severity: 'warning' });
+            diagnostics.push({ line: commitment.startLine + 1, message: `TASK PURPOSE must be CONTENT, OPERATIONAL or UNDEFINED, not "${value}"; the earlier valid purpose stays effective.`, severity: 'warning' });
         }
     }
     return { purpose, diagnostics };
@@ -55,20 +55,20 @@ export function taskPurposeOf(document: BookDocument): { readonly purpose?: Task
  */
 export function appendTaskPurpose(source: string, purpose: TaskPurpose | undefined, reason?: string): string {
     if (taskPurposeOf(parseBook(source)).purpose === purpose) return source;
-    const value: PurposeValue = purpose === undefined ? 'UNDEFINED' : purpose === 'content' ? 'CONTENT' : 'SYSTEM';
+    const value: PurposeValue = purpose === undefined ? 'UNDEFINED' : purpose === 'content' ? 'CONTENT' : 'OPERATIONAL';
     const noted = reason?.trim() ? appendCommitment(source, 'TASK NOTE', reason.trim().replace(/\s*\n\s*/g, ' ')) : source;
     return appendCommitment(noted, `TASK PURPOSE ${value}`, '');
 }
 
 /**
- * Reads a purpose a person or agent supplied (`content`, `SYSTEM`, `undefined`, …); `null` when it is not one.
+ * Reads a purpose a person or agent supplied (`content`, `OPERATIONAL`, `undefined`, …); `null` when it is not one.
  *
  * @private task purpose
  */
 export function parseTaskPurpose(value: string): TaskPurpose | undefined | null {
     const normalized = value.trim().toUpperCase();
     if (normalized === 'CONTENT') return 'content';
-    if (normalized === 'SYSTEM') return 'system';
+    if (normalized === 'OPERATIONAL') return 'operational';
     if (normalized === 'UNDEFINED' || normalized === 'NONE' || normalized === '') return undefined;
     return null;
 }

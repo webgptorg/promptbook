@@ -51,7 +51,7 @@ import { walletHandlers } from './wallet.js';
 import { taskHandlers, taskKeyOf } from './tasks.js';
 import { tasksByWalletRequest } from '../../engine/task-waits.js';
 import type { UiLoader } from '../web/ui-loader.js';
-import type { ProjectAiTools, ManageHarnessRequest } from '../ai-tools.js';
+import type { ProjectHarnessTools, ManageHarnessRequest } from '../ai-tools.js';
 import { HARNESS_VARIANTS, THINKING_LEVELS } from '../../tools/model.js';
 import { isImagePath } from '../../ui/attachments.js';
 import type { ComposedSegment } from '../../ui/composer.js';
@@ -121,7 +121,7 @@ export type EngineApiDeps = {
     /** `GET /security` → `ui`: the served engine UI (a verified bundle, or the engine's own page) and its last check. */
     readonly ui: () => Record<string, unknown>;
     readonly updates?: Pick<UiLoader, 'checkNow' | 'revision' | 'servedVersion' | 'waitForChange' | 'available'>;
-    readonly aiTools?: ProjectAiTools;
+    readonly aiTools?: ProjectHarnessTools;
     readonly log?: (text: string, level: 'info' | 'warning' | 'error') => void;
 };
 
@@ -1192,7 +1192,7 @@ export class EngineApi {
         getProjectIntegrations: async () => ok(this.agenda.integrations.view()),
         manageProjectIntegrations: async ({ body, actor, access }) => {
             const request = body as ManageProjectIntegrationsBody;
-            const result = await access.commitAiToolManagement(actor, () => this.agenda.integrations.manage(request));
+            const result = await access.commitHarnessToolManagement(actor, () => this.agenda.integrations.manage(request));
             if (request.op !== 'test' && request.op !== 'preview') await access.recordAudit('settings.update', actor);
             return ok(result);
         },

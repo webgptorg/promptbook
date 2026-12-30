@@ -22,9 +22,9 @@ export type BookConversion =
 /**
  * Keyword spellings the former parser recognized, longest first (it matched known keywords as prefixes).
  */
-const FORMER_KEYWORDS: readonly string[] = COMMITMENTS.filter((definition) => definition.kind !== 'declaration' || definition.keyword === 'TASK')
+const FORMER_KEYWORDS: readonly string[] = ['TEAM', 'TASK PURPOSE SYSTEM', ...COMMITMENTS.filter((definition) => definition.kind !== 'declaration' || definition.keyword === 'TASK')
     .flatMap((definition) => [definition.keyword, ...definition.aliases])
-    .sort((a, b) => b.length - a.length);
+    ].sort((a, b) => b.length - a.length);
 
 /**
  * How the former parser read a line: a known keyword followed by whitespace or the end of the line.
@@ -43,6 +43,8 @@ function formerMatch(line: string): { keyword: string; content: string } | undef
  * Canonical keyword of a known spelling (alias resolved).
  */
 function canonicalKeyword(written: string): string {
+    if (written === 'TEAM') return 'TURN TO';
+    if (written === 'TASK PURPOSE SYSTEM') return 'TASK PURPOSE';
     return COMMITMENTS.find((definition) => definition.keyword === written || definition.aliases.includes(written))?.keyword ?? written;
 }
 
@@ -125,7 +127,7 @@ export function convertLegacyBook(source: string, location: LegacyLocation): Boo
             }
             const reread = matchCommitmentKeyword(line);
             if (reread && !reread.definition.unknown && reread.definition.keyword === keyword && reread.content === match.content) body.push(line);
-            else body.push(...renderCommitment(match.keyword, match.content));
+            else body.push(...renderCommitment(match.keyword === 'TEAM' ? 'TURN TO' : match.keyword === 'TASK PURPOSE SYSTEM' ? 'TASK PURPOSE OPERATIONAL' : match.keyword, match.content));
             continue;
         }
         if (introduction || section?.single) {
