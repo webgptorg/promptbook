@@ -9,7 +9,7 @@ import { projectAt } from '../dist/project/workspace.js';
 import { renderAgentInstructions } from '../dist/engine/prompt.js';
 import { initRepository, temporaryDirectory } from './helpers.mjs';
 
-const BOOK = (release, extra = '') => `AGENT External action impact\nFROM @Void\n\nNOTE Release ${release}, published 2026-11-01.\nLatest source: https://ptbk.io/book/external-action-impact.book\n\nRULE When evaluating an external action, use this methodology.\n\nKNOWLEDGE\n## What impact means\n\nImpact ${release} estimates the consequence if it succeeds.\n${extra}\n\nTEAM You may consult {Somebody Else}.\nMODEL harness=OPENAI_CODEX\n\nCLOSED\n`;
+const BOOK = (release, extra = '') => `AGENT External action impact\nFROM @Void\n\nNOTE Release ${release}, published 2026-11-01.\nLatest source: https://ptbk.io/book/external-action-impact.book\n\nRULE When evaluating an external action, use this methodology.\n\nKNOWLEDGE\n## What impact means\n\nImpact ${release} estimates the consequence if it succeeds.\n${extra}\n\nTURN TO You may consult {Somebody Else}.\nMODEL harness=OPENAI_CODEX\n\nCLOSED\n`;
 
 /**
  * A local stand-in for the public knowledge routes, counting every request and honoring conditional requests.
