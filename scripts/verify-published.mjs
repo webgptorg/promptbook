@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { compareVersions } from '../src/common/semver.ts';
 import { validateRelease } from './validate-release.mjs';
+import { verifyInstalledReadme } from './verify-installed-readme.mjs';
 
 /** Executes registry reads and installations without a shell. */
 const execute = promisify(execFile);
@@ -215,6 +216,7 @@ export async function verifyPublished(release, { exactOnly = false } = {}) {
         const installArguments = ['--ignore-scripts', '--no-audit', '--no-fund', '--tag=latest', ...registryArguments, exactOnly ? `ptbk@${release.version}` : 'ptbk'];
         const selector = exactOnly ? 'version-pinned' : 'default';
         await retryRegistryOperation(() => executeNpm(['install', ...installArguments], { cwd: local, timeout: 60_000 }), { description: 'local installation' });
+        await verifyInstalledReadme(local);
         const localExecutable = process.platform === 'win32' ? join(local, 'node_modules', 'ptbk', 'bin', 'ptbk.js') : join(local, 'node_modules', '.bin', 'ptbk');
         const installed = await execute(process.platform === 'win32' ? process.execPath : localExecutable, process.platform === 'win32' ? [localExecutable, '--version'] : ['--version'], { cwd: local, timeout: 15_000 });
         assert.equal(installed.stdout.trim(), release.version, `The ${selector} registry-installed local executable reports a different version.`);

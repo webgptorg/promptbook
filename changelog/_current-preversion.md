@@ -1,3 +1,5 @@
+- Refresh the GitHub and npm README with local setup, company deployment, a highlighted Book example and an explanation of how agents carry project context across tasks.
+
 - Add project-wide configurable decision autonomy with CLI/App setup, human-only reusable precedent, explicit supersession and agent review, and native External Activity Books with cross-references and independently preserved audit and recovery.
 
 - Extend the combined maintainer release to dispatch and verify the actual dashboard deployment at app.ptbk.io and signed UI publication for engines accessed over Relay. Reuse exact GitHub Actions run IDs on retries, require green App main CI, preserve signing and UI update policies, and report web failures independently of local engine/desktop updates.
