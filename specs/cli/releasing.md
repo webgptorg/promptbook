@@ -26,6 +26,18 @@ For an authorized release tag or manual dispatch in the official repository, val
 
 Successful publication means the tagged version, matching manifest/lockfile and distributable are validated, npm accepts the package with provenance, and bounded public-registry verification confirms the expected version, tarball integrity and default installation channel. Disposable local and global installs must report the released version. Verify unversioned installs for the default and version-pinned installs for an older publication that did not move latest. The same version's Windows installer and both macOS DMGs must also be built, verified and downloadable from its GitHub Release. Required check and publication jobs finish successfully and retain actionable diagnostics for failures.
 
+### Publish and update this development computer
+
+On Windows x64, with the ordinary per-user desktop already installed, run:
+
+```sh
+npm run release:prerelease:local
+```
+
+This pulls, installs dependencies, bumps and pushes the prerelease using the ordinary version hooks, waits for npm publication and the existing safe local engine updates, then waits for the matching Windows installer and SHA-256 on GitHub Releases. The desktop embeds the same App main bundle captured during the release build. The command verifies the downloaded installer, closes only the installed Electron client using its existing client-only quit command, installs without opening project setup, verifies the packaged desktop, managed launcher and desktop runtime versions, and reopens the client if it was previously running. It never force-stops engines, changes project update policies or downgrades a newer component. This is an explicit maintainer operation, not a change to the application’s background update policy.
+
+If publication or the desktop update fails after the version has been bumped, retry `npm run release:update-local:all` from that version checkout without bumping again. The existing `npm run release:update-local` still updates just the engine. Automatic native desktop installation is limited to Windows x64 using the standard per-user installation; macOS continues to use the documented DMG upgrade procedure. Browser App UI staging is independent of this native desktop build.
+
 ### Additional Windows release artifact
 
 Automatically produce the [Windows installer](windows-installer.md) as an additional output of the ordinary versioned release build, alongside the existing package publication. Every newly published version receives it, including published prereleases with their corresponding release/channel labelling. Preserve existing npm distribution, provenance, validation and channel behavior; the installer neither replaces those outputs nor promotes a prerelease to stable. No separate manual packaging/upload step or second version source is allowed.

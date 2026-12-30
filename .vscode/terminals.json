@@ -1070,6 +1070,13 @@
             "focus": false
         },
         {
+            "name": "🔼🧪 Release pre-release + update engine and desktop (Windows) (💤)(💸)(⏳)",
+            "command": "npm run release:prerelease:local",
+            "execute": false,
+            "onlySingle": false,
+            "focus": false
+        },
+        {
             "name": "🔼🧪 Release pre-release version (ignore pre-checks) (💸)(⏳)",
             "command": "git pull --no-rebase --no-edit && npm ci && npm version prerelease --ignore-scripts && npm run postversion",
             "execute": true,

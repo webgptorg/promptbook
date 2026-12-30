@@ -42,6 +42,8 @@
         "release:publish": "node scripts/publish.mjs",
         "release:verify": "node scripts/verify-published.mjs",
         "release:update-local": "node scripts/update-local-engines.mjs",
+        "release:update-local:all": "npm run release:update-local && node scripts/update-local-desktop.mjs",
+        "release:prerelease:local": "git pull --no-rebase --no-edit && npm ci && npm version prerelease && npm run release:update-local:all",
         "release:patch": "npm version patch",
         "release:minor": "npm version minor",
         "release:major": "npm version major",
