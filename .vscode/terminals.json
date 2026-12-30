@@ -1070,7 +1070,7 @@
             "focus": false
         },
         {
-            "name": "🔼🧪 Release pre-release + update engine and desktop (Windows) (💤)(💸)(⏳)",
+            "name": "🔼🧪 Release pre-release + update engine, desktop and web App (Windows) (💤)(💸)(⏳)",
             "command": "npm run release:prerelease:local",
             "execute": false,
             "onlySingle": false,
