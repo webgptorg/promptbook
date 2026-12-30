@@ -63,3 +63,5 @@ Show the Promptbook logo and license acceptance before installation. Create `Pro
 ## Unattended installer verification
 
 For reproducible Windows checks, `/PrepareOnly=yes` suppresses opening the desktop application after verifying and installing the selected software. It composes with Inno Setup’s standard silent and component switches and retains nonzero incomplete outcomes.
+
+For the explicit maintainer release-and-update command, silent setup also accepts `/AllowPtbkReplacement=yes` after the caller has checked that no newer desktop or managed CLI is installed. It allows selecting the released CLI in the versioned per-user store without an interactive version-change dialog. Ordinary setup and silent setup without this flag retain their existing confirmation behavior. `/PrepareOnly=yes` still prevents opening project setup or the desktop.

@@ -1,4 +1,8 @@
-- Replace the CLI opt-out `--no-dashboard` with `--no-console` for init, start and restart. The old flag is no longer accepted; automatic console handoff and all other controls stay the same.
+- Standardize glossary terminology across Engine and App: CLI `console` and `--no-console` replace the old command and flag without aliases; migrate Book `TEAM` to `TURN TO` and `TASK PURPOSE SYSTEM` to `TASK PURPOSE OPERATIONAL`; distinguish Tool, Harness Tool, Browser Tool, Built-in/Core/Specialist Agents, Billable Agents, Content/Operational/Engine-owned Tasks, External Activity and Trace. Preserve v1 wire compatibility and user controls.
+
+- Extend the combined maintainer release to dispatch and verify the actual dashboard deployment at app.ptbk.io and signed UI publication for engines accessed over Relay. Reuse exact GitHub Actions run IDs on retries, require green App main CI, preserve signing and UI update policies, and report web failures independently of local engine/desktop updates.
+
+- Add a Windows maintainer command and VS Code release terminal to publish a prerelease, safely update local engines, wait for the matching verified desktop installer, and update the installed native client and its managed CLI without downgrading or force-stopping project engines.
 
 - Document the approved headless browser audio routing behavior and add a real-browser compatibility probe for silent host output and independent per-tab capture. No production audio behavior changes in this spike.
 
@@ -999,7 +1003,3 @@
 
 - Release the macOS and Windows desktop installers again: the desktop UI build reads the now public `webgptorg/app` without the personal `PROMPTBOOK_APP_READ_TOKEN`, whose expiry failed every release from 0.120.0-22 to 0.120.0-32.
 - Add the capability-gated project Browser page: private manual tabs in enabled browser profiles, public HTTPS navigation checks, existing live clipboard transport, and explicit exact-origin Wallet fill/save actions. These navigation checks are not a network sandbox.
-
-- Align product terms with the Promptbook glossary: Project Console (`ptbk console`, retaining `ptbk dashboard`), Harnesses, operational work, external activity. Existing commands, Book sources, wire identifiers and behavior remain supported.
-
-- Standardize product terminology: CLI `console` / `--no-console` (no legacy aliases), Book `TURN TO` and `TASK PURPOSE OPERATIONAL` with versioned migration, and compatible App contract mapping.
