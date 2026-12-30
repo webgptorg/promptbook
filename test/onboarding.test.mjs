@@ -166,8 +166,11 @@ test('temporary provider restrictions settle onboarding without a sign-in or ski
         assert.equal(session.state().activity.find(item => item.id === 'openai-codex-check').availability.kind, kind);
         await session.answer(answer(session.state(), { kind: 'text', text: 'Deferred project', fileIds: [] }));
         await session.answer(answer(session.state(), { kind: 'text', text: 'deferred-project', fileIds: [] }));
+        assert.deepEqual(session.state().prompt.initial, ['balanced']);
+        await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['balanced'] }));
         await session.answer(answer(session.state(), { kind: 'confirm', confirmed: true }));
         saved = await confirmed.promise;
+        assert.equal(saved.autonomy, 'balanced');
         assert.deepEqual(saved.harnesses, ['openai-codex']);
         assert.equal(saved.deferredHarnesses['openai-codex'].availability.kind, kind);
     }
@@ -214,6 +217,8 @@ test('Codex can finish while the first tool is still being checked; skipping its
 
     await session.answer(answer(session.state(), { kind: 'text', text: 'Skip test', fileIds: [] }));
     await session.answer(answer(session.state(), { kind: 'text', text: 'skip-test', fileIds: [] }));
+    assert.equal(session.state().prompt.title, 'Decision autonomy');
+    await session.answer(answer(session.state(), { kind: 'choice', choiceIds: ['balanced'] }));
     assert.deepEqual(session.state().prompt.details.slice(2, 4), [
         { label: 'AI tools', text: 'OpenAI Codex' }, { label: 'Skipped AI tools', text: 'Qwen Code' },
     ]);
@@ -587,6 +592,8 @@ test('the daemon waits without a project, restores a draft, then publishes one a
     const name = await state(second);
     await second.request('onboarding-answer', answer(name, { kind: 'text', text: 'Project result', fileIds: [] }));
     await second.request('onboarding-answer', answer(await state(second), { kind: 'text', text: 'project-result', fileIds: [] }));
+    assert.deepEqual((await state(second)).prompt.initial, ['balanced']);
+    await second.request('onboarding-answer', answer(await state(second), { kind: 'choice', choiceIds: ['balanced'] }));
     await assert.rejects(stat(root), { code: 'ENOENT' });
     await second.request('onboarding-answer', answer(await state(second), { kind: 'confirm', confirmed: true }));
     await waitFor(async () => {
@@ -611,6 +618,7 @@ test('the daemon waits without a project, restores a draft, then publishes one a
     assert.equal(starterTasks.length, 1);
     const initialConfig = JSON.parse(await git(root, ['show', `${firstCommit}:ptbk.json`]));
     assert.equal(initialConfig.language, 'fr');
+    assert.equal(initialConfig.decisionAutonomy.mode, 'BALANCED');
     const initialTask = await git(root, ['show', `${firstCommit}:${starterTasks[0]}`]);
     assert.match(initialTask, /^TASK Préparer le projet selon le cahier des charges initial — /m);
     assert.match(initialTask, /^TASK AGENT @Expert$/m);
@@ -878,6 +886,8 @@ test('a selected API key survives engine restart and reaches the ignored .env an
     client = (await run()).lookup.client;
     await send({ kind: 'text', text: 'API project', fileIds: [] });
     await send({ kind: 'text', text: 'api-project', fileIds: [] });
+    assert.deepEqual((await view()).onboarding.prompt.initial, ['balanced']);
+    await send({ kind: 'choice', choiceIds: ['autonomous'] });
     await send({ kind: 'confirm', confirmed: true });
     await waitFor(async () => {
         const saved = await readOnboarding(project);
@@ -885,6 +895,7 @@ test('a selected API key survives engine restart and reaches the ignored .env an
         return saved.step === 'done';
     }, { timeoutMs: 25_000 });
     const config = JSON.parse(await readFile(finalProject.configPath, 'utf8'));
+    assert.equal(config.decisionAutonomy.mode, 'AUTONOMOUS');
     assert.deepEqual(config.tools.find(({ variant: tool }) => tool === variant.variant), {
         type: 'HARNESS', variant: 'QWEN_CODE', name: 'qwen-code', isEnabled: true, authentication: 'API_KEY',
         apiKey: '${{ env.PTBK_QWEN_CODE_API_KEY }}', baseUrl: variant.setupApiKey.baseUrl,
