@@ -18,7 +18,7 @@
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
     "node-pty": "1.1.0",
-    "ws": "8.23.1"
+    "ws": "8.23.4"
   },
   "devDependencies": {
     "electron": "45.2.1",

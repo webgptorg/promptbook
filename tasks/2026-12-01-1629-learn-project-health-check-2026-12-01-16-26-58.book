@@ -6,5 +6,5 @@ TASK PARENT {Project health check — 2026-12-01 16:26:58}
 TASK ORIGIN learning from {Project health check — 2026-12-01 16:26:58} by @Fixer
 TASK NOTE Evidence: traces/2026-12-01-1626-project-health-check/harness.log
 TASK NOTE Router: Reviews the project's maintenance agent to improve supporting operation.
-TASK PURPOSE SYSTEM
+TASK PURPOSE OPERATIONAL
 TASK DONE 2026-12-01T16:31:38+01:00

@@ -5,7 +5,7 @@ GOAL Compare immutable release source with preceding published version 0.119.0-4
 GOAL Use the owner-selected personal channel Pavol Hejný, UCH76EQk6XKI6WF7k_Pdh2GA (@ptbkio), verifying the stable ID before upload. Claim version files and recheck all task Books, status.md, external-action records and that channel's Studio content including draft/private/unlisted uploads. Recover any existing partial attempt; never upload a confirmed video again. Log remote mutations with begin_external_action immediately before and record_external_action immediately after. Verify the public watch page and Studio, then save exact version/revision, video ID, canonical URL, stable channel ID, visibility and observed processing/publication state. An uploaded draft is not publication. Keep 0.119.0-45 with the original Expert task; it is already published at https://www.youtube.com/watch?v=lMl8T_zR2hs and must never be uploaded again. Add project changes to changelog/_current-preversion.md, run npm run check, and leave commits/completion stamps to the engine.
 TASK AGENT {Release Video}
 MODEL harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official
-TASK PURPOSE SYSTEM
+TASK PURPOSE OPERATIONAL
 LINK {Release Video}
 LINK {Discover published versions for release videos — 2026-11-01 02:55:33}
 LINK {Create a release video agent and publish YouTube videos from version 0.119.0-45 — 2026-11-01 02:25:03}

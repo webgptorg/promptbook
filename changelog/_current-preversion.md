@@ -1,3 +1,5 @@
+- Refresh the GitHub and npm README with local setup, company deployment, a highlighted Book example and an explanation of how agents carry project context across tasks.
+
 - Add an opt-in administrator-managed Windows Service deployment for an initialized persistent project, with boot startup, one supervisor, and conservative pause/stop recovery. Desktop sign-in startup stays unchanged.
 
 - Add project-wide configurable decision autonomy with CLI/App setup, human-only reusable precedent, explicit supersession and agent review, and native External Activity Books with cross-references and independently preserved audit and recovery.

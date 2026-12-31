@@ -7,7 +7,7 @@ MODEL harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official
 TASK REPEAT 1h
 TASK AFTER 2026-11-01T04:00:00+01:00
 TASK PRIORITY 1
-TASK PURPOSE SYSTEM
+TASK PURPOSE OPERATIONAL
 LINK {Release Video}
 LINK {Create a release video agent and publish YouTube videos from version 0.119.0-45 — 2026-11-01 02:25:03}
 LINK {Chatter: After each version, publish a video on my personal YouTube a — 2026-11-01 02:24:36}

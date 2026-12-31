@@ -72,5 +72,5 @@ TASK NOTE Full node bin/ptbk.js lint --json passes with zero errors and 85 warni
 TASK NOTE The two other warnings are the engine-managed configuration migration from 0.119.0-131 to 0.119.0-132 and a historical LINK at chats/2026-10-25-1652-router-asks-how-should-i-continue-retrying-runs.book:5 to the removed 2026-10-25 14:03:18 routing task. That chat already records the removal and resolves its question on 2026-11-01. Impact: navigation to that historical task is unavailable; LINK does not schedule current work. Confidence: high. Preserve the historical reference rather than inventing a replacement, and leave the version migration to the engine.
 TASK NOTE Required npm run check passes (typechecking only under the current package.json). Broader tests and packaging were not run for this diagnosis-only change.
 TASK NOTE This check maintains this project's operating Books rather than implementing the Promptbook product, so its purpose is supporting system work.
-TASK PURPOSE SYSTEM
+TASK PURPOSE OPERATIONAL
 TASK DONE 2026-11-23T14:23:43+01:00

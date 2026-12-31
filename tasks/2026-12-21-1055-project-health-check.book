@@ -71,6 +71,6 @@ Recent failed tasks (context):
 - {Reconcile core agent template updates (Chatter) — 2026-12-12 15:26:18}: Fixer reported the task as blocked: The release-video task still owns changelog/_current-preversion.md; the fresh claim timed out, preventing the mandatory entry.
 - {Reconcile core agent template updates (Chatter) — 2026-12-12 15:26:18}: Fixer reported the task as blocked: The release-video task holds changelog/_current-preversion.md; two claim attempts timed out, preventing the required entry.
 TASK AGENT @Fixer
-TASK PURPOSE SYSTEM
+TASK PURPOSE OPERATIONAL
 TASK ORIGIN maintenance: project health
 TASK DONE 2026-12-21T10:57:37+01:00

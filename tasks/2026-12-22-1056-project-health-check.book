@@ -71,5 +71,5 @@ Recent failed tasks (context):
 - {Goal enquiry: Pavol — 2026-12-21 17:28:33}: Pavol reported the task as blocked: Could not acquire changelog/_current-preversion.md to add the required entry.
 - {Goal enquiry: Spec-keeper — 2026-12-21 17:11:14}: Spec-keeper reported the task as blocked: The changelog file claim has not returned, so editing it is not authorized yet.
 TASK AGENT @Fixer
-TASK PURPOSE SYSTEM
+TASK PURPOSE OPERATIONAL
 TASK ORIGIN maintenance: project health
