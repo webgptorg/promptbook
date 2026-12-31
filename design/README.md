@@ -25,6 +25,10 @@ and body use the golden ratio, and the diagonal feet have half the body edge
 length. See the brand guide for usage, printable PDFs and raster exports.
 [English guide](https://www.ptbk.io/en/branding) · [Czech guide](https://www.ptbk.io/cs/branding)
 
+## README artwork
+
+The [receipt illustration](readme/receipt-keeper.png) and the [GitHub social preview](readme/github-social-preview.png) use the same scene. The [highlighted Book example](readme/receipts.png) and the copyable block in the root README share [one source](readme/receipts.book). Update them together when the example changes.
+
 ## macOS installer
 
 Export the [DMG background](brand/macos-dmg-background.svg) at 600 × 380 and
