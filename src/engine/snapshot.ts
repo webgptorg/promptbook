@@ -175,7 +175,7 @@ export type QueueItemView = {
     /** `engine`: an engine-owned task without a project Book; source-backed ordinary when absent. */
     readonly kind?: 'ordinary' | 'engine';
     /** Effective project-relative purpose (presentation only). */
-    readonly purpose?: 'content' | 'system';
+    readonly purpose?: 'content' | 'operational';
     /** The actual executor of an engine-owned task. */
     readonly executor?: string;
     /** For a task awaiting the user: the chat holding its question. */

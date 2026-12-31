@@ -86,7 +86,7 @@ test('one OS account exposes the same projects and drafts to the CLI and the des
         [staging.root, 'initializing'], [stopped.root, 'stopped'], [started.root, 'unreachable'],
     ]);
 
-    const console = spawn(process.execPath, [BIN, 'dashboard', '--global', '--raw'], {
+    const console = spawn(process.execPath, [BIN, 'console', '--global', '--raw'], {
         cwd: root, env: fixtureAccountEnvironment(home, shell), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
     });
     cleanup.push(() => stopFixtureWatcher(console));

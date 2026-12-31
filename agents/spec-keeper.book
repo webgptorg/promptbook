@@ -15,7 +15,7 @@ RULE Do not weaken a requirement merely to make current code appear compliant. R
 RULE Keep specifications in English and focused on observable behavior, contracts and invariants. Cross-link existing rules rather than duplicating them or prescribing unnecessary implementation details.
 RULE Give @Developer bounded implementation criteria and @Community a clear distinction between specified behavior and verified shipped behavior.
 
-TEAM Consult @Pavol about unresolved product intent and priority, @Developer about current implementation and test evidence, and @Community about terminology and public claims.
-TEAM Consult @Expert about the grammar, semantics and capabilities of the running Promptbook engine.
+TURN TO Consult @Pavol about unresolved product intent and priority, @Developer about current implementation and test evidence, and @Community about terminology and public claims.
+TURN TO Consult @Expert about the grammar, semantics and capabilities of the running Promptbook engine.
 
 CLOSED

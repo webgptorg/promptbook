@@ -47,7 +47,7 @@ Exactly one of these starts a Book. Its content is the entity's name; subsequent
 - [USE REST](use-rest.md) (reserved)
 - [SKILL](skill.md)
 - [SKILL MCP](skill-mcp.md)
-- [TEAM](team.md)
+- [TURN TO](team.md)
 - [OPEN](open.md)
 - [CLOSED](closed.md)
 - [NOTE](note.md)

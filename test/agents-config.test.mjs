@@ -117,7 +117,7 @@ test('inheritance: implicit Adam, FROM chains, Expert foundation, cycles and FRO
     await files(root, {
         'agents/.core/adam.book': 'AGENT Adam\nFROM Void\nRULE Be careful.\n',
         'agents/.core/teacher.book': 'AGENT Teacher\nFROM Expert\nRULE Teach.\n',
-        'agents/dev.book': 'AGENT Developer\nRULE Write tests.\nTEAM Ask @Lawyer and {Missing One}.\n',
+        'agents/dev.book': 'AGENT Developer\nRULE Write tests.\nTURN TO Ask @Lawyer and {Missing One}.\n',
         'agents/senior.book': 'AGENT Senior\nFROM @Developer\nRULE Review.\nDELETE RULE Write tests.\n',
         'agents/loop-a.book': 'AGENT Loop Alpha\nFROM {Loop Beta}\n',
         'agents/loop-b.book': 'AGENT Loop Beta\nFROM {Loop Alpha}\n',
@@ -473,10 +473,10 @@ test('reference examples: @ and brace forms everywhere, normalized names, built-
         '.gitignore': 'node_modules/\n',
         'agents/.core/adam.book': 'AGENT Adam\n\nFROM @Void\n\nRULE Never claim work you did not verify, and report blockers honestly.\nRULE …\nCLOSED\n',
         'agents/.core/teacher.book': 'AGENT Teacher\n\nFROM @Expert\n\nRULE …\nCLOSED\n',
-        'agents/developer.book': 'AGENT Developer\n\nNOTE This is not needed because its implicitly FROM @Adam\n\nTEAM When you need to write `book` language consult with @Expert\nRULE …\nCLOSED\n',
+        'agents/developer.book': 'AGENT Developer\n\nNOTE This is not needed because its implicitly FROM @Adam\n\nTURN TO When you need to write `book` language consult with @Expert\nRULE …\nCLOSED\n',
         'agents/frontend-developer.book': 'AGENT Frontend Developer\n\nFROM @Developer\nKNOWLEDGE …\nCLOSED\n',
-        'agents/ux-designer.book': 'AGENT Ux Designer\n\nTEAM When you need to write `book` language consult with @Expert, to do the frontend tasks consult with {Frontend Developer}\nKNOWLEDGE …\nCLOSED\n',
-        'agents/template-writer.book': 'AGENT Template Writer\n\nTEAM Fill {{Frontend Developer}} placeholders yourself; ask @Expert about syntax.\nCLOSED\n',
+        'agents/ux-designer.book': 'AGENT Ux Designer\n\nTURN TO When you need to write `book` language consult with @Expert, to do the frontend tasks consult with {Frontend Developer}\nKNOWLEDGE …\nCLOSED\n',
+        'agents/template-writer.book': 'AGENT Template Writer\n\nTURN TO Fill {{Frontend Developer}} placeholders yourself; ask @Expert about syntax.\nCLOSED\n',
         'tasks/frontend-developer.book': 'TASK Frontend Developer\n',
         'docs/frontend-copy.book': 'AGENT Frontend Developer\nRULE shadowed by agents/\n',
         'node_modules/pkg/frontend.book': 'AGENT Frontend Developer\nRULE shadowed twice\n',
@@ -499,7 +499,7 @@ test('reference examples: @ and brace forms everywhere, normalized names, built-
     assert.deepEqual((await resolveEffectiveAgent(catalog, '{Frontend Developer}')).chain, ['Frontend Developer', 'Developer', 'Adam']);
     const designer = await resolveEffectiveAgent(catalog, '{UX Designer}');
     assert.deepEqual(teamReferences(designer), ['@Expert', '{Frontend Developer}']);
-    assert.deepEqual(teamReferences(await resolveEffectiveAgent(catalog, '{Template Writer}')), ['@Expert'], 'double-brace text in TEAM is not a teammate');
+    assert.deepEqual(teamReferences(await resolveEffectiveAgent(catalog, '{Template Writer}')), ['@Expert'], 'double-brace text in TURN TO is not a teammate');
     assert.equal(designer.learning.open, false);
     assert.equal((await catalog.resolve('{Design System Keeper}')).definition.tier, 4, 'Git-ignored content is the last tier');
     assert.deepEqual((await validateAgents(catalog)).filter((diagnostic) => diagnostic.severity === 'error'), []);

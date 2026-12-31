@@ -144,7 +144,7 @@ async function runtimeEndpointField(terminal: TerminalProfile, frame: WizardFram
  * @private dashboard tool forms
  */
 export async function addToolForm(terminal: TerminalProfile): Promise<ToolForm | undefined> {
-    const frame: WizardFrame = { title: 'ptbk dashboard', step: 'Add a tool' };
+    const frame: WizardFrame = { title: 'ptbk console', step: 'Add a tool' };
     try {
         const type = answer(
             await selectOne(terminal, {
@@ -212,7 +212,7 @@ async function endpointField(terminal: TerminalProfile, frame: WizardFrame, item
  * @private dashboard tool forms
  */
 export async function modifyToolForm(terminal: TerminalProfile, item: ToolView): Promise<ToolForm | undefined> {
-    const frame: WizardFrame = { title: 'ptbk dashboard', step: `Modify ${item.name}` };
+    const frame: WizardFrame = { title: 'ptbk console', step: `Modify ${item.name}` };
     const fields = item.fields ?? {};
     const plugin = item.type === 'HARNESS' ? pluginOf(item.variant) : undefined;
     try {

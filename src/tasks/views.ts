@@ -46,7 +46,7 @@ export type TaskInventoryItem = {
     readonly core?: boolean;
     /** The actual executor of an engine-owned task (its engine implementation), shown instead of an agent. */
     readonly executor?: string;
-    /** The durable definition this item's run belongs to when the title names one run (a system task's engine definition). */
+    /** The durable definition this item's run belongs to when the title names one run (a engine-owned task's definition). */
     readonly definition?: string;
     /** Which retry the pending run is after consecutive failed runs of the definition (absent for a first attempt). */
     readonly retry?: number;
@@ -279,23 +279,23 @@ export function taskFilterChoices(items: readonly TaskInventoryItem[]): TaskFilt
         readiness: [...new Set(items.map((item) => item.readiness))].sort(),
         agents: [...agents.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, agent]) => agent),
         kinds: (['ordinary', 'engine'] as const).filter((kind) => kinds.has(kind)),
-        purposes: (['content', 'system', 'undefined'] as const).filter((purpose) => purposes.has(purpose)),
+        purposes: (['content', 'operational', 'undefined'] as const).filter((purpose) => purposes.has(purpose)),
     };
 }
 
 /**
- * Whether a task belongs to the muted supporting-work group: system-purpose work (engine-owned maintenance or an
+ * Whether a task belongs to the muted supporting-work group: operational-purpose work (engine-owned maintenance or an
  * agent's technical work alike), unless a genuine human request is pending on it, which stays conspicuous.
  *
  * @private task views
  */
 export function isSupportingWork(item: TaskInventoryItem): boolean {
-    return item.purpose === 'system' && item.readiness !== 'awaiting-user';
+    return item.purpose === 'operational' && item.readiness !== 'awaiting-user';
 }
 
 /**
  * The default presentation of an ordered inventory: content and unclassified work keep their order, supporting
- * system work follows as a lower group that is collapsed unless the viewer shows it (or filters by purpose).
+ * operational work follows as a lower group that is collapsed unless the viewer shows it (or filters by purpose).
  * Presentation only: scheduling, priorities and prerequisites are untouched.
  *
  * @private task views

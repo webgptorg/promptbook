@@ -57,7 +57,7 @@ async function ensureReady(context: CommandContext, project: Project, overrides:
     const result = await initializeProject(context, { projectRoot: project.root, fromStart: true });
     if (result.project && result.newlyInitialized) {
         const known = await ensureKnownProject(result.project, context.env, true);
-        if (known.problem) terminal.write(`${terminal.style.warning('Note:')} the project could not be registered for \`ptbk dashboard --global\`: ${known.problem}\n`);
+        if (known.problem) terminal.write(`${terminal.style.warning('Note:')} the project could not be registered for \`ptbk console --global\`: ${known.problem}\n`);
     }
     if (result.outcome !== 'ready') return false;
     settings = await loadSettings(project, { env: context.env, cli: overrides, cliHarnesses, cliBrowser });
@@ -145,7 +145,7 @@ async function runForeground(context: CommandContext, project: Project, override
  */
 function handoffLine(context: CommandContext, title: string, message: string): void {
     const { style } = context.terminal;
-    context.terminal.write(`${style.bold(style.success(title))} ${message} ${style.muted('Opening the dashboard (leaving it keeps the service running)…')}\n`);
+    context.terminal.write(`${style.bold(style.success(title))} ${message} ${style.muted('Opening the Project Console (leaving it keeps the service running)…')}\n`);
 }
 
 /**
@@ -167,7 +167,7 @@ export default async function start(context: CommandContext): Promise<number> {
     const existing = await lookupService(project);
     if (existing.state === 'running') {
         await automaticOwnerSetup(context, project);
-        const ignored = [...context.explicit].filter((name) => !['path', 'raw', 'no-ui', 'interactive', 'non-interactive', 'terminal-title', 'daemon', 'dashboard', 'saved-launch', 'paused', 'open'].includes(name));
+        const ignored = [...context.explicit].filter((name) => !['path', 'raw', 'no-ui', 'interactive', 'non-interactive', 'terminal-title', 'daemon', 'console', 'saved-launch', 'paused', 'open'].includes(name));
         // A paused start only applies to an absent engine: the live owner keeps its state.
         const pausedNote = flag(context, 'paused') ? `; --paused applies only when no service runs, so its ${existing.record.mode} state was kept (\`ptbk pause\` pauses it)` : '';
         if (wantsDashboardHandoff(context)) {
@@ -183,7 +183,7 @@ export default async function start(context: CommandContext): Promise<number> {
                 message: `The ${snapshot.service.mode} service (PID ${snapshot.service.pid}) keeps its configuration${pausedNote}${ignored.length ? `; the new options (${ignored.map((name) => `--${name}`).join(', ')}) were not applied — use \`ptbk restart\`` : ''}.`,
                 tone: 'accent',
             },
-            next: ['ptbk dashboard', 'ptbk stop', 'ptbk restart'],
+            next: ['ptbk console', 'ptbk stop', 'ptbk restart'],
         });
         return EXIT.success;
     }
@@ -214,7 +214,7 @@ export default async function start(context: CommandContext): Promise<number> {
     await renderServiceResult(context, snapshot, {
         client: result.lookup.client,
         outcome: { title, message, tone: pausedStart ? 'accent' : 'success' },
-        next: pausedStart ? ['ptbk resume', 'ptbk dashboard', 'ptbk stop'] : ['ptbk dashboard', 'ptbk show', 'ptbk stop'],
+        next: pausedStart ? ['ptbk resume', 'ptbk console', 'ptbk stop'] : ['ptbk console', 'ptbk show', 'ptbk stop'],
     });
     return EXIT.success;
 }

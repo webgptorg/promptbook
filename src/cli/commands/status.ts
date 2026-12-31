@@ -18,7 +18,7 @@ export default async function status(context: CommandContext): Promise<number> {
     if (lookup.state === 'running') {
         if (!lookup.engine.compatible) return await delegateToEngine(project, lookup, context.argv, context.cwd, context.env);
         const snapshot = await lookup.client.request<ServiceSnapshot>('snapshot');
-        await renderServiceResult(context, snapshot, { client: lookup.client, next: snapshot.service.mode === 'daemon' ? ['ptbk dashboard', 'ptbk stop'] : ['ptbk dashboard'] });
+        await renderServiceResult(context, snapshot, { client: lookup.client, next: snapshot.service.mode === 'daemon' ? ['ptbk console', 'ptbk stop'] : ['ptbk console'] });
         return EXIT.success;
     }
     const snapshot = await stoppedSnapshot(project);

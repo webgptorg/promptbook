@@ -69,7 +69,7 @@ test('the bundled App opens real local projects, writes through the same API and
     // Each fixture stops its own engine before removing its folder. A stop hook here would run after that removal
     // (t.after hooks run in registration order) and fail to spawn in the deleted directory.
     const start = async (project) => {
-        const result = await ptbk(['start', '--paused', '--no-server', '--no-dashboard', '--no-persist', '--raw'], { cwd: project, env });
+        const result = await ptbk(['start', '--paused', '--no-server', '--no-console', '--no-persist', '--raw'], { cwd: project, env });
         assert.equal(result.code, 0, result.output);
     };
     await start(first.project);

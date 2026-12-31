@@ -528,7 +528,7 @@ ipcMain.handle('desktop:terminal', async (event, options) => {
     await ready;
     if (entry.terminals.size >= 8) throw new Error('Close an existing terminal before opening another.');
     const args = terminalArguments(options.kind, options.root, options.page);
-    if (options.kind === 'dashboard') {
+    if (options.kind === 'console') {
         const host = await controller('observe');
         if (!host.rows.some((row) => row.projectRoot === options.root && row.status === 'live')) throw new Error('The selected project has no verified running engine.');
     }

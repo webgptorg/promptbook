@@ -272,7 +272,7 @@ async function install(installation: RuntimeInstallation, env: NodeJS.ProcessEnv
 
 /**
  * Capability checks whose failure means the connection is not ready for agent work: tasks need tool calls, chats and
- * consultations need an enforceable read-only mode, and both reach TEAM, chat actions and browser tools through the
+ * consultations need an enforceable read-only mode, and both reach TURN TO, chat actions and browser tools through the
  * Promptbook MCP bridge (a failed continuation is reported but does not block; an unknown outcome never blocks).
  */
 const READINESS_CAPABILITIES: readonly string[] = ['scratch-file', 'read-only', 'mcp'];

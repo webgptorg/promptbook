@@ -1,8 +1,8 @@
-# Scoped TEAM consultations
+# Scoped TURN TO consultations
 
-[Main specification](../_main.md) · [TEAM commitment](../book-language/commitments/team.md) · [Chats](chats.md)
+[Main specification](../_main.md) · [TURN TO commitment](../book-language/commitments/team.md) · [Chats](chats.md)
 
-TEAM describes in ordinary language whom an agent may consult and when. It is neither inheritance nor a reporting hierarchy. A may consult B and vice versa. An advisor uses its own instructions without creating an independent executing task or gaining authority beyond the originating work/conversation.
+TURN TO describes in ordinary language whom an agent may consult and when. It is neither inheritance nor a reporting hierarchy. A may consult B and vice versa. An advisor uses its own instructions without creating an independent executing task or gaining authority beyond the originating work/conversation.
 
 ## Task-scoped consultation
 
@@ -16,9 +16,9 @@ When no executing task owns this consultation, persist the bounded exchange as a
 
 ## Shared authority and limits
 
-TEAM User initiates/continues an attributed agent↔User chat with immediate saved messages and bounded debounced commits. A genuinely needed human reply uses the same `+@User`/`+{User}` ping operation as ordinary chat/task questions; a structured consultation helper normalizes its saved question rather than creating a separate alert. Existing membership and recovery do not duplicate pings. A truly blocking question checkpoints its owning task under [human interactions](user-interactions.md); shared seen state clears only the alert, not the wait. TEAM Expert uses current engine expertise; Void/Null is a no-op. Resolve every participant through the common resolver; wrong-kind/unresolved names produce diagnostics.
+TURN TO User initiates/continues an attributed agent↔User chat with immediate saved messages and bounded debounced commits. A genuinely needed human reply uses the same `+@User`/`+{User}` ping operation as ordinary chat/task questions; a structured consultation helper normalizes its saved question rather than creating a separate alert. Existing membership and recovery do not duplicate pings. A truly blocking question checkpoints its owning task under [human interactions](user-interactions.md); shared seen state clears only the alert, not the wait. TURN TO Expert uses current engine expertise; Void/Null is a no-op. Resolve every participant through the common resolver; wrong-kind/unresolved names produce diagnostics.
 
-Consultations remain bounded: initial defaults are five minutes, depth four, 24 calls and 128,000 response characters per task or originating bounded chat turn. Reaching limits is a visible outcome, not recursive hidden work. A reciprocal TEAM graph never means unbounded automatic consultation. Human waiting does not hold an MCP call open through think time. Advisors cannot exceed the originator's authority or mutate unrelated task-owned content.
+Consultations remain bounded: initial defaults are five minutes, depth four, 24 calls and 128,000 response characters per task or originating bounded chat turn. Reaching limits is a visible outcome, not recursive hidden work. A reciprocal TURN TO graph never means unbounded automatic consultation. Human waiting does not hold an MCP call open through think time. Advisors cannot exceed the originator's authority or mutate unrelated task-owned content.
 
 Each advisor uses its own effective MODEL and valid connection, not an implicit copy of the parent's harness or local-only setting. Verify content-sharing authority before forwarding the consultation. A local-only inference restriction alone is not a transitive privacy guarantee; an explicitly all-local/sensitive workflow also needs compatible routing/advisors/helpers and must wait rather than send protected context to a hosted model. Under [shared local capacity](inference-runtimes.md#shared-capacity-and-lifecycle), yield safe inference admission while awaiting advice so parent and child do not deadlock on the sole slot. Read-only consultation restrictions remain enforceable for the actual harness/runtime/model combination.
 

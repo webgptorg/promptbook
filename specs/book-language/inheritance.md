@@ -12,4 +12,4 @@ Referenced [common knowledge](../concepts/common-knowledge.md) resolves as knowl
 
 OPEN/CLOSED describes the learning permission of the target Book itself, not a requirement that descendants share the parent's learning status. Teacher's own closure is independently validated.
 
-IMPORT is in-place composition rather than another parent; inclusion must also terminate. TEAM is consultation rather than inheritance, and may contain valid reciprocal/cyclic references. See [IMPORT](commitments/import.md), [TEAM](commitments/team.md) and [consistency](../agents/consistency.md).
+IMPORT is in-place composition rather than another parent; inclusion must also terminate. TURN TO is consultation rather than inheritance, and may contain valid reciprocal/cyclic references. See [IMPORT](commitments/import.md), [TURN TO](commitments/team.md) and [consistency](../agents/consistency.md).

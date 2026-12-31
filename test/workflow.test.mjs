@@ -57,8 +57,8 @@ test('unattended init saves setup, a blank initial specification and one named E
     const fixer = await readFile(join(project, 'agents', '.core', 'fixer.book'), 'utf8');
     assert.match(fixer, /^AGENT Fixer\nFROM @Adam\n/);
     assert.match(fixer, /^GOAL Solve problems and reduce the decisions the user needs to make\.$/m, 'Fixer is a general problem solver');
-    assert.match(fixer, /^TEAM @User$/m, 'User is in Fixer\'s initial team');
-    assert.match(fixer, /^TEAM Consult @Expert/m);
+    assert.match(fixer, /^TURN TO @User$/m, 'User is in Fixer\'s initial team');
+    assert.match(fixer, /^TURN TO Consult @Expert/m);
     assert.match(fixer, /^OPEN /m, 'Fixer is open to project-specific learning');
     const ignore = await readFile(join(project, '.gitignore'), 'utf8');
     assert.match(ignore, /\.ptbk\//);
@@ -282,12 +282,12 @@ test('a discovered technical prerequisite becomes linked system work; the conten
     const prerequisite = await read('xml-parser-for-the-ledger');
     assert.match(prerequisite, /^TASK AGENT @Developer$/m);
     assert.match(prerequisite, /^TASK PRIORITY 9$/m, 'it inherits the waiting task’s priority');
-    assert.match(prerequisite, /^TASK PURPOSE SYSTEM$/m);
+    assert.match(prerequisite, /^TASK PURPOSE OPERATIONAL$/m);
     assert.match(prerequisite, /^TASK PARENT \{Import the ledger NEEDS_PREREQUISITE — [^}]+\}$/m);
     assert.match(prerequisite, /^TASK DONE /m);
     const original = await read('import-the-ledger-needs-prerequisite');
     assert.match(original, /^TASK DEPENDS ON \{Xml parser for the ledger — [^}]+\}$/m, 'the dependency is real Book data');
-    assert.doesNotMatch(original, /^TASK PURPOSE SYSTEM/m, 'the content task is not relabelled');
+    assert.doesNotMatch(original, /^TASK PURPOSE OPERATIONAL/m, 'the content task is not relabelled');
     assert.match(original, /^TASK DONE /m);
     assert.equal(await readFile(join(project, 'output', 'ledger.txt'), 'utf8'), 'partial: the ledger needs an XML parser\nresumed; email already sent: true\n', 'it continued from its kept partial work');
     const turns = (await readFile(log, 'utf8')).trim().split('\n').map((line) => JSON.parse(line)).filter((turn) => !turn.assignment && !turn.learning && /^(Import the ledger|Xml parser)/.test(turn.title));

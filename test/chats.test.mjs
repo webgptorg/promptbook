@@ -60,7 +60,7 @@ test('ptbk chat without a service: agent chosen first, messages saved at once an
     assert.match(taskName, generated('Task from chat'));
     assert.match(task, /^GOAL Requested in a chat/m);
     assert.match(task, /^TASK AGENT @Developer$/m);
-    assert.match(task, /^TASK PURPOSE SYSTEM$/m, 'the purpose its author gave through create_task');
+    assert.match(task, /^TASK PURPOSE OPERATIONAL$/m, 'the purpose its author gave through create_task');
     assert.ok(task.includes(`LINK {${name}}`), task);
     const taskCommit = (await messages(project)).find((message) => message.startsWith(`ptbk: Add task - ${taskName}`));
     assert.ok(taskCommit, 'the task has its own authoring commit');
@@ -112,7 +112,7 @@ test('service chats: API create/reply/stale revision, startup replies, and Fixer
     const healthFile = (await readdir(join(project, 'tasks'))).find((file) => file.includes('project-health-check') && !file.includes('learn') && !file.includes('assign'));
     const health = await readFile(join(project, 'tasks', healthFile), 'utf8');
     assert.match(health, /^TASK AGENT @Fixer$/m);
-    assert.match(health, /^TASK PURPOSE SYSTEM$/m, 'an engine-authored repair is supporting system work');
+    assert.match(health, /^TASK PURPOSE OPERATIONAL$/m, 'an engine-authored repair is supporting system work');
     assert.match(health, /agents\/twins\/two\.book/, 'the finding names the shadowed source');
     assert.match(healthCommit, generated('Project health check', 'ptbk: Add task - '));
     await waitFor(async () => (await subjects(project)).includes(healthCommit.replace('ptbk: Add task - ', 'ptbk: ')), { timeoutMs: 90_000, message: 'Fixer to execute its health check' });
