@@ -1,4 +1,4 @@
-import { DECISIONS_CAPABILITY, DECISION_ROUTES } from '../../vendor/decisions.js';
+import { DECISIONS_CAPABILITY, DECISION_AUTONOMY_CAPABILITY, DECISION_ROUTES } from '../../vendor/decisions.js';
 import type { DecisionMutation } from '../../decisions/store.js';
 import { PROJECT_INTEGRATIONS_CAPABILITY, PROJECT_INTEGRATION_ROUTES, type ManageProjectIntegrationsBody } from '../../vendor/project-integrations.js';
 import { legacyReplySteps, replyStep } from '../../chats/reply-steps.js';
@@ -51,7 +51,7 @@ import { walletHandlers } from './wallet.js';
 import { taskHandlers, taskKeyOf } from './tasks.js';
 import { tasksByWalletRequest } from '../../engine/task-waits.js';
 import type { UiLoader } from '../web/ui-loader.js';
-import type { ProjectAiTools, ManageHarnessRequest } from '../ai-tools.js';
+import type { ProjectHarnessTools, ManageHarnessRequest } from '../ai-tools.js';
 import { HARNESS_VARIANTS, THINKING_LEVELS } from '../../tools/model.js';
 import { isImagePath } from '../../ui/attachments.js';
 import type { ComposedSegment } from '../../ui/composer.js';
@@ -121,7 +121,7 @@ export type EngineApiDeps = {
     /** `GET /security` → `ui`: the served engine UI (a verified bundle, or the engine's own page) and its last check. */
     readonly ui: () => Record<string, unknown>;
     readonly updates?: Pick<UiLoader, 'checkNow' | 'revision' | 'servedVersion' | 'waitForChange' | 'available'>;
-    readonly aiTools?: ProjectAiTools;
+    readonly aiTools?: ProjectHarnessTools;
     readonly log?: (text: string, level: 'info' | 'warning' | 'error') => void;
 };
 
@@ -386,7 +386,7 @@ export class EngineApi {
     /** The capabilities available at this stage of the engine's lifecycle. */
     private get capabilities(): readonly { readonly id: string; readonly version: number }[] {
         const base = [...ADVERTISED_CAPABILITIES, ...(this.deps.updates?.available ? [{ id: 'updates', version: 1 }] : []), ...(this.deps.aiTools ? [{ id: 'ai-tools', version: 1 }] : []), ...(this.deps.aiTools?.usageAvailable ? [{ id: 'ai-tool-usage', version: 1 }] : []), ...(this.deps.aiTools?.managementAvailable ? [{ id: 'ai-tool-management', version: 1 }] : [])];
-        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, ...(this.deps.agenda.integrations ? [PROJECT_INTEGRATIONS_CAPABILITY] : []), ...(this.deps.agenda.decisions ? [DECISIONS_CAPABILITY] : []), ...(this.deps.agenda.actions ? [EXTERNAL_ACTIVITY_CAPABILITY, EXTERNAL_ACTIVITY_CARDS_CAPABILITY] : []), SCHEDULER_STATUS_CAPABILITY, { id: 'chat-attachments', version: 1 },
+        if (this.deps.agenda) return [...base, { id: 'wallet', version: 1 }, { id: 'tasks', version: 1 }, { id: 'project-brief', version: 1 }, ...(this.deps.agenda.integrations ? [PROJECT_INTEGRATIONS_CAPABILITY] : []), ...(this.deps.agenda.decisions ? [DECISIONS_CAPABILITY, DECISION_AUTONOMY_CAPABILITY] : []), ...(this.deps.agenda.actions ? [EXTERNAL_ACTIVITY_CAPABILITY, EXTERNAL_ACTIVITY_CARDS_CAPABILITY] : []), SCHEDULER_STATUS_CAPABILITY, { id: 'chat-attachments', version: 1 },
             ...(typeof this.deps.agenda.prioritizeEngineUpdate === 'function' ? [ENGINE_UPDATE_PRIORITY_CAPABILITY] : []),
             ...(typeof this.deps.agenda.requestPrioritizedEngineUpdate === 'function' && this.deps.agenda.engineUpdate.isSupported ? [ENGINE_UPDATE_MANUAL_CAPABILITY] : []),
             ...(this.hasBookEditor ? [{ id: 'book-editor', version: 1 }] : []),
@@ -1192,7 +1192,7 @@ export class EngineApi {
         getProjectIntegrations: async () => ok(this.agenda.integrations.view()),
         manageProjectIntegrations: async ({ body, actor, access }) => {
             const request = body as ManageProjectIntegrationsBody;
-            const result = await access.commitAiToolManagement(actor, () => this.agenda.integrations.manage(request));
+            const result = await access.commitHarnessToolManagement(actor, () => this.agenda.integrations.manage(request));
             if (request.op !== 'test' && request.op !== 'preview') await access.recordAudit('settings.update', actor);
             return ok(result);
         },
@@ -1576,6 +1576,8 @@ export class EngineApi {
         },
         getSecurityOverview: async () => ok(await this.security()),
         // External actions have their own durable audit history, not the generic platform event feed.
+        getDecisionPolicy: async () => ok(this.agenda.getDecisionPolicy()),
+        setDecisionPolicy: async ({body}) => ok(await this.agenda.setDecisionPolicy(body as import('../../decisions/policy.js').DecisionPolicy)),
         listDecisions: async () => {
             const items = await this.agenda.decisions.list();
             return ok({ items, pending: items.filter(item => item.status === 'pending').length });

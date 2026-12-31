@@ -1,16 +1,16 @@
-# Project model: agents, tasks, chats and decisions
+# Project model: agents, tasks, chats, decisions and external activities
 
 [Main specification](../_main.md) · [Book language](../book-language/_index.md) · [Resolution](../book-language/references.md)
 
-## The four project Book entities
+## The five project Book entities
 
-A Promptbook project is a Git-backed graph of agents, tasks, chats and decisions. Each entity has a readable `.book` whose opening `AGENT <name>`, `TASK <name>`, `CHAT <name>` or `DECISION <name>` declares its kind and normalized logical identity. They share the parser, not their execution semantics. A filename is a storage hint.
+A Promptbook project is a Git-backed graph of agents, tasks, chats, decisions and external activities. Each entity has a readable `.book` whose opening `AGENT <name>`, `TASK <name>`, `CHAT <name>`, `DECISION <name>` or `EXTERNAL ACTIVITY <name>` declares its kind and normalized logical identity. They share the parser, not their execution semantics. A filename is a storage hint.
 
 - **Agent — who:** persistent role, instructions and capabilities.
 - **Task — what:** bounded or recurring executable work, with one primary responsible agent (additional collaborators may be linked).
 - **Chat — conversation:** durable communications among humans and agents; independent of task existence.
 - **Decision — human judgment:** a structured request for a choice, its evidence, human resolution and reusable precedent, independent of chat length.
-- **External activity — what happened:** a durable Markdown audit record for one logical external effect, generally under a task; not a fifth Book entity. Engine/system effects may have no ordinary task.
+- **External activity — what happened:** a durable Book audit entity for one logical external effect, generally under a task; project-wide history. Engine/system effects may have no ordinary task.
 
 ```mermaid
 erDiagram
@@ -31,7 +31,7 @@ erDiagram
 | Agent–Task | one primary agent per assigned task; many tasks per agent | Agent executes the task; unassigned tasks await routing. Other agents can consult. |
 | Agent–Chat | M:N | Participants; a chat can exist without any task. |
 | Task–Chat | M:N | Origin, discussion, status, consultation. |
-| Agent–Decision | M:N; at least one escalating agent | Responsibility and scope of human precedent. |
+| Agent–Decision | M:N; at least one escalating agent | Escalation attribution; precedent belongs to the project, not the agent. |
 | Task–Decision | M:N, optional | Explicitly affected unfinished work waits; unrelated work continues. |
 | Chat–Decision | M:N, optional | Structured decision is linked from a conversation, never embedded as the sole record. |
 | Task–External activity | 1:N, except system activity without an ordinary task | An actual or planned external effect and attempts have one owning task. |
@@ -42,7 +42,7 @@ The entity graph is not a hierarchy; the normalized name resolver is shared. Dup
 
 ## Work and conversation
 
-Agents converse without necessarily creating tasks; a later message can create several. Tasks can involve many linked chats and bounded TEAM consultations. Human-facing chats support User and one or more agents; internal two-agent consultations retain task/conversation scope. Task agents can join an originating chat before asking questions or reporting results. Chat primarily coordinates and creates tasks for substantial execution under [chat/task relationships](../cli/chat-tasks.md).
+Agents converse without necessarily creating tasks; a later message can create several. Tasks can involve many linked chats and bounded TURN TO consultations. Human-facing chats support User and one or more agents; internal two-agent consultations retain task/conversation scope. Task agents can join an originating chat before asking questions or reporting results. Chat primarily coordinates and creates tasks for substantial execution under [chat/task relationships](../cli/chat-tasks.md).
 
 [Chatter](../agents/core-agents/chatter.md) is the default human-facing project entry when no specialist was explicitly selected. It clarifies intent, handles basic authorized actions and uses teammates for specialist advice/work. It is an ordinary required project agent, not the scheduler or a privileged replacement for specialist tasks.
 

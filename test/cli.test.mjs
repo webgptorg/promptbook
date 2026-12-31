@@ -93,14 +93,18 @@ test('contradictory options are diagnosed before any work', async (t) => {
     assert.deepEqual(await readdir(directory), [], 'nothing was created');
 });
 
-test('start, restart and init document their automatic dashboard handoff and its --no-dashboard opt-out', async () => {
+test('start, restart and init document their automatic dashboard handoff and its --no-console opt-out', async () => {
     for (const command of ['start', 'restart', 'init']) {
         const help = await ptbk([command, '--help', '--raw']);
         assert.equal(help.code, 0, help.output);
-        assert.match(help.stdout, /--no-dashboard/, `ptbk ${command} --help`);
+        assert.match(help.stdout, /--no-console/, `ptbk ${command} --help`);
+        assert.doesNotMatch(help.stdout, /--no-dashboard/);
+        const obsolete = await ptbk([command, '--no-dashboard', '--raw']);
+        assert.equal(obsolete.code, 2, obsolete.output);
+        assert.match(obsolete.stderr, /Unknown option --no-dashboard/);
     }
-    assert.match((await ptbk(['start', '--help', '--raw'])).stdout, /open(s)? (its|the ordinary project) dashboard/);
-    assert.doesNotMatch((await ptbk(['pause', '--help', '--raw'])).stdout, /--no-dashboard/, 'pause/resume/stop stay one-shot');
+    assert.match((await ptbk(['start', '--help', '--raw'])).stdout, /open(s)? (its|the ordinary project) (Project Console|dashboard)/);
+    assert.doesNotMatch((await ptbk(['pause', '--help', '--raw'])).stdout, /--no-console/, 'pause/resume/stop stay one-shot');
 });
 
 test('help, about and version never initialize or touch a project', async (t) => {
@@ -126,25 +130,34 @@ test('bare picker: the focused action of the directory state, the global dashboa
     assert.deepEqual(labels(empty), ['Initialize project', 'Open help']);
     assert.deepEqual(labels(stopped), ['Start project', 'Open help']);
     for (const state of ['running', 'pausing', 'pause', 'stopping']) {
-        assert.deepEqual(labels({ kind: 'live', project: stopped.project, version: version, state }), ['Open dashboard', 'Open help'], `${state} is a live engine: dashboard, never another start or restart`);
+        assert.deepEqual(labels({ kind: 'live', project: stopped.project, version: version, state }), ['Open Project Console', 'Open help'], `${state} is a live engine: dashboard, never another start or restart`);
     }
     // Registered projects in any state (stopped ones included) put the global dashboard second and Help third.
     const known = (context) => bareChoices(context, { knownProjects: 2 }).map((choice) => choice.label);
-    assert.deepEqual(known(empty), ['Initialize project', 'Open global dashboard', 'Open help']);
-    assert.deepEqual(known(stopped), ['Start project', 'Open global dashboard', 'Open help']);
+    assert.deepEqual(known(empty), ['Initialize project', 'Projects on This Computer', 'Open help']);
+    assert.deepEqual(known(stopped), ['Start project', 'Projects on This Computer', 'Open help']);
     assert.deepEqual(bareChoices(stopped, { knownProjects: 0 }).map((choice) => choice.label), ['Start project', 'Open help'], 'with none known, Help stays second');
     assert.deepEqual((await readdir(directory)).sort(), ['notes.txt', 'ptbk.json'], 'inspecting the directory changes nothing');
 });
 test('remote dashboard commands and options are removed from help and rejected before startup', async (t) => {
     const directory = await temporaryDirectory(t);
-    for (const command of ['', 'init', 'start', 'restart', 'dashboard', 'status', 'show']) {
+    for (const command of ['', 'init', 'start', 'restart', 'console', 'status', 'show']) {
         const help = await ptbk([...(command ? [command] : []), '--help', '--raw']);
         assert.equal(help.code, 0, help.output);
         assert.doesNotMatch(help.stdout, /--(?:no-)?tunnel|--tunnel-provider|--no-qr|renew pairing|managed tunnel|QR art/);
     }
-    for (const args of [['start', '--tunnel'], ['start', '--no-tunnel'], ['init', '--tunnel-provider', 'cloudflare-quick'], ['dashboard', '--no-qr'], ['access', 'pair'], ['access', 'devices'], ['access', 'token', 'old']]) {
+    for (const args of [['start', '--tunnel'], ['start', '--no-tunnel'], ['init', '--tunnel-provider', 'cloudflare-quick'], ['console', '--no-qr'], ['access', 'pair'], ['access', 'devices'], ['access', 'token', 'old']]) {
         const result = await ptbk([...args, '--raw'], { cwd: directory });
         assert.equal(result.code, 2, `${args.join(' ')}: ${result.output}`);
         assert.match(result.stderr, /Unknown (?:option|command)/);
     }
+});
+
+test('console is canonical and the old command is rejected', async () => {
+    const current = await ptbk(['console', '--help', '--raw']);
+    assert.equal(current.code, 0);
+    assert.match(current.stdout, /ptbk console/);
+    const old = await ptbk(['dashboard', '--help', '--raw']);
+    assert.equal(old.code, 2);
+    assert.match(old.stderr, /Unknown command/);
 });

@@ -108,7 +108,7 @@ async function launch(action, root) {
     notice('');
     if (action === 'init') await openTerminal('init', root);
     else if (action === 'setup') await openTerminal('setup');
-    else if (action === 'console') await openTerminal(root ? 'dashboard' : 'global', root);
+    else if (action === 'console') await openTerminal(root ? 'console' : 'global', root);
     else if (action === 'keep-awake-helper' && root) await openTerminal(action, root);
     else { show('overview'); renderOverview(); }
 }
@@ -147,8 +147,8 @@ async function openTerminal(kind, root, page) {
         term.loadAddon(fit);
         term.open(container);
         term.onData((data) => api.input(result.id, data));
-        const titles = { init: 'Project setup', setup: 'Set up with App', global: 'All projects · CLI', 'keep-awake-helper': 'Keep awake · closed lid' };
-        terminals.set(result.id, { term, fit, container, kind, root, page, title: titles[kind] ?? `${page || 'Dashboard'} · CLI`, prompt: null });
+        const titles = { init: 'Project setup', setup: 'Set up with App', global: 'Projects on This Computer · CLI', 'keep-awake-helper': 'Keep awake · closed lid' };
+        terminals.set(result.id, { term, fit, container, kind, root, page, title: titles[kind] ?? `${page || 'Project Console'} · CLI`, prompt: null });
         for (const event of earlyEvents.get(result.id) || []) terminalEvent(event);
         earlyEvents.delete(result.id);
         selectTerminal(result.id);

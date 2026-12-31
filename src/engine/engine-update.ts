@@ -609,7 +609,7 @@ export class EngineUpdater {
             source: '',
             kind: 'engine' as const,
             // Engine-owned maintenance is supporting work of every project.
-            purpose: 'system' as const,
+            purpose: 'operational' as const,
             executor: 'Promptbook engine (deterministic update, no agent)',
             origin: 'system: engine self-update',
             definition: ENGINE_UPDATE_DEFINITION,
@@ -643,7 +643,7 @@ export class EngineUpdater {
     public queueItem(): QueueItemView | undefined {
         const item = this.inventoryItem();
         if (!item || item.readiness === 'done' || item.readiness === 'failed') return undefined;
-        return { ref: item.ref, title: item.title, readiness: item.readiness, reason: item.reason, priority: item.priority, priorityText: item.priorityText, source: '', origin: item.origin, kind: 'engine', purpose: 'system', executor: item.executor, ...(item.until ? { until: item.until } : {}) };
+        return { ref: item.ref, title: item.title, readiness: item.readiness, reason: item.reason, priority: item.priority, priorityText: item.priorityText, source: '', origin: item.origin, kind: 'engine', purpose: 'operational', executor: item.executor, ...(item.until ? { until: item.until } : {}) };
     }
 
     /** When the next release lookup is due (undefined when lookups do not apply). */

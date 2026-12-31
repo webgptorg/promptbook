@@ -1,3 +1,4 @@
+import { AUTONOMY_PRESETS, type AutonomyMode } from '../decisions/policy.js';
 import type { AccessStore } from '../app/web/access.js';
 import { randomUUID } from 'node:crypto';
 import { errorMessage, PtbkError } from '../common/errors.js';
@@ -321,7 +322,7 @@ export class OnboardingSession {
                 }
                 if (!prompt.canGoBack) throw new PtbkError('There is no earlier prompt.', { kind: 'usage' });
                 const back = { harnesses: 'intent', 'local-models': 'harnesses', 'local-model-ids': 'local-models', prepare: 'harnesses',
-                    title: this.draft.harnesses?.includes(LOCAL_MODELS) ? 'local-models' : 'harnesses', folder: 'title', review: 'folder' } as const;
+                    title: this.draft.harnesses?.includes(LOCAL_MODELS) ? 'local-models' : 'harnesses', folder: 'title', autonomy: 'folder', review: 'autonomy' } as const;
                 const previous = back[this.draft.step as keyof typeof back];
                 if (!previous) throw new PtbkError('There is no earlier prompt.', { kind: 'usage' });
                 this.cancelPreparation();
@@ -329,7 +330,7 @@ export class OnboardingSession {
                 const restoreSelection = this.draft.step === 'title' && this.draft.selectedHarnesses !== undefined
                     ? { harnesses: this.draft.selectedHarnesses, selectedHarnesses: undefined }
                     : {};
-                await this.next(previous, ['title', 'folder'].includes(previous) ? restoreSelection : { activity: [], ...restoreSelection });
+                await this.next(previous, ['title', 'folder', 'autonomy'].includes(previous) ? restoreSelection : { activity: [], ...restoreSelection });
                 return this.state();
             }
             if (reply.answer.kind !== prompt.kind) throw new PtbkError('The reply is for a different kind of prompt.', { kind: 'usage' });
@@ -375,12 +376,17 @@ export class OnboardingSession {
                         const folder = reply.answer.text.trim();
                         if (!validOnboardingFolder(folder)) await this.next('folder', { error: 'Use a folder name with lowercase letters, digits and dashes.' });
                         else if (await onboardingTargetExists(onboardingTarget(this.staging, folder).root)) await this.next('folder', { error: 'That folder already exists. Choose a new name.' });
-                        else await this.next('review', { folder });
+                        else await this.next('autonomy', { folder });
                     }
                     break;
                 }
                 case 'choice': {
                     const ids = [...new Set(reply.answer.choiceIds)];
+                    if (this.draft.step === 'autonomy') {
+                        if (ids.length !== 1 || !Object.hasOwn(AUTONOMY_PRESETS, ids[0]!)) await this.next('autonomy', {error:'Choose an autonomy mode.'});
+                        else await this.next('review', {autonomy: ids[0] as AutonomyMode});
+                        break;
+                    }
                     const step = this.draft.step === 'local-models' ? 'local-models' : 'harnesses';
                     if (prompt.kind !== 'choice' || !ids.length || ids.some((id) => !prompt.choices.some((choice) => choice.id === id && !choice.disabled))) {
                         if (step === 'local-models') await this.next(step, { error: 'Choose at least one available local model.' });
@@ -662,6 +668,15 @@ export class OnboardingSession {
                 return { ...text, title: 'Project name', question: 'What should this project be called?', initial: title ?? 'My project' };
             case 'folder':
                 return { ...text, title: 'Project folder', question: 'Choose a new folder name in your Promptbook projects home.', initial: folder ?? 'my-project' };
+            case 'autonomy':
+                return { ...base, kind: 'choice', title: 'Decision autonomy', question: 'How independently should agents make decisions?', multiple: false,
+                    hint: 'High or unknown impact always requires human judgment. You can change autonomy later in Settings.',
+                    initial: [this.draft.autonomy ?? 'balanced'],
+                    choices: [
+                        {id:'cautious',label:'Cautious',description:'Ask more often; require five consistent precedents.',disabled:false},
+                        {id:'balanced',label:'Balanced (recommended)',description:'Require three consistent precedents.',disabled:false,featured:true},
+                        {id:'autonomous',label:'Autonomous',description:'Learn from two consistent precedents.',disabled:false},
+                    ] };
             case 'review': {
                 const skipped = this.draft.activity?.filter(item => item.status === 'skipped').map(item => item.label);
                 const incomplete = this.draft.selectedHarnesses?.filter(choice => !harnesses?.includes(choice)).map(selectionLabel);
@@ -673,6 +688,7 @@ export class OnboardingSession {
                         ).join(', ').slice(0, 2000) || 'None' },
                         ...(incomplete?.length ? [{ label: 'AI tools needing setup', text: incomplete.join(', ') }] : []),
                         ...(skipped?.length ? [{ label: 'Skipped AI tools', text: skipped.join(', ') }] : []),
+                        {label:'Decision autonomy', text:this.draft.autonomy ?? 'balanced'},
                         ...(this.draft.walletProblem ? [{ label: 'Wallet', text: this.draft.walletProblem }] : [])] };
             }
             case 'publish':

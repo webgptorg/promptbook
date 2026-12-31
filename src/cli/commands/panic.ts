@@ -48,7 +48,7 @@ function targetLine(row: GlobalRow): string {
  */
 export default async function panic(context: CommandContext): Promise<number> {
     for (const name of ['soft', 'pause']) {
-        if (context.explicit.has(name)) throw usageError(`ptbk panic has no --${name} variant: it always force-stops immediately.`, 'panic', 'For a graceful stop or a pause of every project, open `ptbk dashboard --global` and press A, then X (stop all) or P (pause all).');
+        if (context.explicit.has(name)) throw usageError(`ptbk panic has no --${name} variant: it always force-stops immediately.`, 'panic', 'For a graceful stop or a pause of every project, open `ptbk console --global` and press A, then X (stop all) or P (pause all).');
     }
     for (const name of ['path', 'tasks']) {
         if (context.explicit.has(name)) throw usageError(`ptbk panic stops every accessible engine on this computer; --${name} would restrict it to one project.`, 'panic', 'Use `ptbk stop --force --path <dir>` to force-stop one project.');
@@ -98,6 +98,6 @@ export default async function panic(context: CommandContext): Promise<number> {
     }
     const unsuccessful = counts.unconfirmed + counts.failed;
     const summary = [`${counts.terminated} terminated`, ...(counts['not-running'] ? [`${counts['not-running']} already ended`] : []), ...(counts.unconfirmed ? [`${counts.unconfirmed} unconfirmed`] : []), ...(counts.failed ? [`${counts.failed} failed`] : [])].join(', ');
-    terminal.write(`${(unsuccessful ? style.error : style.success)(`Panic: ${summary}.`)} Stopped projects stay listed in \`ptbk dashboard --global\` and do not restart automatically; start them explicitly (\`ptbk start\`, or S there). ${coverage}\n`);
+    terminal.write(`${(unsuccessful ? style.error : style.success)(`Panic: ${summary}.`)} Stopped projects stay listed in \`ptbk console --global\` and do not restart automatically; start them explicitly (\`ptbk start\`, or S there). ${coverage}\n`);
     return unsuccessful ? EXIT.failure : EXIT.success;
 }

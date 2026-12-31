@@ -49,10 +49,10 @@ cd my-agenda
 ptbk init
 ```
 
-Describe the work in the initializer. It prepares the project, starts the engine in the background and opens the dashboard. Afterwards:
+Describe the work in the initializer. It prepares the project, starts the engine in the background and opens the Project Console. Afterwards:
 
 ```sh
-ptbk dashboard     # open the controls; closing them leaves the engine running
+ptbk console     # open the controls; closing them leaves the engine running
 ptbk chat          # talk to your agents, in a separate terminal
 ptbk status        # print one snapshot of the agenda and anything waiting for you
 ptbk pause         # finish at the nearest safe point and start no new task
@@ -62,7 +62,7 @@ ptbk start         # start a stopped or cloned project again
 ptbk help          # every command; ptbk help <command> for details
 ```
 
-Agents explicitly call you with `+@User` when they need a response, and the dashboard shows what is waiting. [More about running the engine](#running-in-the-background).
+Agents explicitly call you with `+@User` when they need a response, and the Project Console shows what is waiting. [More about running the engine](#running-in-the-background).
 
 ## Install
 
@@ -119,7 +119,7 @@ These are unedited screenshots of the Promptbook App, bundled in the desktop cli
   </tr>
   <tr>
     <td><img src="https://raw.githubusercontent.com/webgptorg/promptbook/main/design/screenshots/app-agents.png" alt="Agents of the project: Baker and Site Maintainer created for this project, and the built-in Chatter, Expert, Fixer, Teacher, Tasker, Router and Adam." /></td>
-    <td valign="top"><b>Agents.</b> The first task created <i>Baker</i> and <i>Site Maintainer</i> from the project's description. The built-in agents route work, write tasks, repair problems and keep you informed. Each one is a readable <a href="#how-it-works">Book file</a>.<br /><br />The same project is also available in the terminal: <code>ptbk dashboard</code> and <code>ptbk chat</code>.</td>
+    <td valign="top"><b>Agents.</b> The first task created <i>Baker</i> and <i>Site Maintainer</i> from the project's description. The built-in agents route work, write tasks, repair problems and keep you informed. Each one is a readable <a href="#how-it-works">Book file</a>.<br /><br />The same project is also available in the terminal: <code>ptbk console</code> and <code>ptbk chat</code>.</td>
   </tr>
 </table>
 
@@ -162,7 +162,7 @@ Set real project checks in `ptbk.json`; the initializer's placeholder is informa
 
 - **Always on.** The engine machine must stay available. By default, persistent project services return at OS startup: an agenda that was running can continue after checks; one you paused or stopped returns paused until you resume it. [Startup behavior](specs/cli/persistence.md)
 - **Private by default.** The browser dashboard and API are available only on that computer through a loopback address, with no pairing step. [Local API access](specs/cli/api.md)
-- **Attention.** Viewing a `+@User` message clears its shared attention indicator while the question keeps waiting. In a project terminal dashboard or `ptbk chat`, **Ctrl+N** toggles **Sounds & notifications (experimental)** for the project's open clients. Effects start Off, follow your last-used client and pause for ten seconds after input. Native delivery depends on OS permissions; exact terminal activation needs a verified Kitty notification connection. [Attention and notifications](specs/cli/notifications.md)
+- **Attention.** Viewing a `+@User` message clears its shared attention indicator while the question keeps waiting. In a Project Console or `ptbk chat`, **Ctrl+N** toggles **Sounds & notifications (experimental)** for the project's open clients. Effects start Off, follow your last-used client and pause for ten seconds after input. Native delivery depends on OS permissions; exact terminal activation needs a verified Kitty notification connection. [Attention and notifications](specs/cli/notifications.md)
 - **Updates.** A background engine [updates itself](specs/cli/updates.md) when it has no other work: stable minor and patch releases of its major version, or a running prerelease to its stable release. It never installs a version your `ptbk.json` `updates` pin or range excludes, or one that needs a newer Node.js than your host runs, and you can switch it off on the dashboard's System page. Release signing and rollout delays are still being agreed with the platform, so your host access and backups still matter.
 
 ## App, engine and support

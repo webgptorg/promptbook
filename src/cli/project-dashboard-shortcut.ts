@@ -5,7 +5,7 @@ import type { CommandContext } from './context.js';
  * arguments for the supported App installer shells (PowerShell on Windows, Git Bash, and POSIX shells).
  * @private CLI dashboard shortcut
  */
-export function projectPathCommand(command: 'dashboard' | 'start' | 'status' | 'restart' | 'stop' | 'init', root: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+export function projectPathCommand(command: 'console' | 'start' | 'status' | 'restart' | 'stop' | 'init', root: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
     const powerShell = platform === 'win32' && !env.MSYSTEM;
     const quoted = "'" + root.replaceAll("'", powerShell ? "''" : "'\\''") + "'";
     return `ptbk ${command} --path ${quoted}`;
@@ -13,5 +13,5 @@ export function projectPathCommand(command: 'dashboard' | 'start' | 'status' | '
 
 /** Prints the actual project directory, with the copyable dashboard command as the last standalone line. @private CLI dashboard shortcut */
 export function writeProjectDashboardShortcut(context: CommandContext, root: string, message = 'Project initialized at'): void {
-    context.terminal.write(`${message} ${root}\nOpen its dashboard from any directory:\n${projectPathCommand('dashboard', root, context.env)}\n`);
+    context.terminal.write(`${message} ${root}\nOpen its Project Console from any directory:\n${projectPathCommand('console', root, context.env)}\n`);
 }

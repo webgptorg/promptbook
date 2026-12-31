@@ -14,7 +14,7 @@ const ADMISSION_POLL_MS = 250;
 
 /**
  * A bridged tool call shorter than this keeps its capacity (a quick tool never lets newer work overtake its turn);
- * a longer wait, such as a nested TEAM consultation, yields it.
+ * a longer wait, such as a nested TURN TO consultation, yields it.
  */
 const YIELD_GRACE_MS = 1_000;
 
@@ -406,7 +406,7 @@ export class InferenceLease {
 
     /**
      * Runs a bridged tool call of this turn. When it outlasts a short grace, the turn's capacity is yielded so other
-     * work (above all its own nested TEAM advisor) can use the runtime; the result is returned after capacity is
+     * work (above all its own nested TURN TO advisor) can use the runtime; the result is returned after capacity is
      * reacquired, so the turn never continues inference beyond the runtime's capacity.
      */
     public async during<T>(action: () => Promise<T>): Promise<T> {

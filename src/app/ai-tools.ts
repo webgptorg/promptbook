@@ -21,7 +21,7 @@ const AI_DIAGNOSTIC_LENGTH = 2048;
 const AI_VERSION_LENGTH = 64;
 
 /** One observed harness, with its current project-scoped invocation context. @private App AI tools */
-export type AiToolTarget = { readonly plugin: HarnessPlugin; readonly tool: HarnessToolRecord; readonly context: HarnessContext; readonly inspection: HarnessInspection; readonly configured: boolean; readonly instanceId?: string };
+export type HarnessToolTarget = { readonly plugin: HarnessPlugin; readonly tool: HarnessToolRecord; readonly context: HarnessContext; readonly inspection: HarnessInspection; readonly configured: boolean; readonly instanceId?: string };
 
 /** Browser mutations use only the shared typed HARNESS operations. @private App AI tools */
 export type ManageHarnessRequest =
@@ -30,43 +30,43 @@ export type ManageHarnessRequest =
         readonly name?: string; readonly direction?: 'up' | 'down'; readonly confirmLast?: boolean; readonly finishCurrent?: boolean };
 
 /** A name is project-local; provider aliases must never address two different accounts for a mutation. @private App AI tools */
-export function instanceAiToolId(name: string): string { return 'instance-' + shortHash(name, 48); }
+export function instanceHarnessToolId(name: string): string { return 'instance-' + shortHash(name, 48); }
 
 /** Opaque revision of the saved record, not its resolved secrets. @private App AI tools */
 export function harnessRevision(tool: HarnessToolRecord): string { return shortHash(JSON.stringify(tool), 48); }
 
 /** Project operations shared with the CLI; candidate credentials are committed only after verification. @private App AI tools */
-export type AiToolsBackend = {
-    readonly usage?: (target: AiToolTarget, refresh: boolean) => Promise<HarnessUsageSnapshot>;
-    readonly targets: () => Promise<readonly AiToolTarget[]>;
-    readonly managedTargets?: () => Promise<readonly AiToolTarget[]>;
-    readonly manage?: (request: ManageHarnessRequest, target: AiToolTarget | undefined, actor: Actor, access: AccessStore, signal: AbortSignal) => Promise<ToolOperationOutcome>;
-    readonly prepare: (target: AiToolTarget, method: 'account' | 'api-key', key?: string) => HarnessContext;
-    readonly commit: (target: AiToolTarget, context: HarnessContext, key?: string) => Promise<void>;
+export type HarnessToolsBackend = {
+    readonly usage?: (target: HarnessToolTarget, refresh: boolean) => Promise<HarnessUsageSnapshot>;
+    readonly targets: () => Promise<readonly HarnessToolTarget[]>;
+    readonly managedTargets?: () => Promise<readonly HarnessToolTarget[]>;
+    readonly manage?: (request: ManageHarnessRequest, target: HarnessToolTarget | undefined, actor: Actor, access: AccessStore, signal: AbortSignal) => Promise<ToolOperationOutcome>;
+    readonly prepare: (target: HarnessToolTarget, method: 'account' | 'api-key', key?: string) => HarnessContext;
+    readonly commit: (target: HarnessToolTarget, context: HarnessContext, key?: string) => Promise<void>;
     readonly discard: (context: HarnessContext) => Promise<void>;
-    readonly signOut: (target: AiToolTarget) => Promise<void>;
-    readonly verified?: (target: AiToolTarget) => Promise<void>;
-    readonly temporarilyUnavailable?: (target: AiToolTarget, availability: HarnessAvailability, diagnostic: string) => Promise<void>;
+    readonly signOut: (target: HarnessToolTarget) => Promise<void>;
+    readonly verified?: (target: HarnessToolTarget) => Promise<void>;
+    readonly temporarilyUnavailable?: (target: HarnessToolTarget, availability: HarnessAvailability, diagnostic: string) => Promise<void>;
     readonly onConfigurationChange?: (listener: (pluginId: string) => void) => () => void;
     readonly onFailure?: (listener: (pluginId: string, context: HarnessContext, diagnostic: string) => void) => () => void;
     readonly verify?: typeof verifyHarness;
 };
 
 /** Stable v1 IDs name harness adapters; named ptbk.json instances remain the backend's source of truth. @private App AI tools */
-export function aiToolId(pluginId: string): string { return pluginId === 'openai-codex' ? 'codex' : pluginId === 'gemini' ? 'gemini-cli' : pluginId; }
+export function legacyHarnessId(pluginId: string): string { return pluginId === 'openai-codex' ? 'codex' : pluginId === 'gemini' ? 'gemini-cli' : pluginId; }
 
 /** A real check's safe, transient outcome. */
 type Observation = { readonly availability?: HarnessAvailability; readonly identity?: string; readonly checkedAt: string; readonly status: string; readonly problem: { readonly code: string; readonly message: string } | null };
 
 /** Only a project-selected, enabled record is active. Host discovery does not express project intent. */
-function isActive(target: AiToolTarget): boolean { return target.configured && target.tool.isEnabled; }
+function isActive(target: HarnessToolTarget): boolean { return target.configured && target.tool.isEnabled; }
 
 /** An observation of a former record must never mark another account, endpoint or disabled tool. */
 function toolIdentity(tool: HarnessToolRecord): string { return JSON.stringify(tool); }
 
 /** A single session-bound provider interaction, never serialized or logged. */
 type SignIn = {
-    readonly id: string; readonly toolId: string; readonly actor: Actor; readonly access: AccessStore; readonly target: AiToolTarget;
+    readonly id: string; readonly toolId: string; readonly actor: Actor; readonly access: AccessStore; readonly target: HarnessToolTarget;
     readonly expires: number; readonly configurationRevision?: number; abort: AbortController;
     method: 'account' | 'api-key'; context: HarnessContext; prompt?: OnboardingPrompt; submit?: (code: string) => Promise<void>;
     loginPrompt?: Extract<OnboardingPrompt, { kind: 'harness-login' }>;
@@ -95,7 +95,7 @@ function observation(message: string, context: HarnessContext, availability?: Ha
 }
 
 /** Browser maintenance of real harnesses, independent from one-time initialization. @private App AI tools */
-export class ProjectAiTools {
+export class ProjectHarnessTools {
     private readonly observations = new Map<string, Observation>();
     private readonly checks = new Map<string, Promise<void>>();
     private readonly signIns = new Map<string, SignIn>();
@@ -111,9 +111,9 @@ export class ProjectAiTools {
     private readonly unsubscribe?: () => void;
     private readonly unsubscribeConfiguration?: () => void;
 
-    public constructor(private readonly backend: AiToolsBackend) {
+    public constructor(private readonly backend: HarnessToolsBackend) {
         this.unsubscribeConfiguration = backend.onConfigurationChange?.(pluginId => {
-            const id = aiToolId(pluginId);
+            const id = legacyHarnessId(pluginId);
             this.configurationRevisions.set(id, (this.configurationRevisions.get(id) ?? 0) + 1);
             this.observations.delete(id);
             this.initialChecks.delete(id);
@@ -122,7 +122,7 @@ export class ProjectAiTools {
         });
         this.unsubscribe = backend.onFailure?.((pluginId, context, diagnostic) => {
             if (!context.tool?.isEnabled || context.tool.authentication === 'NONE') return;
-            const id = this.backend.managedTargets ? instanceAiToolId(context.tool.name) : aiToolId(pluginId);
+            const id = this.backend.managedTargets ? instanceHarnessToolId(context.tool.name) : legacyHarnessId(pluginId);
             const identity = toolIdentity(context.tool);
             const previous = this.observations.get(id);
             if (previous && previous.identity !== identity) return;
@@ -149,9 +149,9 @@ export class ProjectAiTools {
     private changed(id: string): void { this.changes.set(id, ++this.sequence); for (const listener of this.listeners) listener(); }
 
     /** Looks up the current configuration, so deleted or changed tools cannot be silently overwritten. */
-    private async target(id: string): Promise<AiToolTarget | undefined> {
+    private async target(id: string): Promise<HarnessToolTarget | undefined> {
         if (id.startsWith('instance-')) return (await this.backend.managedTargets?.() ?? []).find(item => item.instanceId === id);
-        return (await this.backend.targets()).find(item => aiToolId(item.plugin.id) === id);
+        return (await this.backend.targets()).find(item => legacyHarnessId(item.plugin.id) === id);
     }
 
     /** The optional additive provider usage route is advertised only when backed by the engine reader. */
@@ -169,7 +169,7 @@ export class ProjectAiTools {
     public get managementAvailable(): boolean { return Boolean(this.backend.managedTargets && this.backend.manage); }
 
     /** Reject confirmations from an older inventory or engine process, including removed/recreated names and reorder. */
-    private managementRevision(target: AiToolTarget, targets: readonly AiToolTarget[]): string {
+    private managementRevision(target: HarnessToolTarget, targets: readonly HarnessToolTarget[]): string {
         return shortHash(JSON.stringify([this.managementEpoch, harnessRevision(target.tool), this.configurationRevisions.get(target.instanceId ?? '') ?? 0, targets.map(item => item.instanceId)]), 48);
     }
 
@@ -205,16 +205,16 @@ export class ProjectAiTools {
     }
 
     /** Supported browser flows, never a promise to install an absent tool or open an inaccessible host terminal. */
-    private methods(target: AiToolTarget): ('account' | 'api-key')[] {
+    private methods(target: HarnessToolTarget): ('account' | 'api-key')[] {
         return target.inspection.installed && target.inspection.problem !== 'unstartable' && target.tool.authentication !== 'NONE' ? [...(target.plugin.accountHomeVariable ? ['account' as const] : []), ...(target.plugin.setupApiKey ? ['api-key' as const] : [])] : [];
     }
 
     /** Projects an observation through the contract; inspection alone never claims a successful model call. */
-    private view(target: AiToolTarget): Record<string, unknown> {
-        const id = target.instanceId ?? aiToolId(target.plugin.id);
+    private view(target: HarnessToolTarget): Record<string, unknown> {
+        const id = target.instanceId ?? legacyHarnessId(target.plugin.id);
         const identity = toolIdentity(target.tool);
         const observed = this.observations.get(id);
-        const alternative = target.configured ? this.observations.get(target.instanceId ? aiToolId(target.plugin.id) : instanceAiToolId(target.tool.name)) : undefined;
+        const alternative = target.configured ? this.observations.get(target.instanceId ? legacyHarnessId(target.plugin.id) : instanceHarnessToolId(target.tool.name)) : undefined;
         const checked = observed?.identity === identity ? observed : alternative?.identity === identity ? alternative : undefined;
         const needs = target.tool.authentication !== 'NONE' && target.inspection.problem === 'signed-out';
         const missing = !target.inspection.installed;
@@ -236,14 +236,14 @@ export class ProjectAiTools {
             : checked && !(target.tool.authentication === 'NONE' && checked.status === 'needs-sign-in') ? { status: checked.status, problem: checked.problem }
             : pendingVerification ? { status: 'error', problem: { code: 'check-failed', message: 'A live response has not yet been verified.' } }
             : { status: 'needs-sign-in', problem: { code: 'not-signed-in', message: 'This project has not verified a response from this tool yet.' } };
-        return { ...base, auth, checking: this.checkIdentities.get(id) === identity || this.checkIdentities.get(target.instanceId ? aiToolId(target.plugin.id) : instanceAiToolId(target.tool.name)) === identity, checkedAt: checked?.checkedAt ?? null, ...(availability ? { availability } : {}), ...state };
+        return { ...base, auth, checking: this.checkIdentities.get(id) === identity || this.checkIdentities.get(target.instanceId ? legacyHarnessId(target.plugin.id) : instanceHarnessToolId(target.tool.name)) === identity, checkedAt: checked?.checkedAt ?? null, ...(availability ? { availability } : {}), ...state };
     }
 
     /** Lists the project's selected tools separately from the available catalog; only selected tools are checked. */
     public async list(): Promise<ContractResponse> {
         const targets = await this.backend.targets();
         for (const target of targets) {
-            const id = aiToolId(target.plugin.id);
+            const id = legacyHarnessId(target.plugin.id);
             if (!isActive(target)) {
                 this.observations.delete(id);
                 this.initialChecks.delete(id);
@@ -263,9 +263,9 @@ export class ProjectAiTools {
     }
 
     /** Inspects a previously deferred configured tool on the next visit after its cooldown; reads during it are free. */
-    private verifyIfDue(target: AiToolTarget): void {
-        const id = target.instanceId ?? aiToolId(target.plugin.id);
-        const alias = target.instanceId ? aiToolId(target.plugin.id) : instanceAiToolId(target.tool.name);
+    private verifyIfDue(target: HarnessToolTarget): void {
+        const id = target.instanceId ?? legacyHarnessId(target.plugin.id);
+        const alias = target.instanceId ? legacyHarnessId(target.plugin.id) : instanceHarnessToolId(target.tool.name);
         const checked = this.observations.get(id) ?? (this.observations.get(alias)?.identity === toolIdentity(target.tool) ? this.observations.get(alias) : undefined);
         const retryAt = checked?.availability?.recheckAt ? Date.parse(checked.availability.recheckAt) : NaN;
         if (target.configured && target.tool.isEnabled && target.inspection.installed && target.inspection.problem !== 'signed-out' && target.inspection.problem !== 'unstartable' &&
@@ -280,7 +280,7 @@ export class ProjectAiTools {
         if (!target || !isActive(target)) return fail('not-found');
         if (!target.inspection.installed) return fail('ai-tool-not-installed');
         if (target.inspection.problem === 'unstartable') return { kind: 'ok', data: this.view(target) };
-        const alias = target.instanceId ? aiToolId(target.plugin.id) : instanceAiToolId(target.tool.name);
+        const alias = target.instanceId ? legacyHarnessId(target.plugin.id) : instanceHarnessToolId(target.tool.name);
         if (!this.checks.has(id) && this.checkIdentities.get(alias) !== toolIdentity(target.tool)) {
             const client = actor?.sessionId ?? 'engine';
             const limit = this.rate.get(client);
@@ -291,7 +291,7 @@ export class ProjectAiTools {
             const identity = toolIdentity(target.tool);
             this.initialChecks.set(id, identity);
             const revision = this.configurationRevisions.get(id);
-            const stillCurrent = async (): Promise<AiToolTarget | undefined> => {
+            const stillCurrent = async (): Promise<HarnessToolTarget | undefined> => {
                 const current = await this.target(id).catch(() => undefined);
                 return current && isActive(current) && toolIdentity(current.tool) === identity && this.configurationRevisions.get(id) === revision && !context.signal.aborted ? current : undefined;
             };
@@ -414,7 +414,7 @@ export class ProjectAiTools {
         const result = await (this.backend.verify ?? verifyHarness)(signIn.target.plugin, context, await signIn.target.plugin.inspect(context), AI_CHECK_TIMEOUT_MS);
         if (!this.current(signIn.toolId, signIn.id, signIn.actor) || generation !== signIn.generation || context.signal?.aborted) return;
         if (!result.call) throw new Error(safeDiagnostic(result.diagnostic, context, key ? [key] : []));
-        await signIn.access.commitAiToolCredentials(signIn.actor, signIn.toolId, async () => {
+        await signIn.access.commitHarnessToolCredentials(signIn.actor, signIn.toolId, async () => {
             if (generation !== signIn.generation || context.signal?.aborted || this.signIns.get(signIn.toolId) !== signIn) throw new Error('The sign-in changed before verification finished.');
             const current = await this.target(signIn.toolId);
             if (!current || this.configurationRevisions.get(signIn.toolId) !== signIn.configurationRevision || current.configured !== signIn.target.configured || toolIdentity(current.tool) !== toolIdentity(signIn.target.tool)) throw new Error('The tool changed while signing in. Reopen its current setup.');
@@ -473,7 +473,7 @@ export class ProjectAiTools {
     /** Cancelling keeps the previously verified credentials. */
     public async cancel(id: string, signInId: string, actor: Actor): Promise<ContractResponse> {
         const signIn = this.current(id, signInId, actor); if (!signIn) return fail('not-found');
-        await signIn.access.commitAiToolCredentials(actor, id, async () => { this.discard(signIn); });
+        await signIn.access.commitHarnessToolCredentials(actor, id, async () => { this.discard(signIn); });
         return { kind: 'ok', data: null };
     }
 
@@ -481,7 +481,7 @@ export class ProjectAiTools {
     public async signOut(id: string, actor: Actor, access: AccessStore): Promise<ContractResponse> {
         const target = await this.target(id); if (!target || !isActive(target) || target.tool.authentication === 'NONE') return fail('not-found');
         const attempt = this.signIns.get(id); if (attempt) this.discard(attempt);
-        await access.commitAiToolCredentials(actor, id, () => this.backend.signOut(target));
+        await access.commitHarnessToolCredentials(actor, id, () => this.backend.signOut(target));
         const current = await this.target(id);
         if (current && isActive(current) && current.tool.name === target.tool.name) this.observations.set(id, { identity: toolIdentity(current.tool), checkedAt: new Date().toISOString(), status: 'needs-sign-in', problem: { code: 'not-signed-in', message: 'This project is signed out.' } });
         await access.recordAudit('ai-tool.sign-out', actor, 'ai-tool', id); this.changed(id);

@@ -22,7 +22,7 @@ async function status(project, env) {
 }
 
 test('brief evidence preserves deliverables during automatic repair and keeps diagnostics out', () => {
-    const repair = { ref: '{Repair Router}', source: 'tasks/repair.book', title: 'Repair Router', purpose: 'system', readiness: 'ready' };
+    const repair = { ref: '{Repair Router}', source: 'tasks/repair.book', title: 'Repair Router', purpose: 'operational', readiness: 'ready' };
     const research = { ref: '{Weekly prospect research}', title: 'Weekly prospect research', readiness: 'needs-assignment', reason: 'Router cannot pick a MODEL.' };
     const snapshot = {
         project: { name: 'Sales prospecting' },
@@ -50,7 +50,7 @@ test('brief evidence preserves deliverables during automatic repair and keeps di
 });
 
 test('brief evidence keeps confirmed owner requests even for supporting work', () => {
-    const repair = { ref: '{Restore access}', title: 'Restore access', purpose: 'system', readiness: 'awaiting-user', waitingChat: 'Approve access' };
+    const repair = { ref: '{Restore access}', title: 'Restore access', purpose: 'operational', readiness: 'awaiting-user', waitingChat: 'Approve access' };
     const digest = projectBriefDigest({
         project: { name: 'Sales prospecting' },
         service: { state: 'running' },

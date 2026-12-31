@@ -64,10 +64,10 @@ Restoration on exit is best-effort according to terminal capabilities. VS Code o
 
 ## Acceptance outcomes
 
-Run bare `ptbk dashboard` in VS Code with no flags: the tab stops showing the generic `node` label and continuously shows the current status marker, `ptbk`, the animated single-line current-agent visual and project name. Let the terminal sit unattended, then work in it; title animation/reassertion does not steal focus and works with sound/desktop effects Off.
+Run bare `ptbk console` in VS Code with no flags: the tab stops showing the generic `node` label and continuously shows the current status marker, `ptbk`, the animated single-line current-agent visual and project name. Let the terminal sit unattended, then work in it; title animation/reassertion does not steal focus and works with sound/desktop effects Off.
 
 Switch the active agent and observe the visual change. Let the engine go idle and observe the default visual. Open/return from nested dashboard pages/chat/editor and retain the ptbk title.
 
 Exercise running/idle, pausing, pause, stopping, confirmed stopped and disconnected/unknown states. New attention overrides the marker; seeing only the relevant chat/Wallet occurrence removes its contribution across clients without unblocking work or clearing Health. Verify one shared scheduler/frame budget across status, character and dashboard, including standalone/embedded chat, reduced motion and hidden/slow terminals.
 
-Run `ptbk dashboard --global`: show `ptbk <animated default visual> Global`. Verify raw, redirected, noninteractive and `--no-terminal-title` output contains no OSC title controls. Test sanitization, reduced motion and terminals that overwrite labels.
+Run `ptbk console --global`: show `ptbk <animated default visual> Global`. Verify raw, redirected, noninteractive and `--no-terminal-title` output contains no OSC title controls. Test sanitization, reduced motion and terminals that overwrite labels.

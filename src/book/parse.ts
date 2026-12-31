@@ -44,7 +44,7 @@ export type BookCommitment = {
  *
  * @private Book language
  */
-export type EntityKind = 'agent' | 'task' | 'chat' | 'decision';
+export type EntityKind = 'agent' | 'task' | 'chat' | 'decision' | 'activity';
 
 /**
  * Details of a source written in a former syntax (plain name line, `ENTITY`, introduction text), recorded only to
@@ -102,7 +102,7 @@ export function fenceMarker(line: string): string | undefined {
 /**
  * Entity kinds by declaration keyword (and former ENTITY value).
  */
-const KIND_BY_KEYWORD: Readonly<Record<string, EntityKind>> = { AGENT: 'agent', TASK: 'task', CHAT: 'chat', DECISION: 'decision' };
+const KIND_BY_KEYWORD: Readonly<Record<string, EntityKind>> = { AGENT: 'agent', TASK: 'task', CHAT: 'chat', DECISION: 'decision', 'EXTERNAL ACTIVITY': 'activity' };
 
 /**
  * Removes the literal escape (one leading backslash) of a content line outside fenced blocks.
@@ -115,7 +115,7 @@ function unescapeLine(line: string): string {
  * Human label of a commitment scope.
  */
 function scopeLabel(scope: CommitmentDefinition['scope']): string {
-    return scope === 'agent' ? 'an agent' : scope === 'task' ? 'a task' : scope === 'chat' ? 'a chat' : scope === 'decision' ? 'a decision' : 'an agent/task';
+    return scope === 'agent' ? 'an agent' : scope === 'task' ? 'a task' : scope === 'chat' ? 'a chat' : scope === 'decision' ? 'a decision' : scope === 'activity' ? 'an external activity' : 'an agent/task';
 }
 
 /**
@@ -190,7 +190,7 @@ export function parseBook(source: string): BookDocument {
         declaredKind = KIND_BY_KEYWORD[opening.definition.keyword];
         name = opening.content;
         if (!name) diagnostics.push({ line: headerLine + 1, message: `\`${opening.written}\` needs the entity's name on the same line, e.g. \`${opening.written} Improve CSV export\`.`, severity: 'error' });
-    } else if (opening?.definition.unknown && /^(AGENT|TASK|CHAT|DECISION) /.test(opening.written)) {
+    } else if (opening?.definition.unknown && /^(AGENT|TASK|CHAT|DECISION|EXTERNAL ACTIVITY) /.test(opening.written)) {
         // `TASK API cleanup`: the name's first word joins the keyword under the boundary rule.
         const [keyword, ...rest] = opening.written.split(/\s+/);
         name = [...rest, opening.content].filter(Boolean).join(' ');

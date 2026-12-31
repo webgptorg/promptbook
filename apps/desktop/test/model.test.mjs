@@ -8,16 +8,17 @@ import { managedWindowsRuntime, PAGES, terminalArguments, terminalSize } from '.
 test('embedded terminals invoke only the real CLI, with literal project paths and every named page', () => {
     const root = "C:\\Users\\Pavol\\ptbk\\project\\first & project's";
     for (const page of PAGES) {
-        assert.deepEqual(terminalArguments('dashboard', root, page), ['dashboard', '--path', root, '--view', page]);
+        assert.deepEqual(terminalArguments('console', root, page), ['console', '--path', root, '--view', page]);
     }
-    assert.deepEqual(terminalArguments('init', undefined), ['init', '--no-dashboard']);
+    assert.deepEqual(terminalArguments('init', undefined), ['init', '--no-console']);
+    assert.deepEqual(terminalArguments('init', root), ['init', '--path', root, '--no-console']);
     assert.deepEqual(terminalArguments('setup'), ['init', '--with-app']);
-    assert.deepEqual(terminalArguments('global'), ['dashboard', '--global']);
+    assert.deepEqual(terminalArguments('global'), ['console', '--global']);
     assert.deepEqual(terminalArguments('keep-awake-helper', root), ['keep-awake', '--install-helper', '--path', root]);
     assert.throws(() => terminalArguments('keep-awake-helper', undefined));
     assert.throws(() => terminalArguments('shell', root));
-    assert.throws(() => terminalArguments('dashboard', root, '--force'));
-    assert.throws(() => terminalArguments('dashboard', 'bad\0path'));
+    assert.throws(() => terminalArguments('console', root, '--force'));
+    assert.throws(() => terminalArguments('console', 'bad\0path'));
 });
 
 test('native terminal dimensions are bounded and robust to invalid input', () => {

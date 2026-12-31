@@ -239,7 +239,7 @@ export type PrerequisiteInput = {
     /** Responsible agent, when known. */
     readonly agent?: string;
     /** Purpose relative to the project (supporting work is normally `system`). */
-    readonly purpose: 'content' | 'system';
+    readonly purpose: 'content' | 'operational';
     /** The waiting task (its `TASK PARENT`). */
     readonly parent: string;
     /** The waiting task's priority wording, inherited so the prerequisite is not starved. */
@@ -1189,7 +1189,7 @@ function prerequisiteTool(create: NonNullable<ExecutionHooks['createPrerequisite
                 title: { type: 'string', description: 'Readable, distinct task name' },
                 goal: { type: 'string', description: 'Intended result and constraints of the supporting work' },
                 agent: { type: 'string', description: 'Optional responsible agent, e.g. @Developer' },
-                purpose: { type: 'string', enum: ['system', 'content'], description: 'Relative to this project; supporting work is normally system' },
+                purpose: { type: 'string', enum: ['operational', 'content'], description: 'Relative to this project; supporting work is normally operational' },
             },
             required: ['title', 'goal'],
         },
@@ -1202,7 +1202,7 @@ function prerequisiteTool(create: NonNullable<ExecutionHooks['createPrerequisite
                     title,
                     goal,
                     agent: typeof input.agent === 'string' && input.agent.trim() ? input.agent.trim() : undefined,
-                    purpose: input.purpose === 'content' ? 'content' : 'system',
+                    purpose: input.purpose === 'content' ? 'content' : 'operational',
                     parent: task.title,
                     priority: task.priority.raw,
                 });

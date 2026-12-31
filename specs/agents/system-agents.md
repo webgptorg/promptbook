@@ -6,7 +6,7 @@ System agents exist as engine-defined references without project files. They mus
 
 This is the product term replacing "non-agents". Distinguish ordinary content agents, engine-prepared but project-owned core agents and engine-owned system agents. These describe definition ownership; they do not create three incompatible agent protocols or imply that every built-in reference makes an LLM call.
 
-| Reference | FROM | TEAM |
+| Reference | FROM | TURN TO |
 | --- | --- | --- |
 | `@Void`, alias `@Null` (also the legacy `0`) | Ends inheritance; supplies no instructions. | Valid no-op; no consultation or error. |
 | `@User` | Invalid; inheritance must fail with a clear diagnostic. | Starts or continues a durable human-facing chat for the required question or action. |

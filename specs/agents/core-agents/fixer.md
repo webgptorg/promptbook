@@ -4,7 +4,7 @@
 
 **Fixer is an ordinary editable, default-OPEN core agent**, initialized as a small `agents/.core/fixer.book`. Its general purpose is to solve problems and offload decisions from the user. It is not restricted to Promptbook internals: project health, broken workflows, configuration, recurring failures and other authorized project problems are all within that general role.
 
-The engine expects Fixer in every project because it automatically routes certain problems, such as merge conflicts and crash/recovery failures, to this role. That required presence is why it is a core agent; it does not confer special inference, privileged execution or a separate communication mechanism. Other agents can consult Fixer, and Fixer can consult other agents through ordinary TEAM relationships.
+The engine expects Fixer in every project because it automatically routes certain problems, such as merge conflicts and crash/recovery failures, to this role. That required presence is why it is a core agent; it does not confer special inference, privileged execution or a separate communication mechanism. Other agents can consult Fixer, and Fixer can consult other agents through ordinary TURN TO relationships.
 
 A deliberately minimal initial example:
 
@@ -13,12 +13,12 @@ AGENT Fixer
 FROM @Adam
 GOAL Solve problems and reduce the decisions the user needs to make.
 RULE Resolve routine authorized problems yourself; ask User before changing their explicit requirements when the repair would alter their intent.
-TEAM @User
-TEAM Consult @Expert for current Promptbook syntax and capabilities.
+TURN TO @User
+TURN TO Consult @Expert for current Promptbook syntax and capabilities.
 OPEN Learn verified project-specific problem-solving practices and user preferences.
 ```
 
-User is in the initial team, not hardwired into every future escalation. The Book and its TEAM are customizable: a user can require consultation on everything, define detailed thresholds, or remove User and request autonomous resolution. These are ordinary agent instructions subject to the project's authority and safety rules. Preserve existing and learned Books during reinit/upgrade; do not reinsert a deliberately removed team member. Expert remains general and engine-owned, while Fixer applies current engine knowledge to local context.
+User is in the initial team, not hardwired into every future escalation. The Book and its TURN TO are customizable: a user can require consultation on everything, define detailed thresholds, or remove User and request autonomous resolution. These are ordinary agent instructions subject to the project's authority and safety rules. Preserve existing and learned Books during reinit/upgrade; do not reinsert a deliberately removed team member. Expert remains general and engine-owned, while Fixer applies current engine knowledge to local context.
 
 Fixer can inspect available logs, task traces, actual diagnostics and project sources without inventing evidence or disclosing secrets. Examples include malformed Books, normalized-name collisions, unresolved references, failed migrations, unavailable tools and difficult Git conflicts. Safe deterministic corrections/retries are part of the shared [automatic repair path](../../concepts/automatic-repair.md); not every fault needs a model call or user question.
 

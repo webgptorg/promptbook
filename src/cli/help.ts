@@ -90,9 +90,9 @@ export function renderTopLevelHelp(commands: readonly CommandSpec[], terminal: T
             heading: 'Ordinary workflow',
             rows: [
                 ['1. ptbk init', 'Describe your project and set it up; the agenda then starts in the background and a short countdown opens the dashboard.'],
-                ['2. ptbk dashboard', 'Attach a live terminal view and controls (leaving it keeps the service running).'],
+                ['2. ptbk console', 'Attach a live terminal view and controls (leaving it keeps the service running).'],
                 ['   ptbk start', 'The ongoing work launcher for an initialized, cloned or stopped project; ptbk stop stops it.'],
-                ['   ptbk', 'Without arguments in a terminal: Initialize project, Start project or Open dashboard (whichever fits this directory), then Open global dashboard when any project is known on this host, then Open help.'],
+                ['   ptbk', 'Without arguments in a terminal: Initialize project, Start project or Open Project Console (whichever fits this directory), then Projects on This Computer when any project is known on this host, then Open help.'],
             ],
         },
     ];
