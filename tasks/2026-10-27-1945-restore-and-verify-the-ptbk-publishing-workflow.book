@@ -6,7 +6,7 @@ TASK ORIGIN Chat {Chatter: The publishing should work — 2026-10-27 19:45:20}
 LINK {Chatter: The publishing should work — 2026-10-27 19:45:20}
 
 TASK NOTE Release automation is supporting infrastructure for maintaining the Promptbook product.
-TASK PURPOSE SYSTEM
+TASK PURPOSE OPERATIONAL
 
 TASK NOTE Located and inspected the original screenshot at chats/_assets/2026-10-27-1945-chatter-the-publishing-should-work/1/image-1.png. Retrieved actual job logs through the connected GitHub tools, so this investigation no longer needs the earlier browser GitHub login/2FA request.
 

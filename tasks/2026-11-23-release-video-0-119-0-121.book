@@ -7,7 +7,7 @@ RULE Add project changes to changelog/_current-preversion.md and run npm run che
 TASK AGENT {Release Video}
 MODEL harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official
 TASK PRIORITY 1
-TASK PURPOSE SYSTEM
+TASK PURPOSE OPERATIONAL
 LINK {Release Video}
 LINK {Discover published versions for release videos — 2026-11-01 02:55:33}
 LINK {Create a release video agent and publish YouTube videos from version 0.119.0-45 — 2026-11-01 02:25:03}

@@ -2,7 +2,7 @@ TASK Assign routing: Reconcile parked release-video changelog ownership for Pavo
 GOAL Choose the responsible agent and the concrete execution (harness, model, thinking level, endpoint) of {Reconcile parked release-video changelog ownership for Pavol enquiry — 2026-12-21 18:03:04}. Promptbook writes the decision into that task's TASK AGENT and single MODEL.
 TASK AGENT @Router
 TASK PRIORITY 1
-TASK PURPOSE SYSTEM
+TASK PURPOSE OPERATIONAL
 TASK PARENT {Reconcile parked release-video changelog ownership for Pavol enquiry — 2026-12-21 18:03:04}
 TASK ORIGIN assignment for {Reconcile parked release-video changelog ownership for Pavol enquiry — 2026-12-21 18:03:04}
 TASK DONE 2026-12-21T18:05:07+01:00

@@ -6,5 +6,5 @@ TASK PARENT {Reconcile core agent template updates (Fixer, Chatter) — 2026-11-
 TASK ORIGIN learning from {Reconcile core agent template updates (Fixer, Chatter) — 2026-11-01 02:23:37} by @Fixer
 TASK NOTE Evidence: traces/2026-11-01-0223-reconcile-core-agent-template-updates-fixer-chat/harness.log
 TASK NOTE Router: Improving this project's working agent supports project operations.
-TASK PURPOSE SYSTEM
+TASK PURPOSE OPERATIONAL
 TASK DONE 2026-11-23T15:36:20+01:00
