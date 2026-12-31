@@ -1,3 +1,5 @@
+- Refresh the GitHub and npm README with local setup, company deployment, a highlighted Book example and an explanation of how agents carry project context across tasks.
+
 - Add project-wide configurable decision autonomy with CLI/App setup, human-only reusable precedent, explicit supersession and agent review, and native External Activity Books with cross-references and independently preserved audit and recovery.
 
 - Standardize glossary terminology across Engine and App: CLI `console` and `--no-console` replace the old command and flag without aliases; migrate Book `TEAM` to `TURN TO` and `TASK PURPOSE SYSTEM` to `TASK PURPOSE OPERATIONAL`; distinguish Tool, Harness Tool, Browser Tool, Built-in/Core/Specialist Agents, Billable Agents, Content/Operational/Engine-owned Tasks, External Activity and Trace. Preserve v1 wire compatibility and user controls.

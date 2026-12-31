@@ -1,188 +1,143 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/webgptorg/promptbook/main/design/readme-wordmark-dark.svg" />
-    <img src="https://raw.githubusercontent.com/webgptorg/promptbook/main/design/readme-wordmark.svg" alt="Promptbook" width="570" />
+    <img src="https://raw.githubusercontent.com/webgptorg/promptbook/main/design/readme-wordmark.svg" alt="Promptbook" width="230" />
   </picture>
 </p>
 
-<h1 align="center">You used to give AI tasks<br />Now it works for you</h1>
+<h1 align="center">AI that keeps working in the tools you already use.</h1>
+
+<p align="center">Run your own AI team in the background on your computer or server.<br />
+You control access, set the rules and decide what needs approval.</p>
 
 <p align="center">
-  <a href="#quickstart"><strong>Quickstart</strong></a> ·
-  <a href="#install"><strong>Install</strong></a> ·
-  <a href="#a-look-inside"><strong>Screenshots</strong></a> ·
-  <a href="#deploy-to-your-own-server"><strong>Deploy</strong></a> ·
-  <a href="#how-it-works"><strong>How it works</strong></a> ·
-  <a href="#documentation"><strong>Docs</strong></a> ·
-  <a href="https://www.ptbk.io/en"><strong>Website</strong></a> ·
-  <a href="https://www.ptbk.io/en/partnership"><strong>For partners</strong></a>
+  <a href="#quickstart"><strong>Run it locally</strong></a> &nbsp; · &nbsp;
+  <a href="https://www.ptbk.io/en#discovery"><strong>Discuss a company deployment</strong></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/webgptorg/promptbook/actions/workflows/publish.yml"><img src="https://img.shields.io/github/actions/workflow/status/webgptorg/promptbook/publish.yml?label=publish" alt="Publish ptbk: status of the latest release" /></a>
-  <a href="https://www.npmjs.com/package/ptbk"><img src="https://img.shields.io/npm/v/ptbk?label=ptbk" alt="ptbk on npm" /></a>
-  <a href="https://github.com/webgptorg/promptbook/releases"><img src="https://img.shields.io/github/v/release/webgptorg/promptbook?include_prereleases&label=desktop" alt="Desktop and Android downloads on GitHub Releases" /></a>
+  <img src="https://raw.githubusercontent.com/webgptorg/promptbook/ff8373e0c9c60f6608055cbd089f8826ee529b23/design/readme/receipt-keeper.png" width="310" alt="Promptbook’s robot checks the receipts in a folder." />
 </p>
 
-Give Promptbook an ongoing responsibility, a goal and your rules. Its agents find useful work, carry it through and ask when a decision needs you. **Your engine runs on your computer or server, with your files and your choice of models.**
+**“Keep this month’s receipts ready for my accountant.”**
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/webgptorg/promptbook/main/design/screenshots/app-home.png" alt="Promptbook App home of a project: Chatter asks the owner when the bakery closes for Christmas, the Site Maintainer agent is adding a gluten-free loaf to the menu, and recent chats list the agents' conversations." width="900" />
-  <br />
-  <sub>The Promptbook App for a demo project: agents work on their own and ask you only when a decision needs you.</sub>
-</p>
-
-| Readable files | Traceable work | Your choice of AI |
-| --- | --- | --- |
-| Agents, tasks and conversations are plain text in your project folder. | Review changes in Git and execution evidence in task traces. | OpenAI Codex, Claude Code, GitHub Copilot, OpenCode, Gemini CLI, Qwen Code or local models through Ollama. |
-
-**What could you hand over?** Promote each new podcast episode. Follow up with customers using their CRM history. Investigate and repair an overnight bug. These are illustrative agendas; actual work follows your configured tools, checks and permissions.
+On Monday, a receipt lands in your inbox. On Thursday, the same receipt turns up in a supplier portal. Promptbook checks Monday’s record, flags the duplicate and keeps both originals. On Friday, you get a list of what’s still missing.
 
 ## Quickstart
 
-Requires **Node.js 22.13+ in the 22.x line, or 24+**, **npm 10+**, Git and Chrome, Chromium or Edge. Setup guides you through selecting a supported AI tool and signing in. No Node.js? Use a [desktop installer](#install) or the [one-command Ubuntu installation](#clean-ubuntu-vps).
+Use Node.js 22.13 or later in the 22.x line, or Node.js 24+, with npm 10+, Git and Chrome, Chromium or Edge.
 
 ```sh
 npm install --global ptbk
-mkdir my-agenda
-cd my-agenda
+mkdir receipt-desk
+cd receipt-desk
 ptbk init
 ```
 
-Describe the work in the initializer. It prepares the project, starts the engine in the background and opens the Project Console. Afterwards:
+When asked what the project should do, start with a local example.
 
-```sh
-ptbk console     # open the controls; closing them leaves the engine running
-ptbk chat          # talk to your agents, in a separate terminal
-ptbk status        # print one snapshot of the agenda and anything waiting for you
-ptbk pause         # finish at the nearest safe point and start no new task
-ptbk resume        # continue after a pause
-ptbk stop          # finish the current task, then stop
-ptbk start         # start a stopped or cloned project again
-ptbk help          # every command; ptbk help <command> for details
-```
+> Create a sample receipt register with one duplicate. Flag the duplicate and explain the match. Use local files only. Wait for my review.
 
-Agents explicitly call you with `+@User` when they need a response, and the Project Console shows what is waiting. [More about running the engine](#running-in-the-background).
+Select a harness such as Claude Code or Codex and sign in when prompted. After setup, the **Project Engine** runs in the background. Close the **Project Console** and run `ptbk status` in the project directory to check on it. Use `ptbk pause` to pause at a safe point and `ptbk resume` to continue.
 
-## Install
+<details>
+<summary>Other ways to install</summary>
 
-| Where | How | Includes |
-| --- | --- | --- |
-| **Any OS with Node.js** | `npm install --global ptbk` | The CLI and engine; see [Quickstart](#quickstart) |
-| **Ubuntu 24.04 server** | `curl -fsSL https://www.ptbk.io/install.sh \| bash` | Node.js, Git, Chrome and the engine; see [below](#clean-ubuntu-vps) |
-| **Windows** | EXE from [GitHub Releases](https://github.com/webgptorg/promptbook/releases) | Optional desktop client (selected by default) with an embedded CLI terminal |
-| **macOS** | DMG from [GitHub Releases](https://github.com/webgptorg/promptbook/releases): `arm64` for Apple Silicon, `x64` for Intel | Desktop client, Node.js, npm and the matching engine; Git comes from your Mac |
-| **Android (preview)** | ARM64 APK from [GitHub Releases](https://github.com/webgptorg/promptbook/releases) | Local engine, Node.js, Git and Gemini CLI in a foreground service |
-
-The desktop clients use the same engine and initializer as the CLI; closing a window leaves your engines running. Details: [Windows installation guide](https://www.ptbk.io/en/open-source) · [macOS signing and login](apps/desktop/README.md#macos-installation) · [Android setup and signing](apps/android/README.md).
-
-### Clean Ubuntu VPS
-
-On **Ubuntu 24.04 x86-64 with systemd**, run this in an interactive SSH terminal as root or an administrator with sudo:
+**Ubuntu shell.** On a clean Ubuntu 24.04 x86-64 server with systemd, open an interactive SSH session with root or sudo access. [Inspect the installer](https://www.ptbk.io/install.sh) or read the [server guide](https://github.com/webgptorg/promptbook/blob/main/deploy/README.md).
 
 ```sh
 curl -fsSL https://www.ptbk.io/install.sh | bash
 ```
 
-You do not need Node.js, npm or Git installed first. The script uses the [shared server installer](deploy/ubuntu/install.sh), adds the prerequisites and published engine, then opens ordinary `ptbk init` as the `promptbook` user. [Inspect the entry script](https://github.com/webgptorg/ptbk-landing-page-aldaron/blob/main/public/install.sh) · [VPS guide](deploy/README.md#an-existing-vps-including-digitalocean-or-hetzner).
+**Claude Code or Codex.** [Copy the installation prompt](https://www.ptbk.io/en/open-source) and review it before running it.
 
-## Deploy to your own server
+**Desktop.** [Download for Windows or macOS](https://github.com/webgptorg/promptbook/releases).
 
-**A clean Ubuntu 24.04 LTS x86-64 server** with systemd, outbound HTTPS and root or sudo access over SSH needs no preinstalled Node.js, npm, Git, Chrome or AI harness: use the [one-command installation](#clean-ubuntu-vps). Sign-in to Codex or Claude Code is finished on your phone or computer; see the [server guide](deploy/README.md#finish-setup-over-ssh).
+**Cloud servers.** Review your provider’s charges before creating a server. On DigitalOcean, paste the startup script into the Droplet form. Azure opens a deployment form. For [AWS EC2](https://github.com/webgptorg/promptbook/blob/main/deploy/README.md#aws), upload the CloudFormation template. Then [finish setup over SSH](https://github.com/webgptorg/promptbook/blob/main/deploy/README.md#finish-setup-over-ssh) and sign in.
 
-Each provider button prepares a paid server in your own account; after preparation, the same command over SSH continues into attended `ptbk init` and AI sign-in. Review the provider's costs before confirming.
-
-[![Set up a DigitalOcean Droplet](deploy/digitalocean/button.svg)](deploy/README.md#digitalocean)
-
-**DigitalOcean:** create an Ubuntu Droplet with your SSH key and paste the prepared startup script. It prepares persistent project storage and private dashboard access. [Open the DigitalOcean setup guide](deploy/README.md#digitalocean); it includes the required script-copy step, as this is not a Marketplace one-click image.
-
+[![Set up a DigitalOcean Droplet](https://raw.githubusercontent.com/webgptorg/promptbook/main/deploy/digitalocean/button.svg)](https://github.com/webgptorg/promptbook/blob/main/deploy/README.md#digitalocean)
 [![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fwebgptorg%2Fpromptbook%2Fmain%2Fdeploy%2Fazure%2Fazuredeploy.json)
 
-**Azure:** creates an Ubuntu VPS with a persistent disk, SSH restricted to your client IP, Node.js, Git, Chrome and the published engine.
+</details>
 
-**[AWS EC2](deploy/README.md#aws):** upload the prepared CloudFormation template to create a persistent Ubuntu server with the same installer.
+## Write the rules in Book
 
-On every path the engine runs as a dedicated user, keeps its dashboard private and can resume at boot after initialization. [All installation options](https://www.ptbk.io/en/open-source).
+A `.book` file describes an agent’s ongoing job in plain text. Here’s the agent behind the receipt example.
 
-## A look inside
+<img src="https://raw.githubusercontent.com/webgptorg/promptbook/ff8373e0c9c60f6608055cbd089f8826ee529b23/design/readme/receipts.png" alt="Receipt Keeper matches documents by supplier and invoice number, keeps both copies, lists missing receipts on Fridays and asks before contacting a supplier." width="832" />
 
-These are unedited screenshots of the Promptbook App, bundled in the desktop client, during the first 35 minutes of a demo project for a fictional neighbourhood bakery. The agents ran on OpenAI Codex; the owner wrote a one-paragraph description and four chat messages.
-
-<table>
-  <tr>
-    <td width="50%"><img src="https://raw.githubusercontent.com/webgptorg/promptbook/main/design/screenshots/app-chat.png" alt="A chat with Chatter: the owner asks for a Christmas closure notice, Chatter queues a task and asks for the dates, the owner answers and Chatter queues the website update." /></td>
-    <td width="50%"><img src="https://raw.githubusercontent.com/webgptorg/promptbook/main/design/screenshots/app-tasks.png" alt="Tasks of the project: one waits for the owner's answer, one is ready, a weekly website review is scheduled and five tasks are finished, each with its responsible agent." /></td>
-  </tr>
-  <tr>
-    <td><b>Chat.</b> Ask in plain language. Chatter turns agreed work into tasks and asks when it needs a decision.</td>
-    <td><b>Tasks.</b> What is running, waiting for you, scheduled and finished, and which agent is responsible.</td>
-  </tr>
-  <tr>
-    <td><img src="https://raw.githubusercontent.com/webgptorg/promptbook/main/design/screenshots/app-agents.png" alt="Agents of the project: Baker and Site Maintainer created for this project, and the built-in Chatter, Expert, Fixer, Teacher, Tasker, Router and Adam." /></td>
-    <td valign="top"><b>Agents.</b> The first task created <i>Baker</i> and <i>Site Maintainer</i> from the project's description. The built-in agents route work, write tasks, repair problems and keep you informed. Each one is a readable <a href="#how-it-works">Book file</a>.<br /><br />The same project is also available in the terminal: <code>ptbk console</code> and <code>ptbk chat</code>.</td>
-  </tr>
-</table>
-
-## How it works
-
-![The dashboard controls an independent engine. The engine coordinates agents and tasks, records file changes in Git, and uses your selected models and tools.](https://raw.githubusercontent.com/webgptorg/promptbook/main/design/readme-engine.svg)
-
-**Agent → Project → Task.** Agents keep the goals and rules; the project holds context; tasks record concrete work. This is the [APT Framework](specs/whitepaper.md).
-
-A project is an ordinary Git repository:
-
-```text
-my-agenda/
-├── agents/       who works: goals, rules and teams, as .book files
-├── tasks/        concrete work and its results
-├── chats/        conversations between you and the agents
-├── traces/       execution evidence for each task (not committed by default)
-├── report.book   the project brief, kept up to date by Chatter
-└── ptbk.json     configuration: tools, checks, synchronization
-```
-
-Agent definitions are ordinary editable text:
+<details>
+<summary>View and copy receipts.book</summary>
 
 ```book
-AGENT Product caretaker
+AGENT Receipt Keeper
+GOAL Keep this month's receipts ready for review.
 
-GOAL Keep the product reliable and easy to maintain.
-RULE Run the project's checks before reporting a fix.
-RULE Ask before publishing outside the agreed release policy.
-OPEN Learn better methods; the GOAL and both RULEs stay as written.
+USE {Receipts inbox}
+USE {Supplier portal}
+
+RULE Match by supplier and invoice number.
+RULE Flag duplicates and keep both originals.
+RULE List missing receipts every Friday.
+RULE Ask @User before contacting a supplier.
 ```
 
-Edit these files with [Book language support for VS Code](https://marketplace.visualstudio.com/items?itemName=promptbook.book-extension), [built and released with the engine](extensions/vscode/README.md).
+</details>
 
-`OPEN` with its limits, or `CLOSED`, is an [anchor](specs/concepts/anchoring.md): a user-fixed rule whose meaning the agents cannot change themselves, even while their methods evolve. You can still change it. Anchors limit what agents may rewrite; they do not make every AI output correct.
+Connect the inbox and portal separately, configure the weekly schedule and supply a list of expected receipts. `USE` names the connections the agent should use. Enforce access limits in the connected tools and configure approvals for sensitive actions.
 
-Set real project checks in `ptbk.json`; the initializer's placeholder is informational. Git tracks file changes, not every external action. External models and services receive the inputs you authorize.
+[Book language](https://github.com/webgptorg/promptbook/blob/main/specs/book-language/_index.md) · [VS Code extension](https://marketplace.visualstudio.com/items?itemName=promptbook.book-extension)
 
-## Running in the background
+## Context you can diff
 
-- **Always on.** The engine machine must stay available. By default, persistent project services return at OS startup: an agenda that was running can continue after checks; one you paused or stopped returns paused until you resume it. [Startup behavior](specs/cli/persistence.md)
-- **Private by default.** The browser dashboard and API are available only on that computer through a loopback address, with no pairing step. [Local API access](specs/cli/api.md)
-- **Attention.** Viewing a `+@User` message clears its shared attention indicator while the question keeps waiting. In a Project Console or `ptbk chat`, **Ctrl+N** toggles **Sounds & notifications (experimental)** for the project's open clients. Effects start Off, follow your last-used client and pause for ten seconds after input. Native delivery depends on OS permissions; exact terminal activation needs a verified Kitty notification connection. [Attention and notifications](specs/cli/notifications.md)
-- **Updates.** A background engine [updates itself](specs/cli/updates.md) when it has no other work: stable minor and patch releases of its major version, or a running prerelease to its stable release. It never installs a version your `ptbk.json` `updates` pin or range excludes, or one that needs a newer Node.js than your host runs, and you can switch it off on the dashboard's System page. Release signing and rollout delays are still being agreed with the platform, so your host access and backups still matter.
+Two suppliers can both issue invoice 184. You can review the fix in Git before the next receipt arrives.
 
-## App, engine and support
+```diff
+-RULE Match by invoice number.
++RULE Match by supplier and invoice number.
+```
 
-This repository is the **self-hosted engine**. The upcoming **Promptbook app** adds convenient remote control through an end-to-end encrypted relay connection, separate from the engine's local dashboard. [Register interest](https://www.ptbk.io/en) or [deploy Promptbook for your clients](https://www.ptbk.io/en/partnership).
+The **Agent–Project–Task (APT) framework** separates the rules that apply every time from the shared records and the work at hand.
 
-The [first-App specification](specs/app/integration.md) focuses on App-started VPS setup, project chat and native start/pause/stop controls. It also defines later extensions without claiming they are shipped.
+| Context | What it holds | Example |
+| --- | --- | --- |
+| **Agent** | Goal, rules and skills | Receipt Keeper matches a supplier and invoice number together. |
+| **Project** | Shared files, decisions and history | Monday’s register lists Acme invoice 184. |
+| **Task** | One piece of work and its checks | Compare Thursday’s copy with the register. Flag the match and preserve both files. |
 
-## Documentation
+The engine selects the context each task needs. A **skill** can explain how to read the supplier’s portal. A **harness** such as Claude Code or Codex runs the task. **Switching harnesses keeps the project’s rules and history intact.** [Read the APT whitepaper](https://www.ptbk.io/en/whitepaper).
 
-| Topic | Where |
+## Work you can hand over
+
+| Responsibility | What you get back |
 | --- | --- |
-| Every command and option | `ptbk help` · [Command reference](specs/cli/cli.md) |
-| Writing agents, tasks and chats | [Book language](specs/book-language/_index.md) · [Dictionary](specs/dictionary.md) |
-| The whole system | [Specifications](specs/_main.md) · [APT whitepaper](specs/whitepaper.md) |
-| Servers and providers | [Deployment guide](deploy/README.md) |
-| Brand assets | [Design](design/README.md) |
-| What changed | [Changelog](CHANGELOG.md) |
-| Helping out | [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Issues](https://github.com/webgptorg/promptbook/issues) |
+| **Maintain a repository** | A pull request with a proposed fix for a failing build and the checks that ran. |
+| **Follow up on email** | A draft reply in the original thread, with unanswered questions flagged. |
+| **Collect accounting documents** | A weekly list of missing receipts and suspected duplicates for review. |
+| **Prepare podcast content** | Chapters, show notes and draft posts for each new episode, ready for an editor. |
 
-A star, a reproducible issue or a contribution helps us build Promptbook. See the **[engine licence and proposed commercial terms](https://www.ptbk.io/en/licence)** ([česky](https://www.ptbk.io/cs/licence)). The proposed terms are not yet effective; the [notice accompanying this distribution](LICENSE.md) and any agreement actually accepted govern your rights.
+These examples depend on the tools, permissions and checks you configure. Your team can keep working in GitHub, email and the systems it already uses.
 
-Pre-Reborn: [legacy version 0.114.0-51](https://github.com/webgptorg/promptbook/tree/7ab4af6862d81a7e8b2a1ce8522f79bb2cd37231).
+## Running on your infrastructure
+
+- **Continuity.** The host must stay on and awake. With startup enabled, running projects can continue after a reboot and startup checks. Paused or stopped projects wait for you. [Startup behavior](https://github.com/webgptorg/promptbook/blob/main/specs/cli/persistence.md)
+- **Data.** Choose a local model through Ollama or a remote provider. Remote services receive the inputs they need. Git records project changes. For external actions, check the task trace and the service’s own logs.
+- **Review.** Define real checks in `ptbk.json`. The starter check is informational. Decide which actions need a person’s approval before granting access.
+
+| Promptbook App | Promptbook CLI |
+| :---: | :---: |
+| <img src="https://raw.githubusercontent.com/webgptorg/promptbook/main/design/screenshots/app-tasks.png" alt="The App shows active, scheduled and completed tasks for a sample bakery." width="400" /> | <img src="https://raw.githubusercontent.com/webgptorg/promptbook/ff8373e0c9c60f6608055cbd089f8826ee529b23/design/readme/cli-init.png" alt="The interactive ptbk init command asks what the new project should do." width="400" /> |
+
+## How it compares
+
+In n8n you can build a workflow step by step. In Promptbook you give a team an ongoing responsibility. Claude Code and Codex can handle individual tasks within that team. [Compare Promptbook with other tools](https://www.ptbk.io/en/srovnani).
+
+## Deploying at your company?
+
+Bring one recurring task and the systems it touches. We’ll walk through where Promptbook would run, what access it needs and which decisions stay with your team.
+
+**[Request a discovery call](https://www.ptbk.io/en#discovery)** · [See company examples](https://www.ptbk.io/en)
+
+---
+
+[CLI](https://github.com/webgptorg/promptbook/blob/main/specs/cli/cli.md) · [Specifications](https://github.com/webgptorg/promptbook/blob/main/specs/_main.md) · [Contributing](https://github.com/webgptorg/promptbook/blob/main/CONTRIBUTING.md) · [Security](https://github.com/webgptorg/promptbook/blob/main/SECURITY.md) · [License](https://github.com/webgptorg/promptbook/blob/main/LICENSE.md) · [Releases](https://github.com/webgptorg/promptbook/releases)

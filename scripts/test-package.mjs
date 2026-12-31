@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import { validateRelease } from './validate-release.mjs';
+import { verifyInstalledReadme } from './verify-installed-readme.mjs';
 
 /**
  * Packs the single `ptbk` package and verifies it the way users install it: project-local and global
@@ -137,6 +138,7 @@ try {
     await writeFile(join(fixture, 'package.json'), `${JSON.stringify({ name: 'ptbk-package-fixture', version: '1.0.0', private: true, scripts: { ptbk: 'ptbk', check: 'ptbk lint' } }, null, 2)}\n`);
     await writeFile(join(fixture, '.gitignore'), 'node_modules/\n');
     await npm(['install', '--save-dev', '--ignore-scripts', '--no-audit', '--no-fund', tarball], fixture);
+    await verifyInstalledReadme(fixture);
     const book = await execute(process.execPath, ['--input-type=module', '-e', [
         "import { Book, book } from 'ptbk';",
         "import { Book as SubpathBook } from 'ptbk/book.mjs';",
