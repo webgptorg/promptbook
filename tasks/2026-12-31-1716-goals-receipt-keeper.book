@@ -1,4 +1,6 @@
 TASK Goal enquiry: Receipt Keeper — 2026-12-31 17:16:44
 GOAL Decide whether Receipt Keeper's goals justify new work now, and record any useful tasks.
 TASK AGENT {Receipt Keeper}
+MODEL harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official
 TASK ORIGIN goal discovery
+TASK NOTE ptbk-router-model: {"selected":"harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official","requirement":"*","explicit":false}
