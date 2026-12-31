@@ -77,7 +77,7 @@ async function fixture(t) {
                 ...(body && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
             }),
             { ...actor, ...overrides },
-            { commitAiToolManagement: (_actor, fn) => fn(), recordAudit: async (name) => assert.equal(name, 'settings.update') },
+            { commitHarnessToolManagement: (_actor, fn) => fn(), recordAudit: async (name) => assert.equal(name, 'settings.update') },
         );
         return { status: response.status, body: await response.json() };
     };

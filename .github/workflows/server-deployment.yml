@@ -59,7 +59,7 @@ jobs:
           ! sudo grep -q 'Deployment smoke agenda' /var/log/promptbook-install.log
       - name: Noninteractive handoff, boot registration and deliberate stop
         run: |
-          sudo bash deploy/ubuntu/install.sh --init --path projects/my-agenda -- --non-interactive --installation global --no-harness --browser-profile isolated --browser-mode headless --no-dashboard --raw
+          sudo bash deploy/ubuntu/install.sh --init --path projects/my-agenda -- --non-interactive --installation global --no-harness --browser-profile isolated --browser-mode headless --raw
           sudo -iu promptbook bash -s <<'SMOKE'
             set -euxo pipefail
             test -w "$HOME/.local/share"

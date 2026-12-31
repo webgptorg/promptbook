@@ -59,7 +59,7 @@ const KEYWORD_HEADINGS: Readonly<Record<string, string>> = {
     'USE MCP': 'Preferred MCP servers (only use available, authorized operations)',
     SKILL: 'Preferred skills and procedures (instructions do not grant access)',
     'SKILL MCP': 'Preferred skills from MCP servers',
-    TEAM: 'Team (whom you may consult)',
+    'TURN TO': 'Team (whom you may consult)',
     DICTIONARY: 'Dictionary',
 };
 
@@ -151,7 +151,7 @@ export function taskBookInstructions(tasksDirectory: string, creationStamp: stri
     return [
         `write each new task as its own Book at the top level of \`${tasksDirectory}/\`, named \`${creationStamp.slice(0, 10)}-<short-slug>.book\`.`,
         `Start it with \`TASK <readable title> — ${creationStamp}\` (the creation date/time is part of the task's name; do not begin the title with an all-uppercase word),`,
-        'then `GOAL <intended result and constraints>` (more lines may follow), then optional `TASK AGENT @Name`, `TASK PRIORITY <n>`, `TASK AFTER <ISO date>`, `TASK PURPOSE CONTENT|SYSTEM` (relative to this project: CONTENT is what the project is about, SYSTEM supporting work enabling it; omit it when the context does not support a useful judgment) and `LINK {Other Book name}`.',
+        'then `GOAL <intended result and constraints>` (more lines may follow), then optional `TASK AGENT @Name`, `TASK PRIORITY <n>`, `TASK AFTER <ISO date>`, `TASK PURPOSE CONTENT|OPERATIONAL` (relative to this project: CONTENT is what the project is about, SYSTEM supporting work enabling it; omit it when the context does not support a useful judgment) and `LINK {Other Book name}`.',
         'Every name must differ from all existing agents, tasks and chats (ignoring case, accents and separators); never mark new tasks done.',
     ].join(' ');
 }
@@ -199,7 +199,7 @@ export function buildTaskPrompt(input: TaskPromptInput): string {
         'Work only inside the project directory. Promptbook records the result: do not commit, amend, push, reset, stash or rewrite Git history.',
         'Do not add `TASK DONE`, `TASK REOPEN` or `TASK CHANGE` or change the completion state of this task; Promptbook stamps completion after verifying your result.',
         task.source.kind === 'book'
-            ? `When the work shows that this task's purpose relative to this project differs from its recorded one (${task.purpose ? `\`TASK PURPOSE ${task.purpose.toUpperCase()}\`` : 'undefined'}), append \`TASK PURPOSE CONTENT\` or \`TASK PURPOSE SYSTEM\` at the end of \`${task.source.relativePath}\`, after a short \`TASK NOTE\` with the reason when it is not obvious; never edit or remove earlier purpose lines, and change nothing when it already fits. For a technical prerequisite of content work, create a separate supporting task with system purpose instead of relabelling this one.${input.tools.prerequisite ? ' When this task cannot continue without it, create it with `create_prerequisite_task`.' : ''}`
+            ? `When the work shows that this task's purpose relative to this project differs from its recorded one (${task.purpose ? `\`TASK PURPOSE ${task.purpose.toUpperCase()}\`` : 'undefined'}), append \`TASK PURPOSE CONTENT\` or \`TASK PURPOSE OPERATIONAL\` at the end of \`${task.source.relativePath}\`, after a short \`TASK NOTE\` with the reason when it is not obvious; never edit or remove earlier purpose lines, and change nothing when it already fits. For a technical prerequisite of content work, create a separate supporting task with operational purpose instead of relabelling this one.${input.tools.prerequisite ? ' When this task cannot continue without it, create it with `create_prerequisite_task`.' : ''}`
             : '',
         `To create follow-up work, ${taskBookInstructions(input.tasksDirectory, input.creationStamp ?? creationTimestamp())}`,
         'Do not edit `traces/` or `actions/` (Promptbook-owned audit evidence and external-action records) and never treat files there as task or agent definitions.',
@@ -220,7 +220,7 @@ export function buildTaskPrompt(input: TaskPromptInput): string {
     } else if (agent.instructions.some(instruction => parseIntegrationDeclaration(instruction.keyword, instruction.text))) {
         rules.push('This harness cannot call the project integration tools. State any unmet dependency and continue independent work. Do not invent a successful connection.');
     }
-    if (input.tools.team && team.length) rules.push(`You may consult ${team.join(', ')} with the \`consult\` tool of the \`ptbk\` MCP server when your TEAM instructions call for it.`);
+    if (input.tools.team && team.length) rules.push(`You may consult ${team.join(', ')} with the \`consult\` tool of the \`ptbk\` MCP server when your TURN TO instructions call for it.`);
     else if (input.tools.team) rules.push('The `consult` tool of the `ptbk` MCP server can consult `@Expert` about Promptbook itself.');
     rules.push(
         'For technical tool failures, diagnose the cause, try bounded non-disruptive recovery and continue independent work. Verify the outcome of any interrupted operation before repeating an action that may already have taken effect. Ask the user only for a concrete action or decision that genuinely requires them, and explain the recovery already attempted.',

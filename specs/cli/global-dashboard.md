@@ -1,8 +1,8 @@
-# Global dashboard and host-wide project registry
+# Projects on This Computer (host console and registry)
 
 [Main specification](../_main.md) · [Project dashboard](terminal.md) · [Project locking](locking.md) · [Emergency stop](panic.md)
 
-`ptbk dashboard --global` is a continuously refreshed overview of known projects and their engines on the local operating system. It works from any CWD, including outside Git and outside a Promptbook project, without selecting or initializing that directory. Diagnose conflicting project selectors such as `--path` rather than silently narrowing global scope.
+`ptbk console --global` is a continuously refreshed overview of known projects and their engines on the local operating system. It works from any CWD, including outside Git and outside a Promptbook project, without selecting or initializing that directory. Diagnose conflicting project selectors such as `--path` rather than silently narrowing global scope.
 
 There is no global engine. Each engine owns one project agenda or a [pending initialization](../app/onboarding.md) until setup completes. The global dashboard is an independent discovery/navigation/control client, not another scheduler. Its terminal tab title follows [terminal-title](terminal-title.md): `ptbk <animated default agent visual> Global`.
 

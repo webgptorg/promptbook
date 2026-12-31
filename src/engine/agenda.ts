@@ -93,7 +93,7 @@ import {
 } from './generated.js';
 import type { RecoveryTarget } from '../onboarding/recovery.js';
 import { HarnessPool, instanceEnvironment, accountHome, nativeSetupTool } from './harnesses.js';
-import { aiToolId, instanceAiToolId, type AiToolsBackend, type AiToolTarget } from '../app/ai-tools.js';
+import { legacyHarnessId, instanceHarnessToolId, type HarnessToolsBackend, type HarnessToolTarget } from '../app/ai-tools.js';
 import { parseEnvironmentReference } from '../tools/environment.js';
 import { domainAttention } from './attention.js';
 import { taskWaits } from './task-waits.js';
@@ -1619,7 +1619,7 @@ export class Agenda {
         const canProceed = () => this.serviceState === 'running' && (!prioritizedVersion || this.updater.prioritizedTarget === prioritizedVersion);
         try {
             if (!canProceed() || !this.updater.isDue) return;
-            this.waitView = { kind: 'idle', reason: 'System task: updating the Promptbook engine (nothing new starts until it ends).', skippable: false };
+            this.waitView = { kind: 'idle', reason: 'Engine-owned task: updating the Promptbook engine (nothing new starts until it ends).', skippable: false };
             this.touch();
             await this.updater.run({
                 reserve,
@@ -2418,7 +2418,7 @@ export class Agenda {
         this.armChatRecheck(stored.chat.name, schedule);
         await this.saveChatRechecks();
         this.log(
-            schedule.aiToolId ? `No reply in {${stored.chat.name}} (${cause}). Sign in again in Settings > AI tools; the waiting reply resumes after verification, without periodic retries.`
+            schedule.aiToolId ? `No reply in {${stored.chat.name}} (${cause}). Sign in again in Settings > Harnesses (AI tools in older App versions); the waiting reply resumes after verification, without periodic retries.`
                 : `No reply in {${stored.chat.name}} (${cause}). Nobody needs to retry it: automatic recheck ${rounds} is due ${formatShortTime(Date.parse(schedule.nextAt), now, this.timeZone)}${equivalent ? ' (the same failure repeated, so it waits longer)' : ''}, sooner when tools change or you write again.`,
             'warning',
         );
@@ -3590,7 +3590,7 @@ export class Agenda {
         const routerProblem = routing.probed || evaluated.some((item) => ['needs-assignment', 'assigning'].includes(item.readiness.kind) || (workKindOf(item.task) === 'assignment' && item.readiness.kind === 'blocked')) || this.hasRouterBlocker()
             ? await this.routerProblem(await routing.probe()) : undefined;
         const delayed = new Set(evaluated
-            .filter(({ task, readiness }) => routerProblem && task.purpose !== 'system' && readiness.kind === 'needs-assignment' && !readiness.ahead)
+            .filter(({ task, readiness }) => routerProblem && task.purpose !== 'operational' && readiness.kind === 'needs-assignment' && !readiness.ahead)
             .map(({ task }) => task.ref));
         const now = Date.now();
         for (const [key, until] of this.claimDeferred) if (until <= now) this.claimDeferred.delete(key);
@@ -3622,7 +3622,7 @@ export class Agenda {
                 this.logOnce(`${reason} ${action}`, 'warning');
                 this.setBlocker({ kind: 'workspace', title: 'Unrelated uncommitted changes', reason, action, recheckAt: new Date(Date.now() + 60_000).toISOString() });
                 for (const { task, readiness } of candidates) {
-                    if (task.purpose !== 'system' && !(readiness.kind === 'needs-assignment' && readiness.ahead)) delayed.add(task.ref);
+                    if (task.purpose !== 'operational' && !(readiness.kind === 'needs-assignment' && readiness.ahead)) delayed.add(task.ref);
                 }
                 await this.maybeStartReport(delayed);
                 await this.wait(60_000, { kind: 'workspace', reason, action, skippable: false });
@@ -3859,7 +3859,7 @@ export class Agenda {
             ...(recentFailures.length ? ['', 'Recent failed tasks (context):', ...recentFailures.map((result) => `- {${result.title}}: ${result.summary.slice(0, 200)}`)] : []),
         ].join('\n');
         const path = await newTaskPath(this.tasksDirectory, 'project health check', Date.now(), this.timeZone);
-        await this.addTaskFile(path, renderTaskBook({ title, description, commitments: ['TASK AGENT @Fixer', 'TASK PURPOSE SYSTEM', `TASK ORIGIN ${HEALTH_ORIGIN}`] }), `Add task - ${title}`, this.commitMode, [title]);
+        await this.addTaskFile(path, renderTaskBook({ title, description, commitments: ['TASK AGENT @Fixer', 'TASK PURPOSE OPERATIONAL', `TASK ORIGIN ${HEALTH_ORIGIN}`] }), `Add task - ${title}`, this.commitMode, [title]);
         await this.state.writeHealth({ fingerprint, scheduledAt: new Date().toISOString(), task: title });
         this.log(`Fixer will check ${findings.length} project health finding(s) in {${title}}.`);
         return true;
@@ -3999,7 +3999,7 @@ export class Agenda {
                     source: item.task.source.relativePath,
                     until: item.readiness.kind === 'waiting-until' ? new Date(item.readiness.until).toISOString() : undefined,
                     origin: item.task.origin,
-                    // Presentation only: views mute supporting system work.
+                    // Presentation only: views mute supporting operational work.
                     ...(item.task.purpose ? { purpose: item.task.purpose } : {}),
                     // What an awaiting task waits for (its attention is that request's, never a second occurrence).
                     ...(waitingFor ? { waitingFor } : {}),
@@ -5987,7 +5987,7 @@ export class Agenda {
                     `Integrate the remote changes with a visible merge: run \`git merge --no-ff --no-commit ${conflict.upstream}\`, resolve each conflict so that both intents are kept (inspect \`git log ${conflict.branch}...${conflict.upstream}\`), consult your team only when a genuine judgment is needed, then \`git add\` the resolved files and finish with \`git commit --no-edit -m ${JSON.stringify(prefixedSubject(`Merge ${conflict.upstream} into ${conflict.branch} (conflicts resolved by Fixer)`, 'git.merge')).replaceAll('`', '\\`').replaceAll('$', '\\$')} --trailer "PTBK-Source: engine" --trailer "PTBK-Type: git.merge" --trailer "PTBK-Agent: Fixer"\`. This merge commit is the one exception to "do not commit yourself".`,
                     'Never rebase, reset, amend, force-push or discard either side. If the conflict cannot be resolved safely, abort the merge (`git merge --abort`) and explain why.',
                 ].join('\n\n'),
-                commitments: ['TASK AGENT @Fixer', 'TASK PURPOSE SYSTEM', `TASK ORIGIN ${origin}`],
+                commitments: ['TASK AGENT @Fixer', 'TASK PURPOSE OPERATIONAL', `TASK ORIGIN ${origin}`],
             }),
             { flag: 'wx' },
         );
@@ -6100,9 +6100,9 @@ export class Agenda {
     }
 
     /** Adapts the real project tool inventory to browser credential maintenance without a second configuration store. */
-    public aiToolsBackend(): AiToolsBackend {
+    public harnessToolsBackend(): HarnessToolsBackend {
         const profilePrefix = 'project-' + shortHash(this.options.project.root, 24) + '-';
-        const prepare: AiToolsBackend['prepare'] = (target, method, key) => {
+        const prepare: HarnessToolsBackend['prepare'] = (target, method, key) => {
             const profile = profilePrefix + randomUUID();
             const variable = 'PTBK_TOOL_' + shortHash(target.tool.name, 16).toUpperCase() + '_API_KEY';
             const tool: HarnessToolRecord = method === 'account'
@@ -6111,12 +6111,12 @@ export class Agenda {
             const env = instanceEnvironment(target.plugin, tool, key ? { name: variable, value: key, source: '.env' } : undefined, this.options.env);
             return { projectRoot: this.options.project.root, tool, env, executablePath: target.context.executablePath };
         };
-        const discard: AiToolsBackend['discard'] = async context => {
+        const discard: HarnessToolsBackend['discard'] = async context => {
             const profile = context.tool?.accountProfile;
             const plugin = context.tool && HARNESS_PLUGINS.find(item => item.variant === context.tool!.variant);
             if (plugin && profile?.startsWith(profilePrefix)) await rm(accountHome(plugin, profile, this.options.env), { recursive: true, force: true });
         };
-        const saveCredentials = async (target: AiToolTarget, context: import('../harness/types.js').HarnessContext, key?: string, verified = true): Promise<void> => {
+        const saveCredentials = async (target: HarnessToolTarget, context: import('../harness/types.js').HarnessContext, key?: string, verified = true): Promise<void> => {
             const tool = context.tool!;
             const changes = { ...(verified ? { enable: true as const } : {}), authentication: tool.authentication, accountProfile: tool.accountProfile ?? null,
                 apiKeyEnv: tool.authentication === 'API_KEY' ? parseEnvironmentReference(tool.apiKey)! : null };
@@ -6129,10 +6129,10 @@ export class Agenda {
             if (result.status === 'needs-acknowledgement') throw new PtbkError(result.summary, { kind: 'conflict' });
             if (verified) this.pool.authenticated(context);
             await this.recheckTools();
-            if (verified) { this.resumeAiToolChats(aiToolId(target.plugin.id)); this.resumeAiToolChats(instanceAiToolId(target.tool.name)); }
+            if (verified) { this.resumeHarnessChats(legacyHarnessId(target.plugin.id)); this.resumeHarnessChats(instanceHarnessToolId(target.tool.name)); }
         };
-        const targetsFor = async (selected: readonly { plugin: HarnessPlugin; record?: HarnessToolRecord }[], managed = false): Promise<AiToolTarget[]> => {
-                const targets: AiToolTarget[] = [];
+        const targetsFor = async (selected: readonly { plugin: HarnessPlugin; record?: HarnessToolRecord }[], managed = false): Promise<HarnessToolTarget[]> => {
+                const targets: HarnessToolTarget[] = [];
                 for (const { plugin, record } of selected) {
                     const active = record?.isEnabled === true;
                     const initial = nativeSetupTool(plugin, shortHash(this.options.project.root, 24));
@@ -6152,11 +6152,11 @@ export class Agenda {
                     }
                     // A catalog candidate has not been launch-verified; explicit sign-in can resolve the runnable path.
                     const executablePath = active && inspection.problem !== 'unstartable' ? inspection.executablePath : undefined;
-                    targets.push({ plugin, tool, context: { ...context, executablePath }, inspection, configured: Boolean(record), ...(managed && record ? { instanceId: instanceAiToolId(record.name) } : {}) });
+                    targets.push({ plugin, tool, context: { ...context, executablePath }, inspection, configured: Boolean(record), ...(managed && record ? { instanceId: instanceHarnessToolId(record.name) } : {}) });
                 }
                 return targets;
         };
-        const legacyTargets = async (): Promise<AiToolTarget[]> => {
+        const legacyTargets = async (): Promise<HarnessToolTarget[]> => {
                 const records = this.pool.allInstances();
                 // The v1 App identifies adapter variants, not individual records. Prefer enabled hosted credentials over
                 // a local connection of the same variant; a disabled record must never shadow an enabled one.
@@ -6200,7 +6200,7 @@ export class Agenda {
                         if (result.outcome !== 'installed') throw new PtbkError('The harness could not be installed on the engine host.', { kind: 'usage' });
                     }
                     if (signal.aborted) throw new PtbkError('Setup was cancelled.', { kind: 'conflict' });
-                    return await access.commitAiToolManagement(actor, async () => await this.toolOperation({
+                    return await access.commitHarnessToolManagement(actor, async () => await this.toolOperation({
                         operation: { kind: 'add', tool: { type: 'HARNESS', variant: candidate.variant, name: candidate.name,
                             isEnabled: false, authentication: candidate.authentication, ...(candidate.accountProfile ? { accountProfile: candidate.accountProfile } : {}), ...(candidate.apiKey ? { apiKeyEnv: parseEnvironmentReference(candidate.apiKey)! } : {}) } }, via: 'api',
                     }));
@@ -6216,12 +6216,12 @@ export class Agenda {
                         ? { kind: 'move', name, ...(adjacent ? request.direction === 'up' ? { before: adjacent.name } : { after: adjacent.name } : {}) }
                         : { kind: request.action, name };
                 if (request.action === 'move' && !adjacent) return { status: 'no-op', summary: 'Already at the end of the list.', notes: [] };
-                const result = await access.commitAiToolManagement(actor, async () => await this.toolOperation({
+                const result = await access.commitHarnessToolManagement(actor, async () => await this.toolOperation({
                     operation, via: 'api', acknowledgements: { force: request.finishCurrent, confirmLastOfType: request.confirmLast },
                 }, target.tool));
                 if (result.status === 'applied' && (request.action === 'remove' || request.action === 'disable' || request.action === 'rename' || request.action === 'enable')) {
-                    this.resumeAiToolChats(instanceAiToolId(name));
-                    this.resumeAiToolChats(aiToolId(target.plugin.id));
+                    this.resumeHarnessChats(instanceHarnessToolId(name));
+                    this.resumeHarnessChats(legacyHarnessId(target.plugin.id));
                 }
                 return result;
             }, prepare, commit: (target, context, key) => saveCredentials(target, context, key), discard,
@@ -6246,7 +6246,7 @@ export class Agenda {
             onConfigurationChange: listener => {
                 // Config edits may originate in the Console, CLI or Git, not only this App. Emit the same event for
                 // each affected adapter so a long-lived Home page drops obsolete requests without another login/check.
-                const fingerprint = () => new Map([...HARNESS_PLUGINS.map(plugin => [plugin.id, JSON.stringify((this.pool?.allInstances() ?? []).filter(tool => tool.variant === plugin.variant))] as const), ...(this.pool?.allInstances() ?? []).map(tool => [instanceAiToolId(tool.name), JSON.stringify(tool)] as const)]);
+                const fingerprint = () => new Map([...HARNESS_PLUGINS.map(plugin => [plugin.id, JSON.stringify((this.pool?.allInstances() ?? []).filter(tool => tool.variant === plugin.variant))] as const), ...(this.pool?.allInstances() ?? []).map(tool => [instanceHarnessToolId(tool.name), JSON.stringify(tool)] as const)]);
                 let before = fingerprint();
                 return this.onChange(() => {
                     const after = fingerprint();
@@ -6256,7 +6256,7 @@ export class Agenda {
             },
             onFailure: listener => this.pool.onAuthenticationFailure(listener),
             temporarilyUnavailable: async (target, availability, diagnostic) => { this.pool.markAvailability(target.tool.name, { diagnostic, availability }, target.context); await this.recheckTools(); },
-            verified: async target => { this.pool.authenticated(target.context); await this.recheckTools(); this.resumeAiToolChats(aiToolId(target.plugin.id)); this.resumeAiToolChats(instanceAiToolId(target.tool.name)); },
+            verified: async target => { this.pool.authenticated(target.context); await this.recheckTools(); this.resumeHarnessChats(legacyHarnessId(target.plugin.id)); this.resumeHarnessChats(instanceHarnessToolId(target.tool.name)); },
             signOut: async target => {
                 const context = prepare(target, 'account');
                 await saveCredentials(target, context, undefined, false);
@@ -6275,7 +6275,7 @@ export class Agenda {
         this.pool.authenticated(target.context);
         if (availability) this.pool.markAvailability(target.context.tool?.name ?? target.tool.name, { diagnostic: 'Live verification deferred while the provider is unavailable.', availability }, target.context);
         await this.recheckTools();
-        this.resumeAiToolChats(aiToolId(target.plugin.id)); this.resumeAiToolChats(instanceAiToolId(target.tool.name));
+        this.resumeHarnessChats(legacyHarnessId(target.plugin.id)); this.resumeHarnessChats(instanceHarnessToolId(target.tool.name));
     }
 
     /** Only an authentication blocker gets a sign-in action, never a quota or transient network failure. */
@@ -6291,11 +6291,11 @@ export class Agenda {
             return noUsableHarness || [item.tool.name, plugin?.id, plugin?.displayName].some(label => label && text.includes(label.toLowerCase()));
         });
         const plugin = tool && HARNESS_PLUGINS.find(item => item.variant === tool.tool.variant);
-        return plugin && tool ? (inventory.filter(item => item.tool.variant === tool.tool.variant && item.tool.isEnabled).length > 1 ? instanceAiToolId(tool.tool.name) : aiToolId(plugin.id)) : undefined;
+        return plugin && tool ? (inventory.filter(item => item.tool.variant === tool.tool.variant && item.tool.isEnabled).length > 1 ? instanceHarnessToolId(tool.tool.name) : legacyHarnessId(plugin.id)) : undefined;
     }
 
     /** A real verified response wakes each waiting reply once; elapsed time alone never retries expired credentials. */
-    private resumeAiToolChats(id: string): void {
+    private resumeHarnessChats(id: string): void {
         for (const entry of this.chatRechecks.values()) if (entry.schedule.aiToolId === id) {
             this.armChatRecheck(entry.name, { ...entry.schedule, aiToolId: undefined, nextAt: new Date().toISOString() });
         }

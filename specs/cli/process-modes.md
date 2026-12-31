@@ -5,9 +5,9 @@
 `ptbk start` separates engine process placement from [presentation and input policy](interactive-ui.md):
 
 - **Daemon** (default, `--daemon`): runs in the background independently of the launching terminal and any dashboard.
-- **Foreground** (`--foreground`): the launching invocation hosts the ongoing engine until it stops. A suitable terminal presents the live controls; raw/noninteractive use emits plain events. This explicit engine-hosting invocation is not an attached `ptbk dashboard` client.
+- **Foreground** (`--foreground`): the launching invocation hosts the ongoing engine until it stops. A suitable terminal presents the live controls; raw/noninteractive use emits plain events. This explicit engine-hosting invocation is not an attached `ptbk console` client.
 
-Daemon and foreground are mutually exclusive. `--raw` changes output, not placement: `ptbk start --raw` still launches a daemon and returns once; `ptbk start --foreground --raw` stays foreground. `--interactive` enables appropriate interaction, not implicit foreground mode. In a suitable interactive terminal, successful daemon `start`, `restart` and `init` automatically attach the independent project dashboard afterwards; `--no-dashboard`, raw/no-UI/noninteractive or redirected use suppresses that attachment. Foreground already owns its live view and never opens a second attached dashboard.
+Daemon and foreground are mutually exclusive. `--raw` changes output, not placement: `ptbk start --raw` still launches a daemon and returns once; `ptbk start --foreground --raw` stays foreground. `--interactive` enables appropriate interaction, not implicit foreground mode. In a suitable interactive terminal, successful daemon `start`, `restart` and `init` automatically attach the independent project dashboard afterwards; `--no-console`, raw/no-UI/noninteractive or redirected use suppresses that attachment. Foreground already owns its live view and never opens a second attached dashboard.
 
 Successful init performs the ordinary daemon start after technical setup. Its ordinary interactive finish automatically attaches the shared independent dashboard unless explicitly suppressed/skipped; raw/no-UI/noninteractive use returns directly. It never becomes foreground engine ownership or waits for the first task. Reuse the same lifecycle operation when start first needs initialization; one request must not recursively create another worker. Reuse an existing service without changing its configuration or pause/draining intent. See [initialization](initialization.md).
 
@@ -15,9 +15,9 @@ Successful init performs the ordinary daemon start after technical setup. Its or
 
 Every engine belongs to one concrete selected project directory. There is no global engine, and different installation paths/versions cannot create concurrent owners of the same project. [Exclusive project ownership](locking.md) is acquired by the engine, not by a viewer.
 
-`ptbk dashboard` attaches a continuous terminal view to an existing project engine without initializing, starting, owning or replacing it. There may be zero, one or many simultaneous terminal/browser/API clients. Opening or leaving any of them changes neither the engine's lifetime nor its scheduling state. All clients observe the engine's state and invoke its shared control operations; they do not maintain independent queues or pause flags. A missing or unreachable selected service produces an actionable unsuccessful result with startup guidance, not implicit startup.
+`ptbk console` attaches a continuous terminal view to an existing project engine without initializing, starting, owning or replacing it. There may be zero, one or many simultaneous terminal/browser/API clients. Opening or leaving any of them changes neither the engine's lifetime nor its scheduling state. All clients observe the engine's state and invoke its shared control operations; they do not maintain independent queues or pause flags. A missing or unreachable selected service produces an actionable unsuccessful result with startup guidance, not implicit startup.
 
-`ptbk dashboard --global` instead opens the independent [host-wide overview](global-dashboard.md), from any directory. It lists known projects including stopped ones, discovers live owners and attaches to their dashboards without `cd`. Explicit individual/bulk controls use shared lifecycle operations; navigation alone never starts work. It stays open with zero entries and notices later registrations/starts. It never launches a global worker or acquires any project lock.
+`ptbk console --global` instead opens the independent [host-wide overview](global-dashboard.md), from any directory. It lists known projects including stopped ones, discovers live owners and attaches to their dashboards without `cd`. Explicit individual/bulk controls use shared lifecycle operations; navigation alone never starts work. It stays open with zero entries and notices later registrations/starts. It never launches a global worker or acquires any project lock.
 
 `ptbk start --paused` is a shared launch policy in either explicit placement mode: an absent service starts with manual pause installed before claims; inspection/control/chat remain usable. Repeated start preserves a live owner’s state.
 
@@ -30,7 +30,7 @@ Engine lifecycle mutation and dashboard attachment remain distinct operations, b
 - successful daemon `ptbk start` attaches the project dashboard by default, including when the engine was already running;
 - successful `ptbk restart` attaches the replacement project's dashboard by default;
 - successful interactive init attaches after its finite finish;
-- `--no-dashboard`, raw/no-UI/noninteractive or redirected use performs/reports the operation and returns without a viewer.
+- `--no-console`, raw/no-UI/noninteractive or redirected use performs/reports the operation and returns without a viewer.
 
 Pause, resume and stop remain one-shot controls and do not automatically attach a dashboard. Start may first use shared setup when permitted; `--non-interactive` forbids hidden setup prompts. Repeated start never replaces configuration or pause/draining intent.
 

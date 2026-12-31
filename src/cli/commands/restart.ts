@@ -13,7 +13,7 @@ import { liveSnapshot, renderServiceResult } from '../service-view.js';
  * Explicit options that change a restart's launch configuration (presentation/selection options do not).
  */
 function launchChanges(context: CommandContext): string[] {
-    return [...context.explicit].filter((name) => !['path', 'raw', 'no-ui', 'interactive', 'non-interactive', 'terminal-title', 'json', 'daemon', 'timeout', 'dashboard'].includes(name));
+    return [...context.explicit].filter((name) => !['path', 'raw', 'no-ui', 'interactive', 'non-interactive', 'terminal-title', 'json', 'daemon', 'timeout', 'console'].includes(name));
 }
 
 /**
@@ -37,7 +37,7 @@ export default async function restart(context: CommandContext, expectedInstanceI
     const tasksDirectory = tasksOverride(context) ?? previous?.tasksDirectory;
     const lookup = await lookupService(project);
     if (expectedInstanceId && (lookup.state !== 'running' || lookup.record.instanceId !== expectedInstanceId)) {
-        throw new PtbkError('The discovered engine stopped, changed owner or no longer answers; it was not restarted.', { kind: 'conflict', project: project.root, next: ['Inspect it with `ptbk dashboard --global` and retry.'] });
+        throw new PtbkError('The discovered engine stopped, changed owner or no longer answers; it was not restarted.', { kind: 'conflict', project: project.root, next: ['Inspect it with `ptbk console --global` and retry.'] });
     }
     if (lookup.state === 'unreachable') {
         throw new PtbkError('The recorded ptbk service does not answer, so it was not restarted.', { kind: 'conflict', project: project.root, reason: lookup.reason, effect: 'Nothing was stopped or started.', next: ['Run `ptbk status` again shortly.'] });
@@ -85,10 +85,10 @@ export default async function restart(context: CommandContext, expectedInstanceI
     }
     if (wantsDashboardHandoff(context)) {
         const { style } = context.terminal;
-        context.terminal.write(`${style.bold(style.success('Restarted.'))} ${message} ${style.muted('Opening the dashboard (leaving it keeps the service running)…')}\n`);
+        context.terminal.write(`${style.bold(style.success('Restarted.'))} ${message} ${style.muted('Opening the Project Console (leaving it keeps the service running)…')}\n`);
         return (await attachDashboard(context, project, replacement)) || EXIT.success;
     }
     const snapshot = await liveSnapshot(project, replacement);
-    await renderServiceResult(context, snapshot, { client: replacement.client, outcome: { title: 'Restarted', message, tone: 'success' }, next: ['ptbk dashboard', 'ptbk stop'] });
+    await renderServiceResult(context, snapshot, { client: replacement.client, outcome: { title: 'Restarted', message, tone: 'success' }, next: ['ptbk console', 'ptbk stop'] });
     return EXIT.success;
 }

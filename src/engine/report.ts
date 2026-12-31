@@ -75,7 +75,7 @@ export type ReportView = {
 
 /**
  * Evidence for Chatter's owner brief. Use task purpose to omit known supporting work, while keeping confirmed
- * requests even when their underlying task is system work.
+ * requests even when their underlying task is operational work.
  *
  * @private project report
  */
@@ -89,12 +89,12 @@ export function projectBriefDigest(
     const purposeBySource = new Map(tasks.map((task) => [task.source, task.purpose]));
     const active = (snapshot.active ?? (snapshot.current ? [snapshot.current] : [])).filter((work) => {
         const purpose = purposeByRef.get(work.taskRef);
-        return (purpose === 'content' || (purpose !== 'system' && work.kind === 'task')) && work.phase !== 'awaiting-user';
+        return (purpose === 'content' || (purpose !== 'operational' && work.kind === 'task')) && work.phase !== 'awaiting-user';
     });
-    const queue = snapshot.queue.filter((task) => task.kind !== 'engine' && task.purpose !== 'system' && task.readiness !== 'active');
+    const queue = snapshot.queue.filter((task) => task.kind !== 'engine' && task.purpose !== 'operational' && task.readiness !== 'active');
     const results = snapshot.results.recent.filter((result) => {
         const purpose = result.source ? purposeBySource.get(result.source) : purposeByRef.get(result.ref);
-        const isProjectResult = purpose === 'content' || (purpose !== 'system' && (result.kind === 'task' || !result.kind));
+        const isProjectResult = purpose === 'content' || (purpose !== 'operational' && (result.kind === 'task' || !result.kind));
         return isProjectResult && (result.outcome === 'completed' || result.outcome === 'completed-uncommitted');
     });
 
@@ -108,7 +108,7 @@ export function projectBriefDigest(
         }));
     }
     if (results.length) lines.push('Recent results:', ...results.slice(0, 8).map((result) => `- ${result.endedAt} ${result.outcome}: "${result.title}" — ${result.summary}`));
-    const actions = (snapshot.actions?.recent ?? []).filter((action) => !action.system && !(action.source && purposeBySource.get(action.source) === 'system'));
+    const actions = (snapshot.actions?.recent ?? []).filter((action) => !action.system && !(action.source && purposeBySource.get(action.source) === 'operational'));
     if (actions.length) lines.push('Recent external actions:', ...actions.slice(0, 5).map((action) => `- ${action.at ?? ''} ${action.outcome}: ${action.operation}${action.service ? ` on ${action.service}` : ''}`));
 
     const toolWait = snapshot.tools?.waiting;

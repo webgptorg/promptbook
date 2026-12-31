@@ -1,6 +1,6 @@
 {
     "name": "ptbk",
-    "version": "0.120.0-38",
+    "version": "0.121.1-0",
     "description": "Run AI agents in the background on your computer or server. Keep project context in Git and define ongoing responsibilities in plain-text Book files.",
     "private": false,
     "promptbookVps": [

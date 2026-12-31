@@ -1,0 +1,7 @@
+TASK Goal enquiry: Spec-keeper — 2026-12-30 21:44:57
+GOAL Decide whether Spec-keeper's goals justify new work now, and record any useful tasks.
+TASK AGENT @Spec-keeper
+MODEL harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official
+TASK ORIGIN goal discovery
+TASK NOTE ptbk-router-model: {"selected":"harness=OPENAI_CODEX model=gpt-6.1-sol thinking=medium runtime=official","requirement":"*","explicit":false}
+TASK DONE 2026-12-30T21:49:36+01:00

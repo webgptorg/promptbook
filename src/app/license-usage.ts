@@ -2,13 +2,13 @@ import type { AgentView, BrowserDetailView, ToolView } from '../engine/snapshot.
 
 /**
  * Content-free commercial counts. Unknown is null, never an invented zero or an enforcement decision.
- * The specialist count is also reported separately from the legacy heartbeat `agents` and `members` meanings.
+ * The Billable Agent count is also reported separately from the legacy heartbeat `agents` and `members` meanings.
  *
  * @private App licensing diagnostics
  */
 export type LicenseUsage = {
     readonly version: 1;
-    readonly specialists: number;
+    readonly billableAgents: number;
     readonly controllingUsers: number | null;
     readonly harnessInstances: number | null;
     readonly browserProfiles: number | null;
@@ -28,7 +28,7 @@ export function summarizeLicenseUsage(input: {
 }): LicenseUsage {
     return {
         version: 1,
-        specialists: input.agents.filter((agent) => !agent.role).length,
+        billableAgents: input.agents.filter((agent) => !agent.role).length,
         controllingUsers: input.controllingUsers,
         harnessInstances: input.tools ? input.tools.filter((tool) => tool.type === 'HARNESS' && (tool.isEnabled || tool.retained)).length : null,
         browserProfiles: input.browsers ? new Set(input.browsers.filter((browser) => browser.isEnabled || browser.retained).map((browser) => browser.profilePath)).size : null,

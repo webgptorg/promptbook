@@ -12,10 +12,10 @@ test('the README quickstart, documentation and artwork resolve in the checkout',
     assert.match(readme, /href="#quickstart"/);
     assert.match(readme, /^## Quickstart\r?$/m);
     assert.ok(readme.includes('npm install --global ptbk'));
-    assert.ok(readme.includes('https://www.ptbk.io/en#discovery'));
-    assert.ok(readme.includes('https://www.ptbk.io/en/srovnani'));
-
-    const links = readme.matchAll(/(?:\]\(|(?:href|src|srcset)=")([^"\s)]+)/g);
+    const links = [...readme.matchAll(/(?:\]\(|(?:href|src|srcset)=")([^"\s)]+)/g)];
+    const targets = new Set(links.map(([, target]) => target));
+    assert.ok(targets.has('https://www.ptbk.io/en#discovery'));
+    assert.ok(targets.has('https://www.ptbk.io/en/srovnani'));
     for (const [, target] of links) {
         if (target.startsWith('#')) continue;
         const url = new URL(target);

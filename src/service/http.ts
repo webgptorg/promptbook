@@ -426,11 +426,12 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
             // `system` is the former name of engine-owned definitions (before purpose took that word).
             const kindParameter = url.searchParams.get('kind') ?? undefined;
             const kind = kindParameter === 'system' ? 'engine' : kindParameter;
-            const purpose = url.searchParams.get('purpose') ?? undefined;
+            const requestedPurpose = url.searchParams.get('purpose') ?? undefined;
+            const purpose = requestedPurpose === 'system' ? 'operational' : requestedPurpose;
             const tasks = await agenda.taskInventory();
             if (sort && !(TASK_SORT_FIELDS as readonly string[]).includes(sort)) throw new PtbkError(`Unknown task sort "${sort}".`, { kind: 'usage', next: [`Use one of ${TASK_SORT_FIELDS.join(', ')}.`] });
             if (kind && kind !== 'ordinary' && kind !== 'engine') throw new PtbkError(`Unknown task kind "${kind}".`, { kind: 'usage', next: ['Use kind=ordinary or kind=engine.'] });
-            if (purpose && !['content', 'system', 'undefined'].includes(purpose)) throw new PtbkError(`Unknown task purpose "${purpose}".`, { kind: 'usage', next: ['Use purpose=content, purpose=system or purpose=undefined.'] });
+            if (purpose && !['content', 'operational', 'undefined'].includes(purpose)) throw new PtbkError(`Unknown task purpose "${purpose}".`, { kind: 'usage', next: ['Use purpose=content, purpose=operational or purpose=undefined.'] });
             const filter: TaskFilter = { text: url.searchParams.get('text') ?? undefined, readiness: url.searchParams.get('readiness') ?? undefined, agent: url.searchParams.get('agent') ?? undefined, kind: kind as TaskFilter['kind'], purpose: purpose as TaskFilter['purpose'] };
             const filtered = filterTasks(tasks, filter);
             const ordered = sort ? sortTasks(filtered, sort as TaskSortField, url.searchParams.get('descending') === '1') : filtered;

@@ -23,14 +23,14 @@ import { errorMessage } from '../common/errors.js';
 /**
  * Shared consultation budget of one task.
  *
- * @private TEAM consultations
+ * @private TURN TO consultations
  */
 export type ConsultationBudget = { calls: number };
 
 /**
  * Context of the tools offered to one agent turn.
  *
- * @private TEAM consultations
+ * @private TURN TO consultations
  */
 export type TeamContext = {
     readonly project: Project;
@@ -95,7 +95,7 @@ async function askUser(context: TeamContext, question: string, choices: unknown,
  * Start or end of one consultation. `id` pairs them; `acquired` is the harness configuration revision the advisor
  * acquired, so the work that holds it keeps that exact revision in use (or retained) until the consultation ends.
  *
- * @private TEAM consultations
+ * @private TURN TO consultations
  */
 export type ConsultationEvent = {
     readonly id: string;
@@ -256,9 +256,9 @@ async function consultAgent(context: TeamContext, reference: string, question: s
 }
 
 /**
- * Tools offered to an agent turn: `consult` (TEAM, Expert, User, Void) and `ask_user`.
+ * Tools offered to an agent turn: `consult` (TURN TO, Expert, User, Void) and `ask_user`.
  *
- * @private TEAM consultations
+ * @private TURN TO consultations
  */
 export function teamTools(context: TeamContext, options: { includeUser?: boolean } = {}): BridgeTool[] {
     const includeUser = options.includeUser ?? true;

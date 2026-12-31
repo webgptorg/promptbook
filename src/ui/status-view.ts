@@ -290,7 +290,7 @@ export function renderStatusPretty(snapshot: ServiceSnapshot, terminal: Terminal
     // Agents, Chats and Tasks: three separate inventories (not three labels of the active task).
     const readinessTone = (readiness: string): ((text: string) => string) =>
         readiness === 'ready' || readiness === 'active' ? style.success : ['blocked', 'failed', 'needs-recovery', 'incompatible'].includes(readiness) ? style.error : readiness === 'awaiting-user' || readiness.includes('assign') ? style.warning : style.muted;
-    // Content and unclassified work first; supporting system work follows muted (presentation only).
+    // Content and unclassified work first; supporting operational work follows muted (presentation only).
     const taskItems: TaskInventoryItem[] = groupSupportingWork(
         snapshot.queue.map((item) => ({ ref: item.ref, title: item.title, readiness: item.readiness, reason: item.reason, priority: item.priority, agent: item.agent, until: item.until, source: item.source, doneCount: 0, ...(item.kind ? { kind: item.kind, executor: item.executor } : {}), ...(item.purpose ? { purpose: item.purpose } : {}) })),
         { showSupporting: true },
@@ -312,7 +312,7 @@ export function renderStatusPretty(snapshot: ServiceSnapshot, terminal: Terminal
         return lines;
     };
     const taskLines = (inner: number): string[] => {
-        const lines = taskItems.slice(0, PANEL_ITEMS).map((item) => truncate(`${readinessTone(item.readiness)(item.readiness.padEnd(READINESS_WIDTH).slice(0, READINESS_WIDTH))} ${item.kind === 'engine' ? style.muted('[engine] ') : ''}${item.purpose === 'system' && item.readiness !== 'awaiting-user' ? style.muted(item.title) : item.title}`, inner));
+        const lines = taskItems.slice(0, PANEL_ITEMS).map((item) => truncate(`${readinessTone(item.readiness)(item.readiness.padEnd(READINESS_WIDTH).slice(0, READINESS_WIDTH))} ${item.kind === 'engine' ? style.muted('[engine] ') : ''}${item.purpose === 'operational' && item.readiness !== 'awaiting-user' ? style.muted(item.title) : item.title}`, inner));
         if (!taskItems.length) lines.push(style.muted('No tasks.'));
         if (taskItems.length > PANEL_ITEMS) lines.push(style.muted(`… ${taskItems.length - PANEL_ITEMS} more (ptbk list)`));
         return lines;

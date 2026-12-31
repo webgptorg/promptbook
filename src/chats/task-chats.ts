@@ -4,7 +4,7 @@ import { isHumanFacing, type ChatBook } from './chat-book.js';
 import type { ChatStore } from './store.js';
 
 /**
- * Chat operations available to an executing task (TEAM @User, browser sign-in, recovery) and its consultations.
+ * Chat operations available to an executing task (TURN TO @User, browser sign-in, recovery) and its consultations.
  *
  * @private chats
  */

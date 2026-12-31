@@ -342,7 +342,7 @@ async function main() {
             return;
         }
         if (last.includes('CREATE_TASK')) {
-            const created = await callTool('create_task', { title: 'Task from chat', description: `Requested in a chat: ${last}`, agent: '@Developer', priority: 4, ...(last.includes('SUPPORTING_WORK') ? { purpose: 'system' } : {}) });
+            const created = await callTool('create_task', { title: 'Task from chat', description: `Requested in a chat: ${last}`, agent: '@Developer', priority: 4, ...(last.includes('SUPPORTING_WORK') ? { purpose: 'operational' } : {}) });
             text += `\n${created}`;
         }
         if (last.includes('CONSULT_TEAM')) {

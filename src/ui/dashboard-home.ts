@@ -292,8 +292,8 @@ export function tileLines(snapshot: ServiceSnapshot, tile: HomeTile, terminal: T
                 [count(['blocked', 'failed', 'needs-recovery', 'incompatible', 'not-ready', 'placeholder']), 'blocked'],
                 [count(['waiting-until', 'waiting-dependency']), 'later'],
             ].filter(([value]) => value) as Array<[number, string]>;
-            // Content work is emphasized: supporting system work is "next" only when nothing else is ready.
-            const next = snapshot.queue.find((item) => item.readiness === 'ready' && item.purpose !== 'system') ?? snapshot.queue.find((item) => item.readiness === 'ready') ?? snapshot.queue[0];
+            // Content work is emphasized: supporting operational work is "next" only when nothing else is ready.
+            const next = snapshot.queue.find((item) => item.readiness === 'ready' && item.purpose !== 'operational') ?? snapshot.queue.find((item) => item.readiness === 'ready') ?? snapshot.queue[0];
             return [
                 `${style.bold(String(snapshot.queueTotal))} unfinished${parts.length ? style.muted(` · ${parts.map(([value, label]) => `${value} ${label}`).join(' · ')}`) : ''}`,
                 ...(next ? [`${style.muted('next')} ${next.title}`] : [style.muted('No unfinished tasks.')]),
@@ -340,9 +340,9 @@ export function tileLines(snapshot: ServiceSnapshot, tile: HomeTile, terminal: T
             const actions = snapshot.actions;
             if (!actions) return [style.muted('Not reported by this engine yet.')];
             const latest = actions.recent[0];
-            if (!latest) return [style.muted('No external actions recorded'), style.muted('K open')];
+            if (!latest) return [style.muted('No external activities recorded'), style.muted('K open')];
             return [
-                `${style.bold(String(actions.total))} ${style.muted(`external action${actions.total === 1 ? '' : 's'} recorded`)}`,
+                `${style.bold(String(actions.total))} ${style.muted(`external activit${actions.total === 1 ? 'y' : 'ies'} recorded`)}`,
                 `${style.muted(time(latest.at))} ${outcomeText(latest.outcome, style)} ${latest.operation}${latest.service ? style.muted(` · ${latest.service}`) : ''}`,
                 ...(actions.pending ? [style.warning(`${actions.pending} not committed yet`)] : actions.unresolved ? [style.warning(`${actions.unresolved} without a reported outcome`)] : []),
                 style.muted('K open'),

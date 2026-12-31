@@ -77,7 +77,7 @@ test('task views: user-selected filters by status, agent, kind and text never hi
         item('Write docs', 'ready', { agent: '@Developer' }),
         item('Old report', 'done', { agent: '{Writer}', lastDone: '2025-01-01T00:00:00Z', doneCount: 1 }),
         item('Ship release', 'waiting-until', { agent: 'Developer', until: '2099-01-01T00:00:00Z', reason: 'Not before the release date' }),
-        item('Update the engine 0.1.0 → 0.2.0', 'waiting-until', { kind: 'engine', purpose: 'system', source: '', executor: 'the engine' }),
+        item('Update the engine 0.1.0 → 0.2.0', 'waiting-until', { kind: 'engine', purpose: 'operational', source: '', executor: 'the engine' }),
     ];
     assert.deepEqual(filterTasks(items, { agent: 'developer' }).map((entry) => entry.title), ['Write docs', 'Ship release'], '@Name, {Name} and Name are the same agent');
     assert.deepEqual(filterTasks(items, { readiness: 'waiting-until', kind: 'ordinary' }).map((entry) => entry.title), ['Ship release'], 'every given field must match');
@@ -87,18 +87,18 @@ test('task views: user-selected filters by status, agent, kind and text never hi
     assert.equal(filterTasks(items, {}).length, items.length, 'an empty filter keeps the complete inventory, completed history included');
     assert.equal(isTaskFilterActive({ text: '  ' }), false);
     assert.equal(describeTaskFilter({ readiness: 'done', agent: 'Writer' }), 'status done, agent Writer');
-    assert.deepEqual(taskFilterChoices(items), { readiness: ['done', 'ready', 'waiting-until'], agents: ['@Developer', '{Writer}'], kinds: ['ordinary', 'engine'], purposes: ['system', 'undefined'] });
+    assert.deepEqual(taskFilterChoices(items), { readiness: ['done', 'ready', 'waiting-until'], agents: ['@Developer', '{Writer}'], kinds: ['ordinary', 'engine'], purposes: ['operational', 'undefined'] });
 });
 
 test('task views: supporting system work is a lower collapsed group; content and unclassified work stay first and a human request on system work stays visible', () => {
     const item = (title, readiness, extra = {}) => ({ ref: `{${title}}`, title, readiness, reason: '', priority: 0, doneCount: 0, source: `tasks/${title}.book`, ...extra });
     const ordered = [
-        item('Install the XML parser', 'active', { purpose: 'system', agent: '@Developer' }),
+        item('Install the XML parser', 'active', { purpose: 'operational', agent: '@Developer' }),
         item('File VAT', 'ready', { purpose: 'content', agent: '@Accountant' }),
         item('Teach a domain distinction', 'ready', { purpose: 'content', agent: '@Teacher', core: true }),
-        item('Route the parser task', 'awaiting-user', { purpose: 'system', agent: '@Router', core: true }),
+        item('Route the parser task', 'awaiting-user', { purpose: 'operational', agent: '@Router', core: true }),
         item('Unclassified note', 'ready'),
-        item('Update Promptbook 1 → 2', 'not-ready', { kind: 'engine', purpose: 'system', source: '' }),
+        item('Update Promptbook 1 → 2', 'not-ready', { kind: 'engine', purpose: 'operational', source: '' }),
     ];
     const hidden = groupSupportingWork(ordered, { showSupporting: false });
     assert.deepEqual(hidden.items.map((entry) => entry.title), ['File VAT', 'Teach a domain distinction', 'Route the parser task', 'Unclassified note'], 'content work by a core agent stays prominent; a question on system work stays conspicuous');
@@ -106,7 +106,7 @@ test('task views: supporting system work is a lower collapsed group; content and
     assert.equal(hidden.firstSupporting, undefined, 'collapsed by default');
     const shown = groupSupportingWork(ordered, { showSupporting: true });
     assert.deepEqual(shown.items.slice(shown.firstSupporting).map((entry) => entry.title), ['Install the XML parser', 'Update Promptbook 1 → 2'], 'shown below, in the same chosen order');
-    assert.equal(groupSupportingWork(ordered, { showSupporting: false, filter: { purpose: 'system' } }).items.length, ordered.length, 'a purpose filter lists exactly what it asks for');
+    assert.equal(groupSupportingWork(ordered, { showSupporting: false, filter: { purpose: 'operational' } }).items.length, ordered.length, 'a purpose filter lists exactly what it asks for');
     assert.equal(ordered[0].title, 'Install the XML parser', 'a presentation never reorders the inventory itself');
 });
 

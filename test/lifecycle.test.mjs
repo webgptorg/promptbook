@@ -149,11 +149,11 @@ test('lifecycle: a pending stop can be cancelled; replacing it with pause needs 
     await assert.rejects(readFile(join(project, '.ptbk', 'lock.json')));
 });
 
-test('Chatter: initialized with every other role as TEAM, default partner of new chats, consults specialists without a task', async (t) => {
+test('Chatter: initialized with every other role as TURN TO, default partner of new chats, consults specialists without a task', async (t) => {
     const { project, env } = await initializedProject(t, { check: CHECK });
     const chatter = await readFile(join(project, 'agents', '.core', 'chatter.book'), 'utf8');
     assert.match(chatter, /^AGENT Chatter\n/);
-    const team = /^TEAM (.*)$/m.exec(chatter)[1];
+    const team = /^TURN TO (.*)$/m.exec(chatter)[1];
     for (const role of ['@Developer', '@Planner', '@Lawyer', '@Copywriter', '@Adam', '@Router', '@Tasker', '@Teacher', '@Fixer', '@Expert']) assert.ok(team.includes(role), `${role} is a teammate: ${team}`);
     assert.doesNotMatch(team, /@Chatter/, 'Chatter never consults itself');
     const before = (await subjects(project)).length;
@@ -181,12 +181,12 @@ test('Chatter: initialized with every other role as TEAM, default partner of new
 test('global dashboard: works outside any project, keeps stopped known projects, notices later starts, and --path conflicts', async (t) => {
     const { project, env } = await initializedProject(t, { check: CHECK });
     const elsewhere = await temporaryDirectory(t, 'ptbk elsewhere');
-    const conflict = await ptbk(['dashboard', '--global', '--path', project, '--raw'], { cwd: elsewhere, env });
+    const conflict = await ptbk(['console', '--global', '--path', project, '--raw'], { cwd: elsewhere, env });
     assert.equal(conflict.code, 2, conflict.output);
     const watch = (watchEnv) => {
         // PTBK_HOME isolates the registries, but onboarding drafts live under the OS user's projects folder.
         const dashboardEnv = fixtureAccountEnvironment(elsewhere, watchEnv);
-        const child = spawn(process.execPath, [BIN, 'dashboard', '--global', '--raw'], { cwd: elsewhere, env: dashboardEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+        const child = spawn(process.execPath, [BIN, 'console', '--global', '--raw'], { cwd: elsewhere, env: dashboardEnv, stdio: ['ignore', 'pipe', 'pipe'] });
         t.after(() => stopFixtureWatcher(child));
         const view = { child, output: '' };
         child.stdout.setEncoding('utf8').on('data', (chunk) => (view.output += chunk));
@@ -237,7 +237,7 @@ test('global dashboard: works outside any project, keeps stopped known projects,
     assert.deepEqual((await readKnownProjects(env)).entries.map((entry) => entry.projectRoot), [project], 'a later explicit start registers it again');
     await ptbk(['stop', '-F', '--raw'], { cwd: project, env });
     await stopFixtureWatcher(view.child, 'SIGINT');
-    const single = await ptbk(['dashboard', '--raw'], { cwd: project, env });
+    const single = await ptbk(['console', '--raw'], { cwd: project, env });
     assert.notEqual(single.code, 0, 'a per-project dashboard still reports a missing service');
 });
 

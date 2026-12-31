@@ -108,18 +108,18 @@ export function buildHeartbeat(input: HeartbeatInput): Uint8Array {
 }
 
 /**
- * Adds the optional specialist statistic to a v1 or v2 heartbeat before signing it.
+ * Adds the optional Billable Agent statistic to a v1 or v2 heartbeat before signing it.
  * The pinned base protocol builder still owns all other fields and their validation.
  *
  * @private App connection
  */
-export function withSpecialists(body: Uint8Array, specialists: number | undefined): Uint8Array {
-    if (specialists === undefined) return body;
+export function withBillableAgents(body: Uint8Array, billableAgents: number | undefined): Uint8Array {
+    if (billableAgents === undefined) return body;
     const parsed = JSON.parse(new TextDecoder().decode(body)) as { agents: number };
-    if (!Number.isSafeInteger(specialists) || specialists < 0 || specialists > parsed.agents || specialists > MAX_HEARTBEAT_COUNT) {
-        throw new RangeError('The specialist count must be between zero and the total agent count.');
+    if (!Number.isSafeInteger(billableAgents) || billableAgents < 0 || billableAgents > parsed.agents || billableAgents > MAX_HEARTBEAT_COUNT) {
+        throw new RangeError('The Billable Agent count must be between zero and the total agent count.');
     }
-    const extended = new TextEncoder().encode(JSON.stringify({ ...parsed, specialists }));
+    const extended = new TextEncoder().encode(JSON.stringify({ ...parsed, specialists: billableAgents }));
     if (extended.length > HEARTBEAT_MAX_BODY_BYTES) throw new RangeError('The heartbeat body exceeds its size limit.');
     return extended;
 }

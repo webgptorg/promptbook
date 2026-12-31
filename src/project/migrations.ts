@@ -423,12 +423,19 @@ const LOCAL_INFERENCE_MIGRATION: ConfigurationMigration = {
     },
 };
 
+/** Book terminology is migrated transactionally by the corresponding Book step. */
+const BOOK_TERMINOLOGY_MIGRATION: ConfigurationMigration = {
+    target: '0.121.0-0',
+    title: 'Book terminology: TURN TO and OPERATIONAL task purpose',
+    migrate: () => ({ notes: [], problems: [] }),
+};
+
 /**
  * Every registered configuration migration (sparse: most releases have none).
  *
  * @private configuration migrations
  */
-export const CONFIGURATION_MIGRATIONS: readonly ConfigurationMigration[] = [UNIFIED_TOOLS_MIGRATION, ROUTER_MODEL_MIGRATION, LOCAL_DASHBOARD_MIGRATION, SHARED_WORK_LIMIT_MIGRATION, COMPUTER_CONTROL_MIGRATION, LOCAL_INFERENCE_MIGRATION];
+export const CONFIGURATION_MIGRATIONS: readonly ConfigurationMigration[] = [UNIFIED_TOOLS_MIGRATION, ROUTER_MODEL_MIGRATION, LOCAL_DASHBOARD_MIGRATION, SHARED_WORK_LIMIT_MIGRATION, COMPUTER_CONTROL_MIGRATION, LOCAL_INFERENCE_MIGRATION, BOOK_TERMINOLOGY_MIGRATION];
 
 /**
  * Compares the saved configuration version with the running engine and selects the applicable ordered steps
