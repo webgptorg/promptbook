@@ -15,7 +15,7 @@ Use a project skill name with `@Name` or `{Multi Word Name}`. A path starts at t
 
 ## Inline procedures
 
-A short instruction can follow the keyword directly. For arbitrary Markdown, use a fenced block on the next line. The parser keeps lines such as `USE`, `TEAM` or `FROM` inside the block literal. The outer fence is removed when reading the procedure.
+A short instruction can follow the keyword directly. For arbitrary Markdown, use a fenced block on the next line. The parser keeps lines such as `USE`, `TURN TO` or `FROM` inside the block literal. The outer fence is removed when reading the procedure.
 
 ````book
 TASK Review incoming invoices

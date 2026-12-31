@@ -201,7 +201,7 @@ export type CapabilityCheck = {
  * nothing else, so the model can reach no project, account or desktop through it.
  */
 async function mcpCapabilityCheck(call: PreparatoryCall): Promise<CapabilityCheck> {
-    if (!call.plugin.capabilities.mcp) return { name: 'mcp', outcome: 'unknown', summary: `${call.plugin.displayName} cannot load the Promptbook tool bridge (TEAM consultations, chat actions and browser tools are unavailable through it).` };
+    if (!call.plugin.capabilities.mcp) return { name: 'mcp', outcome: 'unknown', summary: `${call.plugin.displayName} cannot load the Promptbook tool bridge (TURN TO consultations, chat actions and browser tools are unavailable through it).` };
     const code = `PTBK-${randomBytes(3).toString('hex').toUpperCase()}`;
     let called = false;
     const bridge = await ToolBridge.start([
@@ -230,8 +230,8 @@ async function mcpCapabilityCheck(call: PreparatoryCall): Promise<CapabilityChec
             name: 'mcp',
             outcome: 'failed',
             summary: bridge.discovered
-                ? 'Listed the Promptbook tools but never called one: TEAM consultations, chat actions and browser tools would not work with this model.'
-                : 'Never loaded the Promptbook tool bridge: TEAM consultations, chat actions and browser tools would not work through this connection.',
+                ? 'Listed the Promptbook tools but never called one: TURN TO consultations, chat actions and browser tools would not work with this model.'
+                : 'Never loaded the Promptbook tool bridge: TURN TO consultations, chat actions and browser tools would not work through this connection.',
         };
     } finally {
         await bridge.close();

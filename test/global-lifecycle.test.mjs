@@ -78,7 +78,7 @@ test('global lifecycle runner bounds concurrent attempts, reports unreachable ow
     const code = await runGlobalLifecycle(captured.context, async (local, expected) => {
         attempted.push(local.options.path);
         assert.equal(local.options.global, false);
-        assert.equal(local.options.dashboard, false);
+        assert.equal(local.options.console, false);
         assert.equal(local.terminal.interactive, false);
         assert.equal(local.explicit.has('global'), false);
         assert.ok(expected.startsWith('fixture-'));

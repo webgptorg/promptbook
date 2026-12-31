@@ -44,7 +44,7 @@ export type BookTier = 2 | 3 | 4;
  *
  * @private Book index
  */
-export type CommonRoot = 'agents' | 'tasks' | 'chats' | 'decisions';
+export type CommonRoot = 'agents' | 'tasks' | 'chats' | 'decisions' | 'actions';
 
 /**
  * One Book found in the project.
@@ -105,7 +105,7 @@ export type NameResolution =
 /**
  * Order of common roots.
  */
-const ROOT_ORDER: Readonly<Record<CommonRoot, number>> = { agents: 0, tasks: 1, chats: 2, decisions: 3 };
+const ROOT_ORDER: Readonly<Record<CommonRoot, number>> = { agents: 0, tasks: 1, chats: 2, decisions: 3, actions: 4 };
 
 /**
  * Rank of a Book's location within its tier: common roots in their order, then any other location.
@@ -187,6 +187,7 @@ export class BookIndex {
             { root: 'tasks', path: resolve(projectRoot, locations.tasks) },
             { root: 'chats', path: resolve(projectRoot, locations.chats ?? CHATS_DIRECTORY) },
             { root: 'decisions', path: resolve(projectRoot, 'decisions') },
+            { root: 'actions', path: resolve(projectRoot, ACTIONS_DIRECTORY) },
         ];
     }
 
@@ -213,7 +214,7 @@ export class BookIndex {
     /** Paths never indexed: runtime state, traces evidence and task templates. */
     private excluded(path: string): boolean {
         if (path.split(sep).includes(RUNTIME_DIRECTORY_NAME) || path.split(sep).includes('.git')) return true;
-        if (isPathInside(join(this.projectRoot, TRACES_DIRECTORY), path) || isPathInside(join(this.projectRoot, ACTIONS_DIRECTORY), path)) return true;
+        if (isPathInside(join(this.projectRoot, TRACES_DIRECTORY), path)) return true;
         return isPathInside(join(this.rootPath('tasks'), 'templates'), path);
     }
 
@@ -233,6 +234,7 @@ export class BookIndex {
         const common = this.roots.find((item) => isPathInside(item.path, absolute));
         // The opening declaration supplies the kind; the location only ranks lookup.
         const document = parseBook(source);
+        if (common?.root === 'actions' && document.kind !== 'activity') return;
         if (document.kind === 'empty') return;
         const relativePath = toProjectRelative(this.projectRoot, absolute);
         const segments = toProjectRelative(common?.path ?? this.projectRoot, absolute).split('/').slice(0, -1);

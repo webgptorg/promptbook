@@ -10,13 +10,13 @@ Detect a problem with its actual context, affected work, available evidence and 
 
 Examples include configuration normalization collisions, failed migration steps, unavailable tools, recurring crashes, failed checks, persistence errors and merge conflicts. Routine conflict-free merges and exact known configuration transformations are deterministic operations. Fixer handles problems requiring project knowledge or judgment, including broader project problems, not only engine internals. Its mere involvement is not a reason to ask a person.
 
-Fixer examines the context, can consult other agents and resolves authorized issues itself when evidence is sufficient. When it genuinely needs help, it asks its team, which includes User by default. This uses the normal TEAM/agent mechanism. This contract does not add a Fixer-specific question API, interactive wizard or communication channel; the channel carrying a question is outside this mechanism's scope.
+Fixer examines the context, can consult other agents and resolves authorized issues itself when evidence is sufficient. When it genuinely needs help, it asks its team, which includes User by default. This uses the normal TURN TO/agent mechanism. This contract does not add a Fixer-specific question API, interactive wizard or communication channel; the channel carrying a question is outside this mechanism's scope.
 
 ## Ordinary, customizable agent policy
 
-Fixer is required because the engine expects a problem-solving role in every project and routes certain failures to it. It is otherwise an ordinary editable core agent with ordinary Book instructions, TEAM, routing, learning and Git persistence. Other agents may consult Fixer; Fixer may consult them.
+Fixer is required because the engine expects a problem-solving role in every project and routes certain failures to it. It is otherwise an ordinary editable core agent with ordinary Book instructions, TURN TO, routing, learning and Git persistence. Other agents may consult Fixer; Fixer may consult them.
 
-Initialize it with a small understandable Book, a general goal of solving problems and offloading decisions from the user, and TEAM access to User and Expert. Its default OPEN learning may retain verified user problem-solving preferences through the ordinary Teacher mechanism. Do not reset its learned policy on reinit or engine upgrade.
+Initialize it with a small understandable Book, a general goal of solving problems and offloading decisions from the user, and TURN TO access to User and Expert. Its default OPEN learning may retain verified user problem-solving preferences through the ordinary Teacher mechanism. Do not reset its learned policy on reinit or engine upgrade.
 
 Minimal user involvement is the **default Book policy**, not a hardcoded escalation policy that overrides the project's instructions. Users may require all decisions to be consulted, specify detailed consultation rules, or remove User from Fixer's team and instruct it not to ask. Such customization does not grant authority to invent approvals, spend outside authorized limits, discard data or conceal an unresolved problem. A problem outside the remaining authority stays visible and recoverable.
 

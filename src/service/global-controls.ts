@@ -97,7 +97,7 @@ export async function startKnownProject(target: GlobalTarget, env: NodeJS.Proces
     const recordedNode = launch?.nodePath ?? target.known?.nodePath;
     const nodePath = recordedNode && (await pathExists(recordedNode)) ? recordedNode : process.execPath;
     const childEnv = launch ? restoreDiscoveryEnvironment(launch.env, nodePath, env) : env;
-    const base = [bin, 'start', '--path', target.projectRoot, '--no-dashboard', '--non-interactive', '--raw', ...(options.paused ? ['--paused'] : [])];
+    const base = [bin, 'start', '--path', target.projectRoot, '--non-interactive', '--raw', ...(options.paused ? ['--paused'] : [])];
     let result = await runProcess(nodePath, [...base, ...(launch ? ['--saved-launch'] : [])], { cwd: target.projectRoot, env: childEnv, timeoutMs: START_TIMEOUT_MS });
     if (options.paused && result.exitCode === 2 && /--paused|paused/.test(result.stderr)) {
         return outcome(target, action, 'failed', `Its installation ${installation} cannot start paused (an older engine); nothing was started.`);

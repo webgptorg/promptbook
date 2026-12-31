@@ -3,7 +3,7 @@
  *
  * @private Book language
  */
-export type CommitmentScope = 'agent' | 'task' | 'both' | 'chat' | 'decision' | 'any';
+export type CommitmentScope = 'agent' | 'task' | 'both' | 'chat' | 'decision' | 'activity' | 'any';
 
 /**
  * How a commitment's content is interpreted.
@@ -44,7 +44,7 @@ export type CommitmentDefinition = {
  *
  * @private Book language
  */
-export const TASK_PURPOSE_VALUES = ['CONTENT', 'SYSTEM', 'UNDEFINED'] as const;
+export const TASK_PURPOSE_VALUES = ['CONTENT', 'OPERATIONAL', 'UNDEFINED'] as const;
 
 /**
  * Every recognized commitment.
@@ -69,6 +69,20 @@ export const COMMITMENTS: readonly CommitmentDefinition[] = [
     { keyword: 'DECISION MODE', aliases: [], scope: 'decision', kind: 'control', description: 'single or multiple selection.' },
     { keyword: 'DECISION RECOMMENDATION', aliases: [], scope: 'decision', kind: 'instruction', description: 'Agent recommendation (not a human decision).' },
     { keyword: 'DECISION RESOLUTION', aliases: [], scope: 'decision', kind: 'repeatable-control', description: 'Chronological human answer, comment or lifecycle change with identity, time and channel (JSON).' },
+    { keyword: 'DECISION SUPERSEDES', aliases: [], scope: 'decision', kind: 'repeatable-control', description: 'Earlier decision explicitly superseded by a human resolution; reference remains historical.' },
+    { keyword: 'DECISION REVIEW', aliases: [], scope: 'decision', kind: 'repeatable-control', description: 'Non-human suspension or withdrawal with agent, time and reason; never a human approval (JSON).' },
+    { keyword: 'EXTERNAL ACTIVITY', aliases: [], scope: 'activity', kind: 'declaration', description: 'Opening declaration of a logical external activity.' },
+    { keyword: 'ACTIVITY AGENT', aliases: [], scope: 'activity', kind: 'repeatable-control', description: 'Executing agent Book reference.' },
+    { keyword: 'ACTIVITY TASK', aliases: [], scope: 'activity', kind: 'repeatable-control', description: 'Originating task Book reference.' },
+    { keyword: 'ACTIVITY DECISION', aliases: [], scope: 'activity', kind: 'repeatable-control', description: 'Related human decision Book reference.' },
+    { keyword: 'ACTIVITY RELATED', aliases: [], scope: 'activity', kind: 'repeatable-control', description: 'Related external activity Book reference.' },
+    { keyword: 'ACTIVITY DATA', aliases: [], scope: 'activity', kind: 'control', description: 'Structured effect, attribution, impact, attempts and outcome (JSON).' },
+    { keyword: 'ACTIVITY BRIEF', aliases: [], scope: 'activity', kind: 'control', description: 'Immutable intended effect (JSON string).' },
+    { keyword: 'ACTIVITY CONTENT', aliases: [], scope: 'activity', kind: 'control', description: 'Intended content (JSON string).' },
+    { keyword: 'ACTIVITY OBSERVED', aliases: [], scope: 'activity', kind: 'control', description: 'Observed outcome (JSON string).' },
+    { keyword: 'ACTIVITY EXECUTION', aliases: [], scope: 'activity', kind: 'repeatable-control', description: 'Attempt history (JSON string).' },
+    { keyword: 'ACTIVITY HISTORY', aliases: [], scope: 'activity', kind: 'repeatable-control', description: 'Audit event (JSON string).' },
+    { keyword: 'ACTIVITY DECISION REVISION', aliases: [], scope: 'activity', kind: 'repeatable-control', description: 'Decision revision when the effect began (JSON).' },
     { keyword: 'ENTITY', aliases: ['ENTITY AGENT', 'ENTITY TASK', 'ENTITY CHAT'], scope: 'any', kind: 'historical', description: 'Former kind declaration after a plain name line; convert with `ptbk migrate`.' },
     { keyword: 'LINK', aliases: ['LINKS'], scope: 'any', kind: 'repeatable-control', description: 'Directed reference to another agent, task, chat or decision (no scheduling or authority).' },
     { keyword: 'CHAT MEMBER', aliases: [], scope: 'chat', kind: 'repeatable-control', description: 'Participant of a chat (`@User` and one or more agents, the first being the main agent; or the two agents of a consultation). A joining agent is appended before its first message.' },
@@ -109,7 +123,7 @@ export const COMMITMENTS: readonly CommitmentDefinition[] = [
     { keyword: 'USE REST', aliases: [], scope: 'both', kind: 'instruction', description: 'Reserved for REST integrations. Currently unavailable.' },
     { keyword: 'SKILL', aliases: [], scope: 'both', kind: 'instruction', description: 'Use a skill by reference, path, URL or inline Markdown.' },
     { keyword: 'SKILL MCP', aliases: [], scope: 'both', kind: 'instruction', description: 'Request a named skill from a project MCP server, e.g. SKILL MCP {Company CRM} {Review invoices}.' },
-    { keyword: 'TEAM', aliases: [], scope: 'agent', kind: 'instruction', description: 'Whom the agent may consult and when.' },
+    { keyword: 'TURN TO', aliases: [], scope: 'agent', kind: 'instruction', description: 'Whom the agent may consult and when.' },
     { keyword: 'OPEN', aliases: [], scope: 'agent', kind: 'instruction', description: 'Permits learning, optionally with natural-language limits.' },
     { keyword: 'CLOSED', aliases: [], scope: 'agent', kind: 'flag', description: 'Prohibits automatic learning changes.' },
     { keyword: 'NOTE', aliases: ['NOTES', 'COMMENT', 'NONCE', 'TODO'], scope: 'any', kind: 'instruction', description: 'Non-executable commentary.' },
@@ -139,7 +153,7 @@ export const COMMITMENTS: readonly CommitmentDefinition[] = [
         aliases: TASK_PURPOSE_VALUES.map((value) => `TASK PURPOSE ${value}`),
         scope: 'task',
         kind: 'repeatable-control',
-        description: 'Project-relative purpose `TASK PURPOSE CONTENT|SYSTEM|UNDEFINED`, appended at each actual change (earlier values stay in the Book; the last valid one is effective). Presentation only: no priority, permission or executor.',
+        description: 'Project-relative purpose `TASK PURPOSE CONTENT|OPERATIONAL|UNDEFINED`, appended at each actual change (earlier values stay in the Book; the last valid one is effective). Presentation only: no priority, permission or executor.',
     },
 ];
 

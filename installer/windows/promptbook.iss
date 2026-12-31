@@ -231,7 +231,9 @@ var
   Done: Boolean;
 begin
   if CurStep <> ssPostInstall then Exit;
-  AllowReplace := False;
+  { The explicit maintainer command has already checked versions and requested the exact launcher update. }
+  { Ordinary interactive setup still requires the existing version-change confirmation. }
+  AllowReplace := WizardSilent and (ExpandConstant('{param:AllowPtbkReplacement|no}') = 'yes');
   Done := False;
   while not Done do
   begin

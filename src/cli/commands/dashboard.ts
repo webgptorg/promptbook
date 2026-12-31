@@ -13,14 +13,14 @@ import { delegateToEngine } from '../engine-delegation.js';
 import { controlSource } from '../sources.js';
 
 /**
- * `ptbk dashboard --global`: the host-wide table of known projects (stopped ones included) and their live engines,
+ * `ptbk console --global`: the host-wide table of known projects (stopped ones included) and their live engines,
  * independent of the current directory. It never initializes or selects that directory and never acquires a project
  * lock; attaching opens the selected project's ordinary dashboard and returns to the table, and its explicit
  * individual/bulk lifecycle controls and stopped-entry removal use the shared operations.
  */
 async function globalDashboard(context: CommandContext): Promise<number> {
     for (const name of ['path', 'tasks', 'view']) {
-        if (context.explicit.has(name)) throw usageError(`--global observes every project; --${name} would select one project.`, 'dashboard', 'Use `ptbk dashboard --path <dir>` for one project, or `ptbk dashboard --global` for all of them.');
+        if (context.explicit.has(name)) throw usageError(`--global observes every project; --${name} would select one project.`, 'console', 'Use `ptbk console --path <dir>` for one project, or `ptbk console --global` for all of them.');
     }
     await runGlobalDashboard(
         context.terminal,
@@ -32,7 +32,7 @@ async function globalDashboard(context: CommandContext): Promise<number> {
             if (lookup.record.instanceId !== row.engine?.instanceId) return `${row.projectName} is now owned by another engine instance; press Enter again to attach to it.`;
             if (!lookup.engine.compatible) {
                 // Another engine version renders its own dashboard, so the view keeps that engine's version and shape.
-                await delegateToEngine(project, lookup, ['dashboard', '--path', project.root], context.cwd, context.env);
+                await delegateToEngine(project, lookup, ['console', '--path', project.root], context.cwd, context.env);
                 return undefined;
             }
             await runDashboard(context.terminal, controlSource(lookup.client));
@@ -46,7 +46,7 @@ async function globalDashboard(context: CommandContext): Promise<number> {
 }
 
 /**
- * `ptbk dashboard`: attach a live view to the existing service (never starts or initializes anything); with
+ * `ptbk console`: attach a live view to the existing service (never starts or initializes anything); with
  * `--global`, the host-wide overview of every known project. A service of an incompatible ptbk version is shown by
  * its own installation.
  *
@@ -60,8 +60,8 @@ export default async function dashboard(context: CommandContext): Promise<number
         throw new PtbkError('No ptbk service is running for this project.', {
             kind: 'not-found',
             project: project.root,
-            effect: 'Nothing was started; the dashboard only attaches to an existing service.',
-            next: [`Start the agenda with \`${projectPathCommand('start', project.root, context.env)}\`, then run \`${projectPathCommand('dashboard', project.root, context.env)}\` again.`, 'See every known project with `ptbk dashboard --global`.'],
+            effect: 'Nothing was started; the Project Console only attaches to an existing service.',
+            next: [`Start the agenda with \`${projectPathCommand('start', project.root, context.env)}\`, then run \`${projectPathCommand('console', project.root, context.env)}\` again.`, 'See every known project with `ptbk console --global`.'],
         });
     }
     if (lookup.state === 'unreachable') {

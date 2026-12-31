@@ -9,7 +9,7 @@ import { projectAt } from '../dist/project/workspace.js';
 import { renderAgentInstructions } from '../dist/engine/prompt.js';
 import { initRepository, temporaryDirectory } from './helpers.mjs';
 
-const BOOK = (release, extra = '') => `AGENT External action impact\nFROM @Void\n\nNOTE Release ${release}, published 2026-11-01.\nLatest source: https://ptbk.io/book/external-action-impact.book\n\nRULE When evaluating an external action, use this methodology.\n\nKNOWLEDGE\n## What impact means\n\nImpact ${release} estimates the consequence if it succeeds.\n${extra}\n\nTEAM You may consult {Somebody Else}.\nMODEL harness=OPENAI_CODEX\n\nCLOSED\n`;
+const BOOK = (release, extra = '') => `AGENT External action impact\nFROM @Void\n\nNOTE Release ${release}, published 2026-11-01.\nLatest source: https://ptbk.io/book/external-action-impact.book\n\nRULE When evaluating an external action, use this methodology.\n\nKNOWLEDGE\n## What impact means\n\nImpact ${release} estimates the consequence if it succeeds.\n${extra}\n\nTURN TO You may consult {Somebody Else}.\nMODEL harness=OPENAI_CODEX\n\nCLOSED\n`;
 
 /**
  * A local stand-in for the public knowledge routes, counting every request and honoring conditional requests.
@@ -47,7 +47,7 @@ test('knowledge: a shared Book contributes its RULE and KNOWLEDGE text only, nev
     const text = knowledgeTextOf(BOOK('1.0.0'));
     assert.match(text, /use this methodology/);
     assert.match(text, /## What impact means/);
-    assert.doesNotMatch(text, /Somebody Else|OPENAI_CODEX|External action impact|FROM @Void|CLOSED/, 'TEAM, MODEL, FROM, CLOSED and the declaration have no effect');
+    assert.doesNotMatch(text, /Somebody Else|OPENAI_CODEX|External action impact|FROM @Void|CLOSED/, 'TURN TO, MODEL, FROM, CLOSED and the declaration have no effect');
     assert.equal(knowledgeTextOf('Plain text a fork hosts.\n'), 'Plain text a fork hosts.');
 });
 

@@ -10,7 +10,7 @@ import { projectAt } from './workspace.js';
 import { INTEGRATION_KEYWORDS, matchesIntegrationWithdrawal } from '../integrations/declarations.js';
 
 /**
- * Lookup tier of a project agent definition (tier 1 are the engine system agents); see `BookTier`.
+ * Lookup tier of a project agent definition (tier 1 are the built-in agents); see `BookTier`.
  *
  * @private agent resolution
  */
@@ -176,7 +176,7 @@ export type EffectiveAgent = {
     readonly instructions: readonly EffectiveInstruction[];
     /** Local GOAL texts. */
     readonly goals: readonly string[];
-    /** TEAM texts (local and inherited). */
+    /** TURN TO texts (local and inherited). */
     readonly team: readonly string[];
     /** Agent's own learning permission. */
     readonly learning: LearningPolicy;
@@ -228,7 +228,7 @@ export async function resolveEffectiveAgent(catalog: AgentCatalog, reference: st
                 diagnostics,
             };
         }
-        diagnostics.push({ path: '', line: 0, message: `${resolution.name} is an engine system agent and cannot perform tasks.`, severity: 'error' });
+        diagnostics.push({ path: '', line: 0, message: `${resolution.name} is an built-in agent and cannot perform tasks.`, severity: 'error' });
         return { name: resolution.name, normalized: normalizeAgentName(resolution.name), chain: [], instructions: [], goals: [], team: [], learning: { open: false }, model: UNCONSTRAINED, diagnostics };
     }
     if (resolution.kind !== 'agent') {
@@ -317,7 +317,7 @@ async function inheritanceOf(catalog: AgentCatalog, start: AgentDefinition | 'Ex
         visited.add(current.normalized);
         chain.push(current.name);
         layers.push(await localInstructions(catalog, current, diagnostics, new Set([current.normalized])));
-        for (const commitment of commitmentsOf(current.document, 'TEAM')) team.push(commitment.body);
+        for (const commitment of commitmentsOf(current.document, 'TURN TO')) team.push(commitment.body);
         const own = modelOfDocument(current.document);
         for (const diagnostic of own.diagnostics) diagnostics.push({ path: current.relativePath, line: diagnostic.line, message: diagnostic.message, severity: diagnostic.severity, commitment: 'MODEL' });
         model = intersectModels(model, own.constraint);
@@ -430,7 +430,7 @@ function applyDeletions(instructions: EffectiveInstruction[], path: string, diag
 }
 
 /**
- * Agent references found in TEAM texts.
+ * Agent references found in TURN TO texts.
  *
  * @private agent resolution
  */

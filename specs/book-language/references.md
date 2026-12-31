@@ -15,7 +15,7 @@ Double braces are **not** a reference form. `{{Frontend Developer}}` neither res
 
 Compare normalized names by removing differences in case, diacritics and separator spelling (spaces, underscores, hyphens and equivalent word boundaries). `{Čeněk}`, `@Cenek` and `{c e n e k}` have the same logical name; likewise `{Frontend Developer}`, `{FrontendDeveloper}`, `{frontend     Developer}`, `{Frontend_Developer}`, `{-Fronténd Developer}` and `@FrontendDeveloper` all name the same agent. Normalization is **exact comparison after canonicalization**, not fuzzy or semantic name matching. Retain the declared display spelling in user interfaces and files.
 
-There is **no separate TASK ID, CHAT ID, DECISION ID or AGENT ID**. The logical key comes from the name content of the opening AGENT, TASK, CHAT or DECISION commitment, excluding that keyword, regardless of basename or extension. The kind is not added as another name namespace: an agent and task with the same normalized name still compete under the shared resolver. Changing the declared name changes reference identity and requires explicit reconciliation of affected links and historical evidence; moving the file without renaming does not. Preserve actual Git provenance, attempts and occurrences without manufacturing an opaque entity ID.
+There is **no separate TASK ID, CHAT ID, DECISION ID or AGENT ID**. The logical key comes from the name content of the opening AGENT, TASK, CHAT, DECISION or EXTERNAL ACTIVITY commitment, excluding that keyword, regardless of basename or extension. The kind is not added as another name namespace: an agent and task with the same normalized name still compete under the shared resolver. Changing the declared name changes reference identity and requires explicit reconciliation of affected links and historical evidence; moving the file without renaming does not. Preserve actual Git provenance, attempts and occurrences without manufacturing an opaque entity ID.
 
 Automatically created task/chat names follow [generated-name policy](../cli/generated-names.md). Their date/time text and any discriminator are ordinary parts of the full name: normalize them with everything else, never strip them or match only the descriptive title. Reference the final persisted name rather than guessing a filename or the pre-disambiguation proposal. Existing valid names without dates remain valid and are not renamed during lookup.
 
@@ -42,7 +42,7 @@ Excluded from discovery: Git metadata, local `.ptbk/` runtime/browser profiles, 
 
 A reference can point from **any Book kind to any other** through LINK or appropriate domain commitments. These edges are **directed**: A referring to B does not require writing an inverse reference in B. Views can show both references made and references received. Multiple chats may refer to one task, and one chat may refer to multiple tasks; no relationship requires a task to exist. A link alone does not imply execution order, consultation, conversation participants, write authority or task assignment. [Chat-created tasks](../cli/chat-tasks.md) intentionally persist both directions and origin metadata; general LINK remains directed. CHAT TITLE is a changing label, never a name for resolution.
 
-Specific commitments impose additional semantics: FROM requires an agent or supported system agent parent; TEAM describes consultation; TASK AGENT assigns an agent; TASK PARENT/TASK DEPENDS ON require a task; CHAT MEMBER chooses a participant. Literal examples, Markdown code blocks, incidental email addresses and malformed text must not be treated as active relationships.
+Specific commitments impose additional semantics: FROM requires an agent or supported system agent parent; TURN TO describes consultation; TASK AGENT assigns an agent; TASK PARENT/TASK DEPENDS ON require a task; CHAT MEMBER chooses a participant. Literal examples, Markdown code blocks, incidental email addresses and malformed text must not be treated as active relationships.
 
 ### Integration references
 
@@ -73,7 +73,7 @@ AGENT Developer
 
 NOTE FROM @Adam is not needed; every agent without FROM inherits Adam.
 
-TEAM When you need to write `book` language consult with @Expert
+TURN TO When you need to write `book` language consult with @Expert
 RULE …
 CLOSED
 ```
@@ -89,7 +89,7 @@ CLOSED
 ```book
 AGENT Ux Designer
 
-TEAM When you need to write `book` language consult with @Expert, to do the frontend tasks consult with {Frontend Developer}
+TURN TO When you need to write `book` language consult with @Expert, to do the frontend tasks consult with {Frontend Developer}
 KNOWLEDGE …
 CLOSED
 ```

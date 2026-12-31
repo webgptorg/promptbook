@@ -423,7 +423,7 @@ export async function resolveRoute(task: Task, context: RoutingContext, options:
 }
 
 /**
- * Execution of a read-only turn outside the queue (a TEAM consultation, a chat routing call): the agent's MODEL
+ * Execution of a read-only turn outside the queue (a TURN TO consultation, a chat routing call): the agent's MODEL
  * within read-only-capable harnesses, completed with plugin defaults and preferring the given harness.
  *
  * @private routing

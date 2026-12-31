@@ -111,7 +111,7 @@ const MAX_SOURCE_BYTES = 1024 * 1024;
 const MAX_INLINE_CHARACTERS = 16_000;
 
 /**
- * Commitments of a shared Book that are knowledge. Anything else in it (FROM, TEAM, MODEL, tasks) is never executed.
+ * Commitments of a shared Book that are knowledge. Anything else in it (FROM, TURN TO, MODEL, tasks) is never executed.
  */
 const KNOWLEDGE_KEYWORDS: ReadonlySet<string> = new Set(['RULE', 'KNOWLEDGE']);
 

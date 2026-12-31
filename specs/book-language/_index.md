@@ -2,7 +2,7 @@
 
 [Main specification](../_main.md) · [Project model](../concepts/project-model.md)
 
-Book is one human-readable language for **agents, tasks and chats**, each in one `.book` source. Its three syntactic building blocks are **commitment keywords**, their **content**, and **references** within nonliteral content. Every canonical Book starts with a type-and-name commitment: `AGENT <name>`, `TASK <name>` or `CHAT <name>`. The name is the commitment's content, not a separate unprefixed header or a filename.
+Book is one human-readable language for **agents, tasks, chats and decisions**, each in one `.book` source. Its three syntactic building blocks are **commitment keywords**, their **content**, and **references** within nonliteral content. Every canonical Book starts with a type-and-name commitment: `AGENT <name>`, `TASK <name>`, `CHAT <name>` or `DECISION <name>`. The name is the commitment's content, not a separate unprefixed header or a filename.
 
 The same syntax and parser apply to every entity kind. The first commitment establishes what is being defined; subsequent commitments build up that entity's instructions, work or conversation. Entity-specific validation and engine behavior are separate from parsing. The commitment vocabulary and supported entity kinds may grow without introducing another document grammar.
 
@@ -43,4 +43,4 @@ Task evolution uses [TASK CHANGE](commitments/task-change.md) and [TASK REOPEN](
 
 ## Decision Books
 
-`DECISION <name>` is the fourth Book declaration. Its commitments and lifecycle are defined in [Decisions](../cli/decisions.md).
+`DECISION <name>` is the fourth Book declaration. Its commitments and lifecycle are defined in [Decisions](../cli/decisions.md). `EXTERNAL ACTIVITY <name>` is the fifth declaration, defined in [External activity](../cli/action-log.md).

@@ -59,6 +59,7 @@ export async function initializeStaged(
         spec: COMMANDS.find((command) => command.name === 'init')!,
         options: {
             installation: 'global',
+            autonomy: draft.autonomy ?? 'balanced',
             // A mixed setup may have continued after every selected local model failed. Do not retry an unrelated default.
             harness: (draft.harnesses ?? []).filter((id) => id !== LOCAL_MODELS || draft.localModel),
             ...(draft.localModel ? { 'local-runtime': draft.localModel.runtime, 'local-model': draft.localModel.model } : {}),

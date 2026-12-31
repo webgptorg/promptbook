@@ -66,3 +66,7 @@ Init no longer asks for a checking command. Preserve an existing real `execution
 Model/thinking defaults come from harness plugin code, never per-instance tool settings. Agent/task/chat execution requirements use the shared [MODEL](../book-language/commitments/model.md) contract. Explicit CLI choices become requirements for the relevant operation; they cannot relax existing agent/task constraints.
 
 Local inference uses named `INFERENCE_RUNTIME` tools and harness `inferenceRuntime` references, with explicit `authentication: NONE` where supported. Discovery state and downloaded-model inventory are not project settings or per-tool model allowlists. Adding local support preserves existing subscription/API tools and Book requirements; it does not convert all agents to local execution. See [inference runtimes](inference-runtimes.md).
+
+## Project decision autonomy
+
+`decisionAutonomy.mode` is `CAUTIOUS`, `BALANCED` (default), or `AUTONOMOUS`. Optional `lowImpact`, `highImpact` and `sampleSize` overrides are scoped to this project, never individual agents. The effective policy is shared by CLI, App and engine; see [Decisions](decisions.md#autonomy) for thresholds and safety. Changes persist in this versioned configuration and apply live.

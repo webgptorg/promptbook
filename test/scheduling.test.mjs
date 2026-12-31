@@ -141,7 +141,7 @@ test('eligibility: a task checkpointed for its prerequisite waits on it without 
         const evaluated = await evaluateQueue(tasks, { now: Date.parse('2026-10-30T00:00:00Z'), timeZone: 'UTC', awaitingUser, prerequisites, recovery: integrations, uncommittedSources: new Set(['/p/tasks/ledger.book']), activation: () => 0, route: async () => ({ kind: 'routable' }), assignmentFor: new Map() });
         return evaluated.find((item) => item.task.key === 'ledger').readiness;
     };
-    const waiting = await evaluate([read('ledger', 'TASK AGENT @Developer\nTASK DEPENDS ON {parser}'), read('parser', 'TASK AGENT @Developer\nTASK PURPOSE SYSTEM')], ['parser']);
+    const waiting = await evaluate([read('ledger', 'TASK AGENT @Developer\nTASK DEPENDS ON {parser}'), read('parser', 'TASK AGENT @Developer\nTASK PURPOSE OPERATIONAL')], ['parser']);
     assert.equal(waiting.kind, 'waiting-dependency');
     assert.deepEqual(waiting.on, ['@parser']);
     assert.match(waiting.reason, /continues where it stopped/);

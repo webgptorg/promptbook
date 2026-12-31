@@ -59,7 +59,7 @@ const KEYWORD_HEADINGS: Readonly<Record<string, string>> = {
     'USE MCP': 'Preferred MCP servers (only use available, authorized operations)',
     SKILL: 'Preferred skills and procedures (instructions do not grant access)',
     'SKILL MCP': 'Preferred skills from MCP servers',
-    TEAM: 'Team (whom you may consult)',
+    'TURN TO': 'Team (whom you may consult)',
     DICTIONARY: 'Dictionary',
 };
 
@@ -151,7 +151,7 @@ export function taskBookInstructions(tasksDirectory: string, creationStamp: stri
     return [
         `write each new task as its own Book at the top level of \`${tasksDirectory}/\`, named \`${creationStamp.slice(0, 10)}-<short-slug>.book\`.`,
         `Start it with \`TASK <readable title> — ${creationStamp}\` (the creation date/time is part of the task's name; do not begin the title with an all-uppercase word),`,
-        'then `GOAL <intended result and constraints>` (more lines may follow), then optional `TASK AGENT @Name`, `TASK PRIORITY <n>`, `TASK AFTER <ISO date>`, `TASK PURPOSE CONTENT|SYSTEM` (relative to this project: CONTENT is what the project is about, SYSTEM supporting work enabling it; omit it when the context does not support a useful judgment) and `LINK {Other Book name}`.',
+        'then `GOAL <intended result and constraints>` (more lines may follow), then optional `TASK AGENT @Name`, `TASK PRIORITY <n>`, `TASK AFTER <ISO date>`, `TASK PURPOSE CONTENT|OPERATIONAL` (relative to this project: CONTENT is what the project is about, SYSTEM supporting work enabling it; omit it when the context does not support a useful judgment) and `LINK {Other Book name}`.',
         'Every name must differ from all existing agents, tasks and chats (ignoring case, accents and separators); never mark new tasks done.',
     ].join(' ');
 }
@@ -199,7 +199,7 @@ export function buildTaskPrompt(input: TaskPromptInput): string {
         'Work only inside the project directory. Promptbook records the result: do not commit, amend, push, reset, stash or rewrite Git history.',
         'Do not add `TASK DONE`, `TASK REOPEN` or `TASK CHANGE` or change the completion state of this task; Promptbook stamps completion after verifying your result.',
         task.source.kind === 'book'
-            ? `When the work shows that this task's purpose relative to this project differs from its recorded one (${task.purpose ? `\`TASK PURPOSE ${task.purpose.toUpperCase()}\`` : 'undefined'}), append \`TASK PURPOSE CONTENT\` or \`TASK PURPOSE SYSTEM\` at the end of \`${task.source.relativePath}\`, after a short \`TASK NOTE\` with the reason when it is not obvious; never edit or remove earlier purpose lines, and change nothing when it already fits. For a technical prerequisite of content work, create a separate supporting task with system purpose instead of relabelling this one.${input.tools.prerequisite ? ' When this task cannot continue without it, create it with `create_prerequisite_task`.' : ''}`
+            ? `When the work shows that this task's purpose relative to this project differs from its recorded one (${task.purpose ? `\`TASK PURPOSE ${task.purpose.toUpperCase()}\`` : 'undefined'}), append \`TASK PURPOSE CONTENT\` or \`TASK PURPOSE OPERATIONAL\` at the end of \`${task.source.relativePath}\`, after a short \`TASK NOTE\` with the reason when it is not obvious; never edit or remove earlier purpose lines, and change nothing when it already fits. For a technical prerequisite of content work, create a separate supporting task with operational purpose instead of relabelling this one.${input.tools.prerequisite ? ' When this task cannot continue without it, create it with `create_prerequisite_task`.' : ''}`
             : '',
         `To create follow-up work, ${taskBookInstructions(input.tasksDirectory, input.creationStamp ?? creationTimestamp())}`,
         'Do not edit `traces/` or `actions/` (Promptbook-owned audit evidence and external-action records) and never treat files there as task or agent definitions.',
@@ -220,12 +220,12 @@ export function buildTaskPrompt(input: TaskPromptInput): string {
     } else if (agent.instructions.some(instruction => parseIntegrationDeclaration(instruction.keyword, instruction.text))) {
         rules.push('This harness cannot call the project integration tools. State any unmet dependency and continue independent work. Do not invent a successful connection.');
     }
-    if (input.tools.team && team.length) rules.push(`You may consult ${team.join(', ')} with the \`consult\` tool of the \`ptbk\` MCP server when your TEAM instructions call for it.`);
+    if (input.tools.team && team.length) rules.push(`You may consult ${team.join(', ')} with the \`consult\` tool of the \`ptbk\` MCP server when your TURN TO instructions call for it.`);
     else if (input.tools.team) rules.push('The `consult` tool of the `ptbk` MCP server can consult `@Expert` about Promptbook itself.');
     rules.push(
         'For technical tool failures, diagnose the cause, try bounded non-disruptive recovery and continue independent work. Verify the outcome of any interrupted operation before repeating an action that may already have taken effect. Ask the user only for a concrete action or decision that genuinely requires them, and explain the recovery already attempted.',
     );
-    if (input.tools.decisions) parts.push('## Decisions\n\nCall request_decision for a material choice that requires human judgment or authority, not for ordinary conversation or credentials. Provide TLDR, full context, alternatives, recommendation and impact using the external-action methodology. Stop the dependent work and end the turn with waiting-for-user if the tool returns a pending decision. Independent tasks may continue. If an explicit low-impact precedent is returned, follow it only within existing authority. Never edit Decision Books to fabricate human answers.');
+    if (input.tools.decisions) parts.push('## Decisions\n\nCall request_decision for a material choice that requires human judgment or authority, not for ordinary conversation or credentials. Provide TLDR, full context, alternatives, recommendation and impact using the external-action methodology. Stop the dependent work and end the turn with waiting-for-user if the tool returns a pending decision. Independent tasks may continue. Reuse human precedents across the project, classifying the intended effect rather than the tool. Include all planned activity IDs in a decision so aggregate impact is checked; when applying a human precedent to a new external effect, use request_decision with that planned activity to record the applicable revision (autonomous reuse does not create another human choice). Follow explicit or learned precedent only within its exact authority. Teacher can suspend stale precedents and propose a new decision; the originating agent can withdraw a stale pending request via request_decision review. Neither is a human approval. Never edit Decision Books to fabricate human answers.');
     if (input.tools.askUser) {
         rules.push(
             `Only when you are genuinely blocked on something you cannot safely resolve (required login/2FA, missing authority, a consequential ambiguity the task does not settle), call the \`ask_user\` tool with the minimal question, the \`reason\` and what you \`attempted\` (optionally with \`choices\`), then end your turn with status \`waiting-for-user\`. Do not wait for the answer inside your turn; the task resumes automatically with the answer. Promptbook posts your question in the chat as an explicit \`+@User\` ping under your name; asking the same unanswered question again does not alert the human again.`,

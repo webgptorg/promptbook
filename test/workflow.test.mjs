@@ -3,6 +3,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { ENGINE_VERSION } from '../dist/common/version.js';
+import { parseActivityBook } from '../dist/engine/action-log.js';
 import { traceDirectoryOf } from '../dist/tasks/identity.js';
 import { committed, drive, fakeHarness, findGenerated, generated, git, initializedProject, initRepository, messages, ptbk, subjects, temporaryDirectory, withoutVisual } from './helpers.mjs';
 
@@ -56,8 +57,8 @@ test('unattended init saves setup, a blank initial specification and one named E
     const fixer = await readFile(join(project, 'agents', '.core', 'fixer.book'), 'utf8');
     assert.match(fixer, /^AGENT Fixer\nFROM @Adam\n/);
     assert.match(fixer, /^GOAL Solve problems and reduce the decisions the user needs to make\.$/m, 'Fixer is a general problem solver');
-    assert.match(fixer, /^TEAM @User$/m, 'User is in Fixer\'s initial team');
-    assert.match(fixer, /^TEAM Consult @Expert/m);
+    assert.match(fixer, /^TURN TO @User$/m, 'User is in Fixer\'s initial team');
+    assert.match(fixer, /^TURN TO Consult @Expert/m);
     assert.match(fixer, /^OPEN /m, 'Fixer is open to project-specific learning');
     const ignore = await readFile(join(project, '.gitignore'), 'utf8');
     assert.match(ignore, /\.ptbk\//);
@@ -281,18 +282,25 @@ test('a discovered technical prerequisite becomes linked system work; the conten
     const prerequisite = await read('xml-parser-for-the-ledger');
     assert.match(prerequisite, /^TASK AGENT @Developer$/m);
     assert.match(prerequisite, /^TASK PRIORITY 9$/m, 'it inherits the waiting task’s priority');
-    assert.match(prerequisite, /^TASK PURPOSE SYSTEM$/m);
+    assert.match(prerequisite, /^TASK PURPOSE OPERATIONAL$/m);
     assert.match(prerequisite, /^TASK PARENT \{Import the ledger NEEDS_PREREQUISITE — [^}]+\}$/m);
     assert.match(prerequisite, /^TASK DONE /m);
     const original = await read('import-the-ledger-needs-prerequisite');
     assert.match(original, /^TASK DEPENDS ON \{Xml parser for the ledger — [^}]+\}$/m, 'the dependency is real Book data');
-    assert.doesNotMatch(original, /^TASK PURPOSE SYSTEM/m, 'the content task is not relabelled');
+    assert.doesNotMatch(original, /^TASK PURPOSE OPERATIONAL/m, 'the content task is not relabelled');
     assert.match(original, /^TASK DONE /m);
     assert.equal(await readFile(join(project, 'output', 'ledger.txt'), 'utf8'), 'partial: the ledger needs an XML parser\nresumed; email already sent: true\n', 'it continued from its kept partial work');
     const turns = (await readFile(log, 'utf8')).trim().split('\n').map((line) => JSON.parse(line)).filter((turn) => !turn.assignment && !turn.learning && /^(Import the ledger|Xml parser)/.test(turn.title));
     assert.deepEqual(turns.map((turn) => turn.title.replace(/ — .*$/, '')), ['Import the ledger NEEDS_PREREQUISITE', 'Xml parser for the ledger', 'Import the ledger NEEDS_PREREQUISITE']);
     const actions = await readdir(join(project, 'actions'), { recursive: true });
-    assert.equal(actions.filter((name) => name.endsWith('.md')).length, 1, 'the email is recorded once and never repeated');
+    const activityBooks = actions.filter((name) => name.endsWith('.book'));
+    assert.equal(activityBooks.length, 1, 'the email is recorded once and never repeated');
+    const [activityPath] = activityBooks;
+    const activity = parseActivityBook(await readFile(join(project, 'actions', activityPath), 'utf8'));
+    assert.equal(activity.operation, 'Send email');
+    assert.equal(activity.outcome, 'success');
+    assert.equal(activity.attempts, 1);
+    assert.equal(actions.filter((name) => name.endsWith('.md')).length, 0, 'new activities are Book entities, not Markdown');
 });
 
 test('explicit --no-commit creates no commits and reports uncommitted results', async (t) => {

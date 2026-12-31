@@ -1,3 +1,4 @@
+import { AUTONOMY_PRESETS, type AutonomyMode } from '../../decisions/policy.js';
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -137,7 +138,7 @@ function answered<T>(value: T | typeof CANCELLED): T {
 /**
  * User-facing wizard steps, in order.
  */
-type StepId = 'intent' | 'update' | 'destination' | 'installation' | 'harnesses' | 'browser' | 'traces' | 'wallet' | 'sync' | 'review';
+type StepId = 'intent' | 'update' | 'destination' | 'installation' | 'harnesses' | 'browser' | 'traces' | 'wallet' | 'autonomy' | 'sync' | 'review';
 
 /**
  * Titles of the user-facing steps.
@@ -151,6 +152,7 @@ const STEP_TITLES: Readonly<Record<StepId, string>> = {
     browser: 'Project browser',
     traces: 'Traces',
     wallet: 'Wallet',
+    autonomy: 'Decision autonomy',
     sync: 'Automatic synchronization',
     review: projectSetupCopy.review.title,
 };
@@ -314,8 +316,8 @@ export async function initializeProject(context: CommandContext, options: { proj
     const notes: string[] = [];
     const missingDecisions: string[] = [];
     const title = options.fromStart ? 'ptbk start · setup' : 'ptbk init';
-    const steps = new StepTracker(['intent', 'update', 'destination', 'installation', 'harnesses', 'browser', 'traces', 'wallet', 'sync', 'review']);
-    const stepOrder: readonly StepId[] = ['intent', 'update', 'destination', 'installation', 'harnesses', 'browser', 'traces', 'wallet', 'sync', 'review'];
+    const steps = new StepTracker(['intent', 'update', 'destination', 'installation', 'harnesses', 'browser', 'traces', 'wallet', 'autonomy', 'sync', 'review']);
+    const stepOrder: readonly StepId[] = ['intent', 'update', 'destination', 'installation', 'harnesses', 'browser', 'traces', 'wallet', 'autonomy', 'sync', 'review'];
     const frame = (id: StepId, note?: string, activity: BadgeActivity = 'working'): WizardFrame => ({
         title,
         step: steps.label(id),
@@ -347,6 +349,7 @@ export async function initializeProject(context: CommandContext, options: { proj
         inspections: Map<string, HarnessInspection>;
         browserProfile?: string;
         browserMode?: 'headless' | 'headful';
+        autonomy?: AutonomyMode;
         traces?: { commit: boolean; ignoreVideos: boolean; recordVideo: boolean };
         /** Whether the owner chose to write down recovery words during the wizard. */
         wallet?: boolean;
@@ -827,6 +830,27 @@ export async function initializeProject(context: CommandContext, options: { proj
             await stageWallet();
         },
         // 9. Automatic synchronization: one opt-in decision, default off; "no" asks nothing further.
+        autonomy: async () => {
+            const raw = await savedConfiguration(state.root);
+            const saved = getPath(raw, 'decisionAutonomy.mode');
+            const explicit = option<string>(context, 'autonomy');
+            const mode = String(explicit ?? saved ?? state.autonomy ?? 'balanced').toLowerCase();
+            if (!Object.hasOwn(AUTONOMY_PRESETS, mode)) throw new PtbkError('Unknown autonomy mode.', {kind:'usage'});
+            state.autonomy = mode as AutonomyMode;
+            if (saved !== undefined || explicit || !interactive) { steps.set('autonomy', false); return; }
+            shown.add('autonomy');
+            state.autonomy = answered(await selectOne(terminal, {
+                frame: frame('autonomy'),
+                question: 'How independently should agents make decisions?',
+                choices: [
+                    { value: 'balanced' as const, label: 'Balanced (recommended)', description: 'Learn from three consistent human precedents; escalate high impact.' },
+                    { value: 'cautious' as const, label: 'Cautious', description: 'Ask more often; require five consistent precedents.' },
+                    { value: 'autonomous' as const, label: 'Autonomous', description: 'Learn from two consistent precedents; always escalate high impact.' },
+                ],
+                defaultValue: state.autonomy,
+            }));
+            answers.set('autonomy', 'Decision autonomy: ' + state.autonomy);
+        },
         sync: async () => {
             const saved = await savedConfiguration(state.root);
             const explicit = flag(context, 'auto-sync') ?? (flag(context, 'auto-pull') || flag(context, 'auto-push') ? true : undefined);
@@ -1210,6 +1234,7 @@ export async function initializeProject(context: CommandContext, options: { proj
         const tracesFlagged = flag(context, 'commit-traces') !== undefined && flag(context, 'ignore-trace-videos') !== undefined && flag(context, 'record-video') !== undefined;
         steps.set('traces', !(tracesSaved || tracesFlagged));
         steps.set('wallet', !(await pathExists(join(destination.runtime.root, 'encryption', 'project.json'))));
+        steps.set('autonomy', getPath(raw, 'decisionAutonomy.mode') === undefined && !option<string>(context, 'autonomy'));
         steps.set('sync', !(typeof raw.isAutoSync === 'boolean' || flag(context, 'auto-sync') !== undefined || flag(context, 'auto-pull') || flag(context, 'auto-push')));
     };
 
@@ -1496,7 +1521,7 @@ export async function initializeProject(context: CommandContext, options: { proj
     };
 
     // Questions, with Esc going back to the previous screen.
-    const order: StepId[] = ['intent', 'update', 'destination', 'installation', 'harnesses', 'browser', 'traces', 'wallet', 'sync', 'review'];
+    const order: StepId[] = ['intent', 'update', 'destination', 'installation', 'harnesses', 'browser', 'traces', 'wallet', 'autonomy', 'sync', 'review'];
     for (let index = 0; index < order.length; ) {
         const id = order[index]!;
         // Named after the destination folder, which the destination step may change.
@@ -1594,7 +1619,7 @@ export async function initializeProject(context: CommandContext, options: { proj
     const savedPolicy = configBefore ? { commit: setting<boolean>(configBefore, 'traces.isCommitted'), ignoreVideos: setting<boolean>(configBefore, 'traces.isVideoIgnored') } : undefined;
     const traceIgnore = await ensureTraceIgnoreRules(root, savedPolicy && configBefore?.interpreted.traces ? savedPolicy : tracePolicy);
     if (traceIgnore) createdPaths.push(traceIgnore);
-    // Default roles first: a missing Chatter's initial TEAM covers the completed role set. They are the useful
+    // Default roles first: a missing Chatter's initial TURN TO covers the completed role set. They are the useful
     // boilerplate of a blank start; a supplied intent gets relevant specialists from the ordinary first task instead
     // of sample roles. Existing user-owned agents are never touched.
     if (!state.intent || blankIntent(state.intent.segments)) for (const path of await ensureDefaultRoles(root, agentsDirectory)) createdPaths.push(path);
@@ -1734,6 +1759,7 @@ export async function initializeProject(context: CommandContext, options: { proj
     ] as const) {
         if (getPath(raw, key) === undefined) set(key, value);
     }
+    if (state.autonomy && (getPath(raw, 'decisionAutonomy.mode') === undefined || option<string>(context, 'autonomy'))) set('decisionAutonomy.mode', state.autonomy);
     if (state.sync && (!state.sync.reused || raw.isAutoSync === undefined)) raw.isAutoSync = state.sync.enabled;
     const existingTools = Array.isArray(raw.tools) ? (raw.tools as unknown[]) : [];
     const typedTools = interpretConfig({ raw, exists: true, diagnostics: [] }).tools;
@@ -1931,7 +1957,7 @@ async function registerAndStart(context: CommandContext, result: InitResult): Pr
     if (!result.project || (result.outcome !== 'ready' && result.outcome !== 'incomplete')) return undefined;
     // Every initialized project is known to this host: the global dashboard lists it even while stopped or incomplete.
     const known = await ensureKnownProject(result.project, context.env, result.newlyInitialized);
-    if (known.problem) context.terminal.write(`${context.terminal.style.warning('Note:')} the project could not be registered for \`ptbk dashboard --global\`: ${known.problem}\n`);
+    if (known.problem) context.terminal.write(`${context.terminal.style.warning('Note:')} the project could not be registered for \`ptbk console --global\`: ${known.problem}\n`);
     if (result.outcome !== 'ready') return undefined;
     return flag(context, 'start') === false ? { kind: 'skipped', reason: 'not started (--no-start)' } : await startService(context, result.project);
 }
@@ -1961,7 +1987,7 @@ export async function newProjectFromGlobalDashboard(context: CommandContext): Pr
 
 /**
  * Renders init's concise, finite final summary: project, engine version, setup result and confirmed service state,
- * with `ptbk dashboard` as the primary next action.
+ * with `ptbk console` as the primary next action.
  */
 function renderInitSummary(context: CommandContext, input: { result: InitResult; service?: StartOutcome }): void {
     const { terminal } = context;
@@ -1981,10 +2007,10 @@ function renderInitSummary(context: CommandContext, input: { result: InitResult;
           : service?.kind === 'skipped'
             ? service.reason
             : 'not started (setup is incomplete)';
-    const commandFor = (command: 'dashboard' | 'stop' | 'start' | 'init'): string => root && root !== canonicalPath(context.cwd) ? projectPathCommand(command, root, context.env) : `ptbk ${command}`;
+    const commandFor = (command: 'console' | 'stop' | 'start' | 'init'): string => root && root !== canonicalPath(context.cwd) ? projectPathCommand(command, root, context.env) : `ptbk ${command}`;
     const next: Array<[string, string]> = running
         ? [
-              [commandFor('dashboard'), 'watch and control the running agenda'],
+              [commandFor('console'), 'watch and control the running agenda'],
               [commandFor('stop'), 'stop the background service'],
           ]
         : ready
@@ -2083,16 +2109,16 @@ export default async function init(context: CommandContext): Promise<number> {
 /**
  * Interactive init's automatic handoff: a brief cancellable countdown, then the ordinary independent dashboard attached
  * to the service that was just started or reused (never another start, initialization or worker). Skipping it or
- * later closing the viewer leaves the engine running; `--no-dashboard` and raw/no-UI/noninteractive use return
+ * later closing the viewer leaves the engine running; `--no-console` and raw/no-UI/noninteractive use return
  * without it.
  */
 async function handOffToDashboard(context: CommandContext, project: Project): Promise<void> {
     const { terminal } = context;
     if (!wantsDashboardHandoff(context)) return;
-    if ((await countdownHandoff(terminal, { label: 'Opening the dashboard' })) === 'skip') return;
+    if ((await countdownHandoff(terminal, { label: 'Opening the Project Console' })) === 'skip') return;
     const lookup = await lookupService(project);
     if (lookup.state !== 'running') {
-        terminal.write(`${terminal.style.warning('The dashboard cannot attach right now')}; run \`ptbk status\` or \`ptbk dashboard\`.\n`);
+        terminal.write(`${terminal.style.warning('The Project Console cannot attach right now')}; run \`ptbk status\` or \`ptbk console\`.\n`);
         return;
     }
     await attachDashboard(context, project, lookup);

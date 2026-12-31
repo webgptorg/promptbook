@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { EngineApi } from '../dist/app/api/engine-api.js';
 import { ALL_PERMISSIONS, DESKTOP_OWNER } from '../dist/app/web/access.js';
-import { ActionLog } from '../dist/engine/action-log.js';
+import { ActionLog, renderActionRecord } from '../dist/engine/action-log.js';
 import { projectAt } from '../dist/project/workspace.js';
 import { temporaryDirectory } from './helpers.mjs';
 
@@ -13,9 +13,8 @@ test('App external activity uses the actual saved action log and its view, with 
     const project = projectAt(root);
     const dir = join(root, 'actions', 'newsletter');
     await mkdir(dir, { recursive: true });
-    const path = 'actions/newsletter/01.md';
-    const content = '# Send email · Mail\n\n- **Action time:** 2026-12-23T12:00:00Z\n- **Outcome:** success\n- **Impact:** 0\n- **Group:** campaign\n- **Agent:** Ada\n\n## What was sent or changed\n\nHello\n';
-    for (let i = 1; i <= 10; i++) await writeFile(join(dir, `${String(i).padStart(2, '0')}.md`), content);
+    const path = 'actions/newsletter/01.book';
+    for (let i = 1; i <= 10; i++) await writeFile(join(dir, `${String(i).padStart(2, '0')}.book`), renderActionRecord({version:1,id:'act-'+i,subject:{taskName:'Newsletter',source:'tasks/newsletter.book',agent:'Ada',attempt:'1',trace:''},operation:'Send email',service:'Mail',content:'Hello',startedAt:'2026-12-23T12:00:00Z',outcome:'success',impact:0,group:'campaign',history:[],closed:true}));
     await writeFile(join(root, 'private.md'), 'not a record');
     if (process.platform !== 'win32') await symlink(join(root, 'private.md'), join(dir, 'link.md'));
     const actions = new ActionLog({ project, env: {}, timeZone: () => 'UTC', persist: async () => { throw Error('Read must not persist'); }, onChange: () => {}, log: () => {} });
@@ -40,7 +39,7 @@ test('App external activity uses the actual saved action log and its view, with 
     assert.equal(drill.body.path[0].scope, 'campaign');
     const detail = await call(`/external-activity/detail?path=${encodeURIComponent(path)}`);
     assert.equal(detail.status, 200, JSON.stringify(detail.body));
-    assert.equal(detail.body.content, content);
+    assert.match(detail.body.content, /Hello/);
     assert.equal((await call('/external-activity?limit=101')).status, 400);
     assert.equal((await call('/external-activity?extra=1')).status, 400);
     assert.equal((await call('/external-activity/detail?path=actions%2Fnewsletter%2Flink.md')).status, 404);

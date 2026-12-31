@@ -104,7 +104,7 @@ Management adds/updates/removes records through shared operations with atomic re
 
 Init creates an encrypted Wallet after the project is confirmed. The local owner can write down the 12 recovery words then or later, as described in [Wallet recovery](wallet-recovery.md). Attended setup can also stage a Bitwarden import. Keep those optional drafts in protected memory until final confirmation.
 
-The home tile gives a compact ready/empty/waiting/failure summary and pending count. Its page lists nonsecret service/account labels, workflow progress and protected management actions. Never present keys, passwords, codes or recovery words as ordinary state or chat text. Recovery words appear only in deliberate protected setup/restoration/replacement flows. Requests are Wallet actions, not a fourth Book entity; chats may contain a nonsecret reason/link/outcome.
+The home tile gives a compact ready/empty/waiting/failure summary and pending count. Its page lists nonsecret service/account labels, workflow progress and protected management actions. Never present keys, passwords, codes or recovery words as ordinary state or chat text. Recovery words appear only in deliberate protected setup/restoration/replacement flows. Requests are Wallet actions, not a Book entity; chats may contain a nonsecret reason/link/outcome.
 
 The engine orders saved logins for the App and Console by their last recorded use, newest first. Never-used logins come afterwards in alphabetical order by label, which also breaks ties for equally recent logins. Waiting requests stay in their own section above saved logins. This display order does not change how the Wallet matches credentials to a sign-in.
 

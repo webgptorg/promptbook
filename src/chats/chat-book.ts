@@ -368,7 +368,7 @@ export function isHumanFacing(chat: Pick<ChatBook, 'members'>): boolean {
 }
 
 /**
- * Whether an agent-only chat is the record of a bounded TEAM consultation: exactly two agent participants scoped to a
+ * Whether an agent-only chat is the record of a bounded TURN TO consultation: exactly two agent participants scoped to a
  * task or conversation by a link. Such a record keeps its two actual agents; any other agent-only or reporting thread
  * lets the user join later.
  *

@@ -1,3 +1,4 @@
+import type { DecisionPolicy } from '../decisions/policy.js';
 import { userInfo } from 'node:os';
 import type { DecisionMutation } from '../decisions/store.js';
 import { summarizeLicenseUsage } from '../app/license-usage.js';
@@ -19,7 +20,7 @@ import { browserHandoffSource } from '../app/web/browser-handoff-source.js';
 import { DESKTOP_API_ORIGIN, startDesktopApi } from '../app/web/desktop-api.js';
 import { DESKTOP_OWNER } from '../app/web/access.js';
 import { ProjectHarnessRecovery } from '../onboarding/recovery.js';
-import { ProjectAiTools } from '../app/ai-tools.js';
+import { ProjectHarnessTools } from '../app/ai-tools.js';
 import { onboardingPage } from '../app/web/onboarding-page.js';
 import { harnessTerminalPage } from '../app/web/harness-terminal.js';
 import { EngineApi, opaqueIdOf } from '../app/api/engine-api.js';
@@ -102,7 +103,7 @@ export class ServiceHost {
     /** The project's Promptbook App connection (not in maintenance runs). */
     private appConnection?: AppConnection;
     private recovery?: ProjectHarnessRecovery;
-    private aiTools?: ProjectAiTools;
+    private aiTools?: ProjectHarnessTools;
     private shuttingDown?: Promise<void>;
     private appApi?: AppWebHandlers['api'];
     private desktopApi?: ReturnType<typeof startDesktopApi>;
@@ -447,7 +448,7 @@ export class ServiceHost {
         const enginePageSha256 = createHash('sha256').update(engineHomePage.toString()).digest('hex');
         const recovery = new ProjectHarnessRecovery(() => this.agenda.harnessNeedingSignIn(), (target, availability) => this.agenda.harnessSignedIn(target, availability));
         this.recovery = recovery;
-        const aiTools = new ProjectAiTools(this.agenda.aiToolsBackend());
+        const aiTools = new ProjectHarnessTools(this.agenda.harnessToolsBackend());
         this.aiTools = aiTools;
         const walletLive = this.walletLive = new WalletLive(async (origin, target) => {
             const wallet = this.agenda.wallet.view();
@@ -665,7 +666,7 @@ export class ServiceHost {
                 },
                 this.options.env,
             ).catch((error: unknown) => {
-                this.agenda.log(`This engine could not register for \`ptbk dashboard --global\`: ${errorMessage(error)}`, 'warning');
+                this.agenda.log(`This engine could not register for \`ptbk console --global\`: ${errorMessage(error)}`, 'warning');
                 return undefined;
             });
             // The durable known-project entry outlives this instance (stopped projects stay listed globally).
@@ -676,7 +677,7 @@ export class ServiceHost {
                     this.options.env,
                 ).then(
                     () => (this.knownRun = true),
-                    (error: unknown) => this.agenda.log(`This project could not be registered as known for \`ptbk dashboard --global\`: ${errorMessage(error)}`, 'warning'),
+                    (error: unknown) => this.agenda.log(`This project could not be registered as known for \`ptbk console --global\`: ${errorMessage(error)}`, 'warning'),
                 );
             }
         } catch (error) {
@@ -908,6 +909,8 @@ export class ServiceHost {
                 return await agenda.recheckTools();
             case 'local-models':
                 return await applyLocalModelsAction(agenda, params, typeof params.via === 'string' ? params.via : 'cli');
+            case 'decision-policy-get': return agenda.getDecisionPolicy();
+            case 'decision-policy-set': return await agenda.setDecisionPolicy(params as DecisionPolicy);
             case 'decisions-list': return await agenda.decisions.list();
             case 'decisions-mutate': {
                 const name = userInfo().username;

@@ -345,7 +345,7 @@ export type ChatTurn = {
 
 /**
  * The tools an agent speaking in a human-facing chat may use, shared by a written reply and a realtime voice call: task
- * creation through ordinary authoring, invitations, task control and conversation-scoped TEAM consultation. The engine
+ * creation through ordinary authoring, invitations, task control and conversation-scoped TURN TO consultation. The engine
  * (never the model) attributes task-control authority to the chat's real latest user message.
  *
  * @private chats
@@ -470,7 +470,7 @@ export function chatTools(context: ConversationContext, stored: StoredChat, agen
             },
         );
     }
-    // Conversation-scoped TEAM consultation: bounded read-only advice, recorded as linked two-agent chats with their own
+    // Conversation-scoped TURN TO consultation: bounded read-only advice, recorded as linked two-agent chats with their own
     // scoped commits; the chat's agent stays the user's speaker and specialists never join the human chat.
     const consultations: string[] = [];
     if (harness.mcp && agent.team.length) {
@@ -529,7 +529,7 @@ export function chatToolGuidance(tools: readonly BridgeTool[]): string[] {
             ? ['- When an authorized operation needs tools unavailable in this conversation, hand the operation to a task so the engine can attempt recovery. Ask the user only for the specific step that requires their action or decision. Let a task prepare any technical prerequisites before requesting a human-only step.']
             : []),
         ...(tools.some((tool) => tool.name === 'consult')
-            ? ['- For a specialist question, call the `consult` tool with a teammate from your TEAM (or @Expert for Promptbook itself) and tell the user whose advice you relay. Advice is not executed work: specialist work goes through `create_task`.']
+            ? ['- For a specialist question, call the `consult` tool with a teammate from your TURN TO (or @Expert for Promptbook itself) and tell the user whose advice you relay. Advice is not executed work: specialist work goes through `create_task`.']
             : []),
         ...(tools.some((tool) => tool.name === 'change_task')
             ? [

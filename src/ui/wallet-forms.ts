@@ -77,7 +77,7 @@ export type WalletLoginForm = { readonly origin: string; readonly username: stri
  * @private dashboard Wallet forms
  */
 export async function walletLoginForm(terminal: TerminalProfile, initial: { readonly origin?: string; readonly label?: string; readonly step?: string; readonly fields?: readonly string[] } = {}): Promise<WalletLoginForm | undefined> {
-    const frame: WizardFrame = { title: 'ptbk dashboard', step: initial.step ?? 'Wallet · add a website login', summary: ['The username starts visible and the password masked. Ctrl+R shows or hides the field being entered; saved passwords cannot be revealed.'] };
+    const frame: WizardFrame = { title: 'ptbk console', step: initial.step ?? 'Wallet · add a website login', summary: ['The username starts visible and the password masked. Ctrl+R shows or hides the field being entered; saved passwords cannot be revealed.'] };
     const origin = await inputLine(terminal, { frame, question: 'Website (for example https://example.com):', initial: initial.origin, validate: (value) => (value.trim() ? undefined : 'Enter the website.') });
     if (origin === CANCELLED) return undefined;
     const username = await readOwnerCredential(terminal, '  Username or email', { isVisible: true });
@@ -126,7 +126,7 @@ export async function walletFieldForm(terminal: TerminalProfile, request: Pick<W
     }
     if (!values.length) return undefined;
     const lasting = await confirm(terminal, {
-        frame: { title: 'ptbk dashboard', step: 'Wallet · additional login fields' },
+        frame: { title: 'ptbk console', step: 'Wallet · additional login fields' },
         question: 'Do these values stay the same for later logins?',
         defaultYes: true,
         yesLabel: 'Yes, they stay the same (saved)',
@@ -241,7 +241,7 @@ export type WalletImportOperations = {
  *
  * @private dashboard Wallet forms
  */
-export async function walletImportFlow(terminal: TerminalProfile, operations: WalletImportOperations, frameTitle = 'ptbk dashboard'): Promise<string | undefined> {
+export async function walletImportFlow(terminal: TerminalProfile, operations: WalletImportOperations, frameTitle = 'ptbk console'): Promise<string | undefined> {
     const frame: WizardFrame = {
         title: frameTitle,
         step: 'Wallet · import logins from Bitwarden',
