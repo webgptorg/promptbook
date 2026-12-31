@@ -14,6 +14,7 @@ import { lookupService, type ServiceLookup } from './control.js';
 import { recordRunEnded } from './known-projects.js';
 import { terminateOwnedProcesses } from './owned-processes.js';
 import { BrowserPools } from '../browser/pool.js';
+import { isWindowsServiceHost, windowsServiceRegistration, windowsServiceStartError } from './windows-service.js';
 import { registerPersistence, unregisterPersistence, type PersistenceOutcome } from './persistence.js';
 import { discoveryEnvironment, readLaunchMetadata, readProcessRecord, rotateServiceLog, servicePaths, writeLaunchMetadata, type LaunchMetadata, type ProcessRecord } from './records.js';
 
@@ -68,7 +69,7 @@ export type LaunchRequest = {
  *
  * @private daemon launcher
  */
-export type LaunchResult = { readonly started: boolean; readonly lookup: Extract<ServiceLookup, { state: 'running' }>; readonly persistence?: PersistenceOutcome };
+export type LaunchResult = { readonly started: boolean; readonly lookup: Extract<ServiceLookup, { state: 'running' }>; readonly persistence?: PersistenceOutcome; readonly supervisorExit?: Promise<number> };
 
 /**
  * Prevents concurrent starts from creating duplicate workers.
@@ -121,8 +122,14 @@ async function tail(path: string, characters = 3000): Promise<string> {
  */
 export async function launchDaemon(project: Project, request: LaunchRequest): Promise<LaunchResult> {
     return await withLaunchLock(project, async () => {
+        const registration = await windowsServiceRegistration(project);
+        const managed = isWindowsServiceHost(registration);
+        if (registration && (!managed || !request.persistent || request.onboarding)) throw windowsServiceStartError(project, registration);
         const existing = await lookupService(project);
-        if (existing.state === 'running') return { started: false, lookup: existing };
+        if (existing.state === 'running') {
+            if (managed && registration) throw windowsServiceStartError(project, registration);
+            return { started: false, lookup: existing };
+        }
         if (existing.state === 'unreachable') {
             throw new PtbkError('A ptbk process is recorded for this project but does not answer.', {
                 kind: 'conflict',
@@ -156,8 +163,13 @@ export async function launchDaemon(project: Project, request: LaunchRequest): Pr
         await writeLaunchMetadata(project, metadata);
         rotateServiceLog(servicePaths(project).supervisorLog);
         const log = openSync(servicePaths(project).supervisorLog, 'a');
-        const child = spawn(process.execPath, [engineModule('service/supervisor.js'), project.root], { cwd: project.root, detached: true, stdio: ['ignore', log, log], windowsHide: true, env });
-        child.unref();
+        const child = spawn(process.execPath, [engineModule('service/supervisor.js'), project.root], { cwd: project.root, detached: !managed, stdio: ['ignore', log, log], windowsHide: true, env });
+        // The SCM bridge owns the resume CLI until its supervisor exits. Ordinary detached launches are unchanged.
+        const supervisorExit = managed ? new Promise<number>((resolve) => {
+            child.once('error', () => resolve(1));
+            child.once('exit', (code) => resolve(code ?? 1));
+        }) : undefined;
+        if (!managed) child.unref();
         const deadline = Date.now() + LAUNCH_TIMEOUT_MS;
         while (Date.now() < deadline) {
             const record = await readProcessRecord(project);
@@ -166,12 +178,13 @@ export async function launchDaemon(project: Project, request: LaunchRequest): Pr
                 if (lookup.state === 'running') {
                     const persistence = request.persistent ? await registerPersistence(project, process.execPath, metadata.env.PATH ?? metadata.env.Path ?? '', request.onboarding) : undefined;
                     if (!request.persistent) await unregisterPersistence(project);
-                    return { started: true, lookup, persistence };
+                    return { started: true, lookup, persistence, supervisorExit };
                 }
             }
             if (child.exitCode !== null && !isProcessAlive(child.pid)) break;
             await new Promise((resolve) => setTimeout(resolve, 250));
         }
+        if (managed) await markIntentionalStop(project);
         const workerLog = await tail(servicePaths(project).workerLog);
         const supervisorLog = await tail(servicePaths(project).supervisorLog, 1000);
         throw new PtbkError('The background service did not start.', {

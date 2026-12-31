@@ -9,6 +9,7 @@ import { lookupService, type ControlClient } from './control.js';
 import { readRegistry, verifyEngine, type DiscoveryEntry } from './discovery.js';
 import { forgetKnownProject, restoreKnownProject, type KnownProject } from './known-projects.js';
 import { forceStopEngine } from './launcher.js';
+import { windowsServiceRegistration } from './windows-service.js';
 import { unregisterPersistence } from './persistence.js';
 import { readLaunchMetadata, restoreDiscoveryEnvironment } from './records.js';
 
@@ -153,7 +154,9 @@ async function removalBlocker(projectRoot: string, env: NodeJS.ProcessEnv): Prom
     }
     if (registry.problem) return 'live discovery cannot be read, so it cannot be verified as stopped';
     if (!(await isDirectory(projectRoot))) return undefined;
-    const lookup = await lookupService(projectAt(projectRoot));
+    const project = projectAt(projectRoot);
+    if (await windowsServiceRegistration(project)) return 'it has an administrator-managed Windows Service; uninstall that registration first';
+    const lookup = await lookupService(project);
     if (lookup.state === 'running') return 'its engine is running';
     if (lookup.state === 'unreachable') return `a recorded engine (PID ${lookup.record.pid}) does not answer`;
     return undefined;

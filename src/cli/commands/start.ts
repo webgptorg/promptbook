@@ -8,6 +8,9 @@ import { lookupService } from '../../service/control.js';
 import { ServiceHost } from '../../service/host.js';
 import { launchDaemon } from '../../service/launcher.js';
 import { ensureKnownProject } from '../../service/known-projects.js';
+import { ENGINE_ROOT } from '../../common/version.js';
+import { canonicalPath } from '../../project/workspace.js';
+import { isWindowsServiceHost, windowsServiceRegistration, windowsServiceStartError } from '../../service/windows-service.js';
 import { readLaunchMetadata, restoreDiscoveryEnvironment } from '../../service/records.js';
 import { installPausedStart, readOperatorIntent, startupWorkIntent } from '../../engine/operator-intent.js';
 import { runDashboard } from '../../ui/dashboard.js';
@@ -73,7 +76,18 @@ async function ensureReady(context: CommandContext, project: Project, overrides:
  * previous process disappeared ambiguously, start directly paused (see {@link startupWorkIntent}).
  */
 async function resumeService(context: CommandContext, project: Project): Promise<number> {
+    const registration = await windowsServiceRegistration(project);
+    const managed = isWindowsServiceHost(registration);
+    if (registration && !managed) throw windowsServiceStartError(project, registration);
     const launch = await readLaunchMetadata(project);
+    if (managed && (!launch?.persistent || launch.onboarding ||
+        canonicalPath(launch.nodePath).toLowerCase() !== canonicalPath(process.execPath).toLowerCase() ||
+        canonicalPath(launch.installation).toLowerCase() !== canonicalPath(ENGINE_ROOT).toLowerCase() ||
+        launch.projectRoot.toLowerCase() !== project.root.toLowerCase())) {
+        throw new PtbkError('Windows Service requires matching persistent launch metadata and the pinned installation.', {
+            kind: 'conflict', project: project.root, next: ['Verify the service account and reinstall the Windows Service with the intended installation.'],
+        });
+    }
     if (!launch) {
         context.terminal.write('No launch metadata; nothing to restore.\n');
         return EXIT.success;
@@ -83,12 +97,21 @@ async function resumeService(context: CommandContext, project: Project): Promise
         return EXIT.success;
     }
     const lookup = await lookupService(project);
-    if (lookup.state === 'running') return EXIT.success;
+    if (lookup.state === 'running') {
+        if (managed && registration) throw windowsServiceStartError(project, registration);
+        return EXIT.success;
+    }
     const work = startupWorkIntent(launch, readOperatorIntent(project));
     const env = restoreDiscoveryEnvironment(launch.env, launch.nodePath);
     const result = await launchDaemon(project, { cli: launch.cli, cliHarnesses: launch.cliHarnesses, cliBrowser: launch.cliBrowser, tasksDirectory: launch.tasksDirectory, persistent: true, env, paused: work === 'running' ? undefined : work });
     const how = work === 'inactive' ? ' paused (it was stopped before; Resume runs its queued work)' : work === 'unexpected-loss' ? ' paused (the previous process ended unexpectedly; Resume runs its queued work)' : '';
     context.terminal.write(`Restored ptbk service${how} (PID ${result.lookup.record.pid}).\n`);
+    if (managed) {
+        if (!result.supervisorExit || !result.persistence?.persistent) throw new PtbkError('Windows Service ownership could not be established.', { kind: 'technical', project: project.root });
+        // SCM reports running only after the actual worker answered and login registration was removed.
+        process.stdout.write('PTBK_WINDOWS_SERVICE_READY\n');
+        return await result.supervisorExit;
+    }
     return EXIT.success;
 }
 
@@ -190,6 +213,8 @@ export default async function start(context: CommandContext): Promise<number> {
     if (existing.state === 'unreachable') {
         throw new PtbkError('A ptbk process is recorded for this project but does not answer.', { kind: 'conflict', project: project.root, reason: existing.reason, effect: 'No second service was started.', next: ['Run `ptbk status` again shortly.'] });
     }
+    const registration = await windowsServiceRegistration(project);
+    if (registration) throw windowsServiceStartError(project, registration);
     if (!(await ensureReady(context, project, overrides, cliHarnesses, cliBrowser))) {
         context.terminal.write(`${context.terminal.style.warning('Not started:')} setup is incomplete. Resume with \`ptbk init\` or \`ptbk start\`.\n`);
         return EXIT.incomplete;

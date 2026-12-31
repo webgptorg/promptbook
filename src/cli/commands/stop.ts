@@ -1,6 +1,7 @@
 import { EXIT } from '../../common/errors.js';
 import { lookupService } from '../../service/control.js';
 import { stopService } from '../../service/launcher.js';
+import { windowsServiceRegistration } from '../../service/windows-service.js';
 import { readLaunchMetadata } from '../../service/records.js';
 import { selectedProject } from '../common.js';
 import { flag, option, type CommandContext } from '../context.js';
@@ -44,14 +45,15 @@ export default async function stop(context: CommandContext): Promise<number> {
     const snapshot = await stoppedSnapshot(project);
     // A persistent service stays registered: the next OS startup makes it available again, paused.
     const persistent = (await readLaunchMetadata(project).catch(() => undefined))?.persistent === true;
-    const restore = persistent ? ' It is not respawned; the next OS startup restores it only paused (queued tasks wait for `ptbk resume`), and `ptbk start` runs it again sooner.' : ' It stays stopped until `ptbk start`.';
+    const windowsService = await windowsServiceRegistration(project);
+    const restore = windowsService ? ` Its Windows Service stops; the next OS startup restores it only paused. Start-Service -Name '${windowsService}' starts it sooner (then Resume runs queued work).` : persistent ? ' It is not respawned; the next OS startup restores it only paused (queued tasks wait for `ptbk resume`), and `ptbk start` runs it again sooner.' : ' It stays stopped until `ptbk start`.';
     await renderServiceResult(context, snapshot, {
         outcome: {
             title: result.wasRunning ? (force ? 'Force-stopped' : 'Stopped') : 'Not running',
             message: `${result.message}${result.wasRunning ? ` ${force ? 'Interrupted work keeps its recovery record; nothing was marked done.' : 'Unfinished work keeps its recovery record.'}` : ''}${warnings}${restore}`,
             tone: result.wasRunning ? 'success' : 'muted',
         },
-        next: ['ptbk start'],
+        next: windowsService ? [`Start-Service -Name '${windowsService}'`, 'ptbk resume'] : ['ptbk start'],
     });
     return EXIT.success;
 }
