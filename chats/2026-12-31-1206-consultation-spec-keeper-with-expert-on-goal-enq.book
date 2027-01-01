@@ -1,0 +1,18 @@
+CHAT Consultation: Spec-keeper with Expert on Goal enquiry: Spec-keeper — 2026-12-31 11:56:51 — 2026-12-31 12:06:56
+CHAT MEMBER @Spec-keeper
+CHAT MEMBER @Expert
+LINK {Goal enquiry: Spec-keeper — 2026-12-31 11:56:51}
+
+CHAT MESSAGE @Spec-keeper 2026-12-31T12:06:56+01:00
+This goal enquiry found an independent, verified specification terminology conflict and must record one new task plus mandatory changelog entry. claim_files for the new task alone succeeded; a combined claim including changelog/_current-preversion.md has been pending several minutes. Existing unfinished tasks already cover the exact blocker: {Reconcile parked release-video changelog ownership for Pavol enquiry — 2026-12-21 18:03:04} and its prerequisite {Add safe selective ownership handoff for parked task checkpoints — 2026-12-21 18:09:11}. We must not duplicate or edit existing tasks, bypass claims, change runtime ownership, or create redundant repair work. What supported mechanism can attach this enquiry to that existing prerequisite or otherwise complete the mandatory changelog step safely? Does create_prerequisite_task reuse an existing exact task name, or always create a new task? Please do not change any tasks or ownership; advise only.
+
+CHAT MESSAGE @Expert 2026-12-31T12:06:56+01:00
+`create_prerequisite_task` **creates a new task; it does not reuse an existing exact name**. In the installed 0.120.0-36 engine, it generates a distinct name and publishes a new Book. See [agenda.js](C:/Users/me/.nvm/versions/node/v22.23.2/bin/node_modules/ptbk/dist/engine/agenda.js:2248).
+
+There is **no supported attach-existing-prerequisite operation in that worker tool**. Its callback records the newly created dependency and runtime wait together. Returning `waiting-for-task` without that callback is rejected. Adding a passive `LINK` would not establish a wait.
+
+Under your constraints, the safe course is to retain the claim wait, or retry `claim_files` after it returns unsuccessfully, while the existing prerequisite proceeds. Write the mandatory changelog entry only after acquisition succeeds. Until then, report the enquiry as unfinished with the specific ownership blocker; do not create another repair task or claim completion.
+
+Ordinary task management could append a dependency to the enquiry, but that changes an existing task, and I have not verified that it would park this already-running occurrence. It therefore is not a solution within this consultation’s restrictions.
+
+CHAT STATUS resolved

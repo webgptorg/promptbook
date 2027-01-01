@@ -1,0 +1,17 @@
+TASK Reconcile specification terminology after the glossary update — 2026-12-31 12:00:49
+GOAL Remove contradictory current authoring guidance from the specification entry points following the approved glossary alignment in merge f8ae15329f90da4cbe6750b0993824badc007d09. Preserve product intent, initial specifications, historical quotations and versioned compatibility identifiers. This is specification maintenance, not authority to change implementation, scheduling, licensing or migration behavior.
+
+Evidence from the 2026-12-31 goal enquiry:
+- specs/_main.md opens with exactly three Book entities and only AGENT, TASK and CHAT declarations. specs/book-language/_index.md first lists four entities and later identifies DECISION and EXTERNAL ACTIVITY as the fourth and fifth declarations. specs/book-language/syntax.md and src/book/parse.ts support five declarations. An in-memory execution of the current TypeScript parser accepted AGENT, TASK, CHAT, DECISION and EXTERNAL ACTIVITY examples without diagnostics.
+- specs/dictionary.md describes TASK PURPOSE as CONTENT/SYSTEM/UNDEFINED before its newer compatibility section says OPERATIONAL replaces SYSTEM. specs/concepts/minimal-interruption/work-purpose.md still instructs authors to assign SYSTEM, and specs/cli/system-tasks.md still links SYSTEM/CONTENT purpose. The canonical commitment specification specs/book-language/commitments/task-purpose.md and src/tasks/purpose.ts use OPERATIONAL. An in-memory execution accepted TASK PURPOSE OPERATIONAL and warned on TASK PURPOSE SYSTEM. test/book-language.test.mjs and test/terminology-migration.test.mjs contain the corresponding purpose and migration scenarios; this enquiry inspected those tests but did not run them.
+- specs/dictionary.md first calls Expert an Engine Agent and conflates Project Agent with Core Agent or Billable Agent, then separately defines Built-in/Core/Specialist Agents and Billable Agent as a commercial classification. Its current definitions must agree without turning wire identifiers such as system-agent or specialists into product terminology requirements.
+
+Acceptance outcomes:
+- Reconcile the current summaries in specs/_main.md, specs/dictionary.md and specs/book-language/_index.md with the existing canonical topic contracts. A reader gets one consistent list of Book declarations and one consistent agent taxonomy.
+- Correct the linked current task-purpose authoring guidance to CONTENT/OPERATIONAL/UNDEFINED, preserving the distinction between purpose, core provenance and engine ownership. Cross-link the canonical commitment and compatibility rules instead of duplicating them.
+- Check the directly affected topic links and examples for the same contradictions. Preserve SYSTEM in historical material and documented versioned wire/persisted contracts where required; do not perform a blind repository-wide replacement or edit task/chat/agent source history.
+- Trace each correction to the already approved glossary alignment and current topic specification. Distinguish source-verified behavior from tests actually executed and published-release behavior; do not claim a shipped capability from a specification alone.
+- Add the project change to changelog/_current-preversion.md after acquiring ownership, and run npm run check. Leave commits and completion stamps to Promptbook.
+TASK AGENT {Spec-keeper}
+TASK PURPOSE CONTENT
+LINK {Goal enquiry: Spec-keeper — 2026-12-31 11:56:51}
