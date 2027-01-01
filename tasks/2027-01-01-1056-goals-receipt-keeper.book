@@ -1,0 +1,4 @@
+TASK Goal enquiry: Receipt Keeper — 2027-01-01 10:56:51
+GOAL Decide whether Receipt Keeper's goals justify new work now, and record any useful tasks.
+TASK AGENT {Receipt Keeper}
+TASK ORIGIN goal discovery
