@@ -32,6 +32,8 @@ Before installation, show the actual detection results: compatible software alre
 
 Prepare a usable global `ptbk` installation for the initiating user. Keep preparation in the installer window, with an animated progress bar and current stage, while capturing technical output in diagnostics. Do not open PowerShell, command prompt or download progress windows during preparation. Ordinary OS permission prompts are allowed where needed, but use elevation only for operations that require it. The desktop application opens as the original user after successful preparation.
 
+Setup runs without elevation for an ordinary user, who owns everything it writes. When it or Uninstall is nevertheless started with administrator rights, it enables Windows' RedirectionGuard for itself and the preparation, so junctions of less privileged users cannot redirect its writes. Without administrator rights that mitigation must stay off: the programs started by Setup inherit it, and Windows would refuse the user's own junctions, including those of the managed `ptbk` launcher. Release checks run the compiled installer both as an administrator and as a real user without administrator rights.
+
 Make the selected executables available immediately to the launched application and to subsequent ordinary terminals, including fresh PATH changes. Do not require a log-out, manual environment-variable editing or a pre-existing Windows Terminal application. Never bypass OS security warnings or relax machine-wide execution policy to make launching work. An unavoidable platform/restart prerequisite is an explicit incomplete state with a recovery action, not a successful handoff.
 
 ## Client handoff

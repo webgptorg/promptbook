@@ -20,6 +20,7 @@ foreach ($definition in $ast.FindAll({ param($node) $node -is [System.Management
 }
 $script:LogFile = Join-Path $WorkDirectory 'functions.log'
 $IsolatedPath = $false
+$script:ManagedCliEntry = 'node_modules\ptbk\bin\ptbk.js'
 
 if ($Mode -eq 'shortcuts') {
     $script:LogDirectory = Join-Path $WorkDirectory 'installer'
@@ -115,6 +116,19 @@ ptbk --version "first & program"
         $first = $id
     }
     if (@(Get-ChildItem -LiteralPath (Join-Path $root 'launchers') -Directory).Count -ne 2) { throw 'The older selection should stay available to existing projects.' }
+
+    # A target which cannot be followed any more is kept and replaced by a working one, which repeated setups reuse.
+    $unusable = [IO.File]::ReadAllText($selector)
+    $link = Join-Path $root "launchers\$($unusable.Trim())\cli"
+    [IO.Directory]::Delete($link)
+    New-ManagedLauncherJunction (Split-Path $link) 'cli' (Join-Path $WorkDirectory 'missing cli')
+    foreach ($attempt in 1..2) {
+        Publish-ManagedPtbkLauncher $root $NodePath $prefix
+        $windows = @(& $cmd --version 'first & program')
+        if ($LASTEXITCODE -ne 0 -or $windows.Count -ne 1 -or $windows[0] -cne $expected) { throw "An unusable target was not replaced: $windows" }
+    }
+    if ([IO.File]::ReadAllText($selector) -ceq $unusable) { throw 'The unusable target is still selected.' }
+    if (@(Get-ChildItem -LiteralPath (Join-Path $root 'launchers') -Directory).Count -ne 3) { throw 'The unusable target must be kept and replaced exactly once.' }
     Write-Output 'PowerShell and Git Bash use the same verified installer target'
     exit 0
 }

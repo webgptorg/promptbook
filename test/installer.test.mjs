@@ -62,7 +62,7 @@ async function runPowerShell(shell, args, env) {
 test('Windows installer sources and PowerShell workflow steps are pure ASCII (BOM-less files are read as ANSI on Windows)', async () => {
     // Windows PowerShell 5.1 and Inno Setup read a file without a BOM as ANSI: an em dash (E2 80 94) then contains a
     // right double quotation mark, which PowerShell treats as a string delimiter and the whole script fails to parse.
-    for (const file of ['installer/windows/bootstrap.ps1', 'installer/windows/prepare-artwork.ps1', 'installer/windows/promptbook.iss', 'installer/windows/report-dialog.iss', 'installer/windows/command-line.iss', 'test/fixtures/installer-dialog.iss', 'test/fixtures/installer-dialog.ps1', 'test/fixtures/installer-functions.ps1', '.github/workflows/check.yml', '.github/workflows/publish.yml']) {
+    for (const file of ['installer/windows/bootstrap.ps1', 'installer/windows/prepare-artwork.ps1', 'installer/windows/promptbook.iss', 'installer/windows/report-dialog.iss', 'installer/windows/command-line.iss', 'installer/windows/redirection-guard.iss', 'test/fixtures/installer-dialog.iss', 'test/fixtures/installer-dialog.ps1', 'test/fixtures/installer-functions.ps1', 'test/fixtures/standard-user-installer.ps1', '.github/workflows/check.yml', '.github/workflows/publish.yml']) {
         const content = await readFile(join(ROOT, file));
         const offset = content.findIndex((byte) => byte > 0x7f);
         const line = offset < 0 ? 0 : content.subarray(0, offset).toString('latin1').split('\n').length;
@@ -475,8 +475,16 @@ test('a version check keeps the exit code and both outputs and never takes an un
     }));
 });
 
-test('Setup does not pass RedirectionGuard on to the bootstrap, whose launcher uses junctions of the user', async () => {
-    const source = await readFile(join(ROOT, 'installer/windows/promptbook.iss'), 'utf8');
+test('Setup and Uninstall enable RedirectionGuard exactly when they have administrator rights', async () => {
+    const [source, guard, bootstrap, workflow] = await Promise.all(['installer/windows/promptbook.iss', 'installer/windows/redirection-guard.iss', 'installer/windows/bootstrap.ps1', '.github/workflows/check.yml'].map((file) => readFile(join(ROOT, file), 'utf8')));
     assert.match(source, /^PrivilegesRequired=lowest$/m);
+    // Inno Setup's own switch does not know the rights of the process and would break the launcher of ordinary users.
     assert.match(source, /^RedirectionGuard=no$/m);
+    for (const event of ['InitializeSetup', 'InitializeUninstall']) assert.match(source, new RegExp(`function ${event}: Boolean;\\r?\\nbegin\\r?\\n  GuardElevatedProcess;`));
+    assert.match(guard, /if not IsAdmin then[\s\S]+Exit;[\s\S]+SetProcessMitigationPolicy\(16, Flags, 4\)/);
+    // The client of an elevated Setup is opened by Explorer as the signed-in user.
+    assert.match(bootstrap, /IsInRole\(\[Security\.Principal\.WindowsBuiltInRole\]::Administrator\)\) \{\s+Start-Process -FilePath \(Join-Path \$env:SystemRoot 'explorer\.exe'\)/);
+    // The behavior itself is checked with the compiled installer, as an administrator and as an ordinary user.
+    assert.match(workflow, /Promptbook RedirectionGuard: enforced/);
+    assert.match(workflow, /standard-user-installer\.ps1/);
 });

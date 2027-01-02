@@ -472,13 +472,24 @@ jobs:
             foreach ($attempt in 1..2) {
               $process = Start-Process -FilePath $installer -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
               if ($process.ExitCode -ne 0) { Get-Content -LiteralPath ($work + '.log'); throw "Compiled installer exited with $($process.ExitCode)" }
-              # This administrator's junctions are trusted, so the installation alone would not notice the mitigation.
-              if (Select-String -LiteralPath ($work + '.log') -SimpleMatch -Quiet -Pattern 'RedirectionGuard status for current process: Enabled') { throw 'Setup passes RedirectionGuard on to the bootstrap: ptbk would fail for users without administrator rights.' }
+              # The runner is an administrator: here Setup must protect itself from junctions of less privileged users.
+              if (-not (Select-String -LiteralPath ($work + '.log') -SimpleMatch -Quiet -Pattern 'Promptbook RedirectionGuard: enforced')) { Get-Content -LiteralPath ($work + '.log'); throw 'An elevated Setup runs without RedirectionGuard.' }
               if (Test-Path -LiteralPath $project) { throw 'The installer used a removed project argument.' }
               if (Test-Path -LiteralPath (Join-Path $env:USERPROFILE 'ptbk-projects')) { throw 'The installer created a fallback projects folder.' }
               if ([IO.File]::ReadAllText($legacy) -ne 'user file preserved') { throw 'The installer changed an existing user file.' }
             }
           } finally { $env:USERPROFILE = $originalHome }
+          # Uninstall decides for itself, and keeps the installed command-line tool.
+          $uninstaller = Start-Process -FilePath (Join-Path $env:LOCALAPPDATA 'Promptbook\Installer\unins000.exe') -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/LOG="' + $work + '-uninstall.log"')) -WindowStyle Hidden -Wait -PassThru
+          if ($uninstaller.ExitCode -ne 0) { Get-Content -LiteralPath ($work + '-uninstall.log'); throw "Uninstall exited with $($uninstaller.ExitCode)" }
+          if (-not (Select-String -LiteralPath ($work + '-uninstall.log') -SimpleMatch -Quiet -Pattern 'Promptbook RedirectionGuard: enforced')) { Get-Content -LiteralPath ($work + '-uninstall.log'); throw 'An elevated Uninstall runs without RedirectionGuard.' }
+          $ptbk = Join-Path $env:LOCALAPPDATA 'Promptbook\terminal\bin\ptbk.cmd'
+          if ((& $ptbk --version) -ne $env:PTBK_VERSION) { throw 'Uninstalling the installer must keep ptbk.' }
+      - name: A user without administrator rights installs and runs Promptbook
+        shell: powershell
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File test\fixtures\standard-user-installer.ps1 -Installer (Resolve-Path "dist-installer/Promptbook-Setup-$env:PTBK_VERSION-windows-x64.exe").Path -Bootstrap (Resolve-Path installer\windows\bootstrap.ps1).Path -Package $env:PTBK_TARBALL -Version $env:PTBK_VERSION
+          if ($LASTEXITCODE -ne 0) { throw "The installation without administrator rights exited with $LASTEXITCODE" }
       - uses: actions/upload-artifact@v6
         with:
           name: windows-desktop-installer-candidate
