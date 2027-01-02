@@ -463,3 +463,20 @@ test('a fresh redirected Windows profile creates and reuses literal Start menu s
         assert.match(result.output, /Fresh profile Start menu shortcuts created and reused/);
     }
 });
+
+test('a version check keeps the exit code and both outputs and never takes an unclear answer for a version', { skip: process.platform !== 'win32' }, async (t) => {
+    const shells = await availableShells;
+    assert.ok(shells.length, 'Windows provides PowerShell');
+    await Promise.all(shells.map(async (shell) => {
+        const { directory, env } = await isolatedUser(t);
+        const result = await runPowerShell(shell, [join(ROOT, 'test/fixtures/installer-functions.ps1'), '-Bootstrap', join(ROOT, 'installer/windows/bootstrap.ps1'), '-WorkDirectory', directory, '-Mode', 'verification', '-NodePath', process.execPath], env);
+        assert.equal(result.code, 0, result.output);
+        assert.match(result.output, /Version checks are diagnosed/);
+    }));
+});
+
+test('Setup does not pass RedirectionGuard on to the bootstrap, whose launcher uses junctions of the user', async () => {
+    const source = await readFile(join(ROOT, 'installer/windows/promptbook.iss'), 'utf8');
+    assert.match(source, /^PrivilegesRequired=lowest$/m);
+    assert.match(source, /^RedirectionGuard=no$/m);
+});

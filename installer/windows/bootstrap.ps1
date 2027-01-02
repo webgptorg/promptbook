@@ -173,6 +173,32 @@ function Get-Tool([string] $Command, [string[]] $Arguments) {
     return @{ Path = $found.Source; Version = [version] ("{0}.{1}.{2}" -f $match.Groups[1].Value, $match.Groups[2].Value, $match.Groups[3].Value); Usable = $true }
 }
 
+# Ask a ptbk command for its version and keep its exit code and both output streams, so a failed check names its cause.
+# Version is set only for a successful exit with exactly one line of output.
+function Read-PtbkVersion([string] $Command, [string[]] $Arguments) {
+    # Cleared first: a program which never started must not pass for a successful exit.
+    $global:LASTEXITCODE = $null
+    $lines = @()
+    $failure = @()
+    try { $lines = @(Invoke-Native { & $Command @Arguments 2>&1 }) }
+    catch { $failure = @($_.Exception.Message) }
+    $code = $global:LASTEXITCODE
+    $output = @($lines | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } | ForEach-Object { ([string] $_).Trim() } | Where-Object { $_ })
+    $problem = @($lines | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | ForEach-Object { $_.Exception.Message }) + $failure
+    $version = if ($code -eq 0 -and -not $failure.Count -and $output.Count -eq 1) { $output[0] } else { $null }
+    return @{ ExitCode = $code; Output = ($output -join ' '); Problem = ($problem -join ' '); Version = $version }
+}
+
+# One bounded, credential-free line about a version check.
+function Format-PtbkVersionCheck([hashtable] $Check) {
+    $texts = foreach ($text in @($Check.Output, $Check.Problem)) {
+        $text = (Protect-DiagnosticText ([string] $text)) -replace '\s+', ' '
+        if ($text.Length -gt 600) { $text.Substring(0, 600) + '...' } else { $text }
+    }
+    $exit = if ($null -eq $Check.ExitCode) { 'not started' } else { "exit $($Check.ExitCode)" }
+    return "$exit, stdout '$($texts[0])', stderr '$($texts[1])'"
+}
+
 # ptbk requires Node.js ^22.13.0 || >=24 and npm >= 10 (package.json "engines").
 function Test-NodeCompatible([version] $Version) {
     return ($Version.Major -eq 22 -and $Version -ge [version] '22.13.0') -or ($Version.Major -ge 24)
@@ -421,10 +447,9 @@ function Open-ManagedInstallLock([string] $Root) {
 function Get-ManagedCliVersion([string] $NodePath, [string] $Directory) {
     $entry = Join-Path $Directory $script:ManagedCliEntry
     if (-not [IO.File]::Exists($entry)) { return }
-    $global:LASTEXITCODE = 0
-    try { $reported = @(Invoke-Native { & $NodePath $entry --version 2>$null }) }
-    catch { return }
-    if ($LASTEXITCODE -eq 0 -and $reported.Count -eq 1) { return ([string]$reported[0]).Trim() }
+    $check = Read-PtbkVersion $NodePath @($entry, '--version')
+    if ($check.Version) { return $check.Version }
+    Write-Log "The installation $Directory does not report its version: $(Format-PtbkVersionCheck $check)"
 }
 
 function Install-ManagedPtbk([string] $Root, [string] $NodePath, [string] $NpmPath, [string] $Spec, [string] $Version) {
@@ -749,18 +774,22 @@ else {
     try {
         $installed = $null
         if ([IO.File]::Exists($ptbk)) {
-            $global:LASTEXITCODE = 0
-            try { $output = @(Invoke-Native { & $ptbk --version 2>$null }) } catch { $output = @() }
-            if ($LASTEXITCODE -eq 0 -and $output.Count -eq 1) { $installed = ([string]$output[0]).Trim() }
+            $current = Read-PtbkVersion $ptbk @('--version')
+            $installed = $current.Version
+            if (-not $installed) { Write-Log "The existing launcher does not report its version: $(Format-PtbkVersionCheck $current)" }
         }
         if ($installed -and $installed -ne $PromptbookVersion -and -not $AllowPtbkReplacement) {
             Stop-Bootstrap 3 'ptbk version' "The Windows launcher selects ptbk $installed; this installer provides ptbk $PromptbookVersion." 'Confirm the launcher change in the installer (or run it with -AllowPtbkReplacement). Existing projects keep their installations.'
         }
         $prefix = Install-ManagedPtbk $script:ManagedRoot $node.Path $npm.Path $spec $PromptbookVersion
         Publish-ManagedPtbkLauncher $script:ManagedRoot $node.Path $prefix
-        $reported = (Invoke-Native { & $ptbk --version 2>$null } | Out-String).Trim()
-        if ($LASTEXITCODE -ne 0 -or $reported -cne $PromptbookVersion) {
-            Stop-Bootstrap 5 'ptbk verification' "$ptbk reports '$reported' instead of $PromptbookVersion." 'Click Retry.'
+        $check = Read-PtbkVersion $ptbk @('--version')
+        if ($check.Version -cne $PromptbookVersion) {
+            # Tell a failing launcher from a failing Node.js or CLI behind it. Option values are never logged.
+            $direct = Read-PtbkVersion $node.Path @((Join-Path $prefix $script:ManagedCliEntry), '--version')
+            Write-Log "Direct check of the same CLI with $($node.Path): $(Format-PtbkVersionCheck $direct)"
+            Write-Log "NODE_OPTIONS is set: $([bool] $env:NODE_OPTIONS)"
+            Stop-Bootstrap 5 'ptbk verification' "$ptbk did not report ptbk $PromptbookVersion ($(Format-PtbkVersionCheck $check))." 'Click Retry.'
         }
         Write-Detail "Verified $ptbk ($PromptbookVersion)"
     } finally { $lock.Dispose() }

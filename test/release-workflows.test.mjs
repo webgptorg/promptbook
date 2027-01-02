@@ -198,6 +198,8 @@ test('the full matrix (all platforms, both Node versions on Linux, desktop insta
         assert.ok(workflow.includes(`\n  ${job}:\n    # Desktop installers are checked in the full check only (see the check matrix).\n    if: \${{ inputs.scope != 'engine' && ${full} }}\n`), `${job} runs in the full check only`);
     }
     assert.match(workflow, /\n  workflow_dispatch:\n/);
+    // Light pushes to the base branch leave no UI artifact, so a full check of another branch must build its own.
+    assert.match(workflow, /^\s+FRESH_UI: .+ && github\.event_name != 'pull_request' && \(inputs\.release-tag != '' \|\| github\.event_name == 'workflow_dispatch' \|\| /m);
 });
 
 test('the Android branch check leaves a version commit to its release workflow', async () => {
