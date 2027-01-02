@@ -30,6 +30,12 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=no
 PrivilegesRequired=lowest
+#if Ver >= EncodeVer(6, 7, 0)
+; Inno Setup 6.7 enables this mitigation by default, and a Setup without elevation passes it on to the bootstrap. Windows
+; then refuses the user's own junctions (error 448), through which the managed launcher selects its Node.js and CLI.
+; It protects elevated installers from other users' junctions; this one runs without elevation, as their owner.
+RedirectionGuard=no
+#endif
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\..\dist-installer

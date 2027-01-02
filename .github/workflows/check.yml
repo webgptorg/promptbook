@@ -471,6 +471,8 @@ jobs:
             foreach ($attempt in 1..2) {
               $process = Start-Process -FilePath $installer -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
               if ($process.ExitCode -ne 0) { Get-Content -LiteralPath ($work + '.log'); throw "Compiled installer exited with $($process.ExitCode)" }
+              # This administrator's junctions are trusted, so the installation alone would not notice the mitigation.
+              if (Select-String -LiteralPath ($work + '.log') -SimpleMatch -Quiet -Pattern 'RedirectionGuard status for current process: Enabled') { throw 'Setup passes RedirectionGuard on to the bootstrap: ptbk would fail for users without administrator rights.' }
               if (Test-Path -LiteralPath $project) { throw 'The installer used a removed project argument.' }
               if (Test-Path -LiteralPath (Join-Path $env:USERPROFILE 'ptbk-projects')) { throw 'The installer created a fallback projects folder.' }
               if ([IO.File]::ReadAllText($legacy) -ne 'user file preserved') { throw 'The installer changed an existing user file.' }

@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory = $true)][string] $Bootstrap,
     [Parameter(Mandatory = $true)][string] $WorkDirectory,
-    [ValidateSet('downloads', 'archive', 'reuse', 'live-node', 'permissions', 'launcher', 'shortcuts')][string] $Mode,
+    [ValidateSet('downloads', 'archive', 'reuse', 'live-node', 'permissions', 'launcher', 'shortcuts', 'verification')][string] $Mode,
     [string] $NodePath
 )
 $ErrorActionPreference = 'Stop'
@@ -44,6 +44,36 @@ if ($Mode -eq 'shortcuts') {
     $launcher = Get-Content -LiteralPath (Join-Path $script:LogDirectory 'launch.ps1') -Raw
     if (-not $launcher.Contains((ConvertTo-PowerShellLiteral $ptbk))) { throw 'The launcher must invoke the verified CLI through a literal path.' }
     Write-Output 'Fresh profile Start menu shortcuts created and reused'
+    exit 0
+}
+
+if ($Mode -eq 'verification') {
+    $command = Join-Path $WorkDirectory 'command.cmd'
+    $read = {
+        param([string] $Body)
+        [IO.File]::WriteAllText($command, "@echo off`r`n$Body`r`n")
+        Read-PtbkVersion $command @('--version')
+    }
+    # Warnings on stderr do not hide the version.
+    $check = & $read ">&2 echo a warning`r`necho 1.2.3-4"
+    if ($check.Version -cne '1.2.3-4' -or $check.Problem -notlike '*a warning*') { throw "A warning must be kept next to the version: $($check | Out-String)" }
+
+    # The right text with a failing exit code, several lines and no output at all are not a version.
+    foreach ($body in @("echo 1.2.3-4`r`nexit /b 1", "echo 1.2.3-4`r`necho more", 'rem silent')) {
+        $check = & $read $body
+        if ($null -ne $check.Version) { throw "An unclear answer must be refused ($body): $($check | Out-String)" }
+    }
+
+    # The cause of a failure is readable in one bounded line, without credentials.
+    $line = Format-PtbkVersionCheck (& $read ">&2 echo fixture is broken token=fixture-secret`r`nexit /b 448")
+    if ($line -notlike "exit 448, stdout '', stderr 'fixture is broken token=*" -or $line -like '*fixture-secret*') { throw "The failure is not diagnosed safely: $line" }
+    $line = Format-PtbkVersionCheck @{ ExitCode = 1; Output = 'x' * 5000; Problem = "first`r`nsecond" }
+    if ($line.Length -gt 700 -or $line -notlike '*first second*') { throw "The diagnosis must stay one bounded line: $line" }
+
+    # A program which cannot start has no exit code, even after an earlier successful one.
+    $check = Read-PtbkVersion (Join-Path $WorkDirectory 'missing.cmd') @('--version')
+    if ($null -ne $check.Version -or $null -ne $check.ExitCode -or -not $check.Problem) { throw "A missing command must be diagnosed: $($check | Out-String)" }
+    Write-Output 'Version checks are diagnosed'
     exit 0
 }
 
