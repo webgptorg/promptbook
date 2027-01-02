@@ -31,9 +31,8 @@ DisableProgramGroupPage=yes
 DisableReadyPage=no
 PrivilegesRequired=lowest
 #if Ver >= EncodeVer(6, 7, 0)
-; Inno Setup 6.7 enables this mitigation by default, and a Setup without elevation passes it on to the bootstrap. Windows
-; then refuses the user's own junctions (error 448), through which the managed launcher selects its Node.js and CLI.
-; It protects elevated installers from other users' junctions; this one runs without elevation, as their owner.
+; Inno Setup would enable this mitigation for everyone and pass it on to the bootstrap. redirection-guard.iss enables it
+; exactly when Setup or Uninstall has administrator rights, which is when it protects something.
 RedirectionGuard=no
 #endif
 ArchitecturesAllowed=x64compatible
@@ -91,6 +90,20 @@ var
 #include "report-dialog.iss"
 
 #include "command-line.iss"
+
+#include "redirection-guard.iss"
+
+function InitializeSetup: Boolean;
+begin
+  GuardElevatedProcess;
+  Result := True;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  GuardElevatedProcess;
+  Result := True;
+end;
 
 { All preparation output stays in Setup, including when PowerShell fails unexpectedly. }
 procedure PreparationLog(const S: String; const Error, FirstLine: Boolean);

@@ -339,6 +339,12 @@ function New-ManagedLauncherJunction([string] $Directory, [string] $Name, [strin
     } finally { $process.Dispose() }
 }
 
+# An elevated Setup must not follow junctions made without administrator rights (RedirectionGuard, error 448), and a
+# junction may also have lost its directory. Both look like a missing file here.
+function Test-ManagedLauncherTarget([string] $Target) {
+    return [IO.File]::Exists((Join-Path $Target 'node\node.exe')) -and [IO.File]::Exists((Join-Path (Join-Path $Target 'cli') $script:ManagedCliEntry))
+}
+
 # The App pairing installer publishes the same target layout under terminal/install.lock.
 # One ASCII target id selects immutable junctions, so both launchers resolve exactly the same CLI and Node.
 # Relative launcher paths preserve Unicode profiles, independently of cmd.exe's current code page.
@@ -349,9 +355,16 @@ function Publish-ManagedPtbkLauncher([string] $Root, [string] $NodePath, [string
     [IO.Directory]::CreateDirectory($launchers) | Out-Null
     $nodeDirectory = [IO.Path]::GetDirectoryName($NodePath)
     $sha = [Security.Cryptography.SHA256]::Create()
-    try { $id = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("$nodeDirectory`n$Prefix"))).Replace('-', '').ToLowerInvariant() }
-    finally { $sha.Dispose() }
-    $target = Join-Path $launchers $id
+    try {
+        # An existing target stays untouched, because running projects may use it. An unusable one gets a numbered sibling.
+        foreach ($attempt in 0..99) {
+            $key = "$nodeDirectory`n$Prefix"
+            if ($attempt) { $key += "`n$attempt" }
+            $id = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($key))).Replace('-', '').ToLowerInvariant()
+            $target = Join-Path $launchers $id
+            if (-not [IO.Directory]::Exists($target) -or (Test-ManagedLauncherTarget $target)) { break }
+        }
+    } finally { $sha.Dispose() }
     if (-not [IO.Directory]::Exists($target)) {
         $staging = Join-Path $launchers ('.' + [IO.Path]::GetRandomFileName())
         [IO.Directory]::CreateDirectory($staging) | Out-Null
@@ -523,6 +536,15 @@ function Install-PtbkStartMenuShortcuts([string] $NodePath, [string] $Prefix, [s
         $shortcut.IconLocation = (Join-Path $script:LogDirectory 'promptbook.ico')
         $shortcut.Save()
     }
+}
+
+# The desktop belongs to the signed-in user. An elevated Setup lets Explorer open it, so neither the administrator rights
+# nor the restrictions of Setup reach the client and the programs started in it.
+function Start-DesktopClient([string] $Path) {
+    $principal = New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())
+    if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('"' + $Path + '"') | Out-Null
+    } else { Start-Process -FilePath $Path | Out-Null }
 }
 
 function Install-GitFromGitForWindows {
@@ -814,7 +836,7 @@ if ($DesktopPath) {
 
 if ($SkipProject) {
     if ($DesktopPath -and -not $Plan -and -not $NoLaunch) {
-        try { Start-Process -FilePath $DesktopPath | Out-Null }
+        try { Start-DesktopClient $DesktopPath }
         catch { Stop-Bootstrap 6 'Desktop handoff' $_.Exception.Message 'Open Promptbook from the Start menu, or retry.' }
     }
     Write-Host ''
