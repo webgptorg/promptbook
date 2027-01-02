@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compareVersions } from '../src/common/semver.ts';
+import { userEnvironment } from './user-environment.mjs';
 
 /**
  * Brings every Promptbook engine running on this computer to the version of this checkout, after a release started
@@ -188,11 +189,6 @@ export async function restartOnboardings(version, { readOnboardings, wait, now, 
         }
     }
     return problems;
-}
-
-/** Environment of the user's shell, without what npm adds for the script it runs. */
-function userEnvironment() {
-    return Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(npm_|INIT_CWD$|NODE_ENV$)/i.test(name)));
 }
 
 /** Connects the steps above to npm, GitHub and the engines of this OS user. */

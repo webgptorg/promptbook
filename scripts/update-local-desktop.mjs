@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { access, mkdtemp, open, readFile, rm } from 'node:fs/promises';
+import { access, mkdtemp, open, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Readable, Transform } from 'node:stream';
@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { compareVersions } from '../src/common/semver.ts';
+import { desktopEnvironment } from './user-environment.mjs';
 
 /** The installer is prepared and published independently of the already-updated npm engine. */
 const repositoryRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -131,6 +132,43 @@ async function run(command, args, env, timeout = 60_000) {
     return (await execute(command, args, { env, timeout, windowsHide: true })).stdout.trim();
 }
 
+/** The bootstrap's own (already redacted) reason of a failed preparation: the silent installer only returns exit code 1. */
+export async function bootstrapProblem(directory, since) {
+    const names = (await readdir(directory).catch(() => [])).filter((name) => /^bootstrap-\d{8}-\d{6}-[0-9a-f]+\.log$/.test(name)).sort().reverse();
+    for (const name of names) {
+        const path = join(directory, name);
+        const lines = (await readFile(path, 'utf8')).replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
+        // Every line starts with its ISO time; a log of an earlier attempt must not explain this one.
+        if (!(Date.parse(lines[0]?.split(' ')[0]) >= since)) return undefined;
+        const stop = lines.findLast((line) => / STOP \d+ /.test(line));
+        if (stop) return `${stop.slice(stop.indexOf('STOP '))} (${path})`;
+    }
+    return undefined;
+}
+
+/**
+ * Install the release and require that the desktop, the managed CLI and the desktop runtime all report it.
+ *
+ * When the installer placed the new desktop but its preparation failed, the same preparation is repeated once from the
+ * installed files: it reuses finished steps and runs outside Setup, whose restrictions (such as RedirectionGuard) do not
+ * apply to it. Nothing but the actual versions afterwards counts as success.
+ */
+export async function installRelease(version, { install, completePreparation, readVersions, readProblem, log }) {
+    const isInstalled = ({ desktop, managed, runtime }) => desktop === version && managed === version && runtime === version;
+    let problem;
+    try { await install(); } catch (error) { problem = error.message.trim(); }
+    let versions = await readVersions();
+    if (!problem && isInstalled(versions)) return;
+    const reason = [problem, await readProblem()].filter(Boolean).join('\n');
+    if (versions.desktop !== version) throw new Error(`The installer did not install desktop ${version} (found ${versions.desktop}).${reason ? `\n${reason}` : ''}`);
+    log(`The desktop files are installed, but their preparation did not finish; repeating it once.${reason ? `\n${reason}` : ''}`);
+    try { await completePreparation(); } catch (error) {
+        throw new Error([`The repeated preparation failed: ${error.message.trim()}`, await readProblem()].filter(Boolean).join('\n'));
+    }
+    versions = await readVersions();
+    if (!isInstalled(versions)) throw new Error(`Expected desktop, managed CLI and desktop runtime ${version}, got ${versions.desktop}, ${versions.managed ?? 'unknown'}, ${versions.runtime ?? 'unknown'}.`);
+}
+
 /** Main desktop processes only: closing the Electron client must never kill a Node engine. */
 async function desktopProcesses(executable, powershell, env) {
     const output = await run(powershell, ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference = 'Stop'; @(Get-Process -Name promptbook -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:PTBK_UPDATE_DESKTOP_EXE } | Select-Object Id, @{Name='MainWindowHandle'; Expression={[long]$_.MainWindowHandle}}) | ConvertTo-Json -Compress"], { ...env, PTBK_UPDATE_DESKTOP_EXE: executable });
@@ -143,8 +181,9 @@ async function main() {
     if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Automatic local desktop installation currently supports Windows x64 only. Use npm run release:update-local for the engine alone.');
     const { version } = JSON.parse(await readFile(join(repositoryRoot, 'package.json'), 'utf8'));
     const asset = installerAsset(version);
-    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(npm_|INIT_CWD$|NODE_ENV$)/i.test(name)));
-    if (!env.LOCALAPPDATA || !env.SystemRoot) throw new Error('Cannot locate this Windows user’s Promptbook installation.');
+    const env = desktopEnvironment();
+    const missing = ['LOCALAPPDATA', 'SystemRoot'].filter((name) => !env[name]);
+    if (missing.length) throw new Error(`Cannot locate this Windows user’s Promptbook installation: ${missing.join(' and ')} is not set.`);
     const root = join(env.LOCALAPPDATA, 'Promptbook');
     const executable = join(root, 'Installer', 'desktop', 'promptbook.exe');
     const archive = join(root, 'Installer', 'desktop', 'resources', 'app.asar');
@@ -153,7 +192,12 @@ async function main() {
     const clock = { now: () => Date.now(), wait: (ms) => new Promise((resolveWait) => setTimeout(resolveWait, ms)), log: (message) => process.stdout.write(`${new Date().toLocaleTimeString()} ${message}\n`) };
     const readManagedVersion = async () => {
         try { await access(launcher); } catch (error) { if (error.code === 'ENOENT') return undefined; throw error; }
-        return run(powershell, ['-NoProfile', '-NonInteractive', '-Command', '& $env:PTBK_UPDATE_CLI --version; exit $LASTEXITCODE'], { ...env, PTBK_UPDATE_CLI: launcher });
+        try { return await run(powershell, ['-NoProfile', '-NonInteractive', '-Command', '& $env:PTBK_UPDATE_CLI --version; exit $LASTEXITCODE'], { ...env, PTBK_UPDATE_CLI: launcher }); }
+        catch (error) {
+            // A broken launcher is what the installer repairs; after the installation an unknown version is a failure.
+            clock.log(`The managed launcher does not report its version: ${error.message.trim()}`);
+            return undefined;
+        }
     };
     const readRuntimeVersion = async () => {
         try {
@@ -210,11 +254,22 @@ async function main() {
         }
         try {
             clock.log(`Installing the verified desktop release ${version}.`);
-            await run(installer, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOCLOSEAPPLICATIONS', '/NORESTARTAPPLICATIONS', '/COMPONENTS=core,desktop', '/PrepareOnly=yes', '/AllowPtbkReplacement=yes'], env, 30 * 60_000);
-            const installed = await desktopVersion(archive);
-            const managed = await readManagedVersion();
-            const runtime = await readRuntimeVersion();
-            if (installed !== version || managed !== version || runtime !== version) throw new Error(`Expected desktop, managed CLI and desktop runtime ${version}, got ${installed}, ${managed ?? 'unknown'}, ${runtime ?? 'unknown'}.`);
+            let started;
+            await installRelease(version, {
+                log: clock.log,
+                install: () => {
+                    started = clock.now();
+                    return run(installer, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOCLOSEAPPLICATIONS', '/NORESTARTAPPLICATIONS', '/COMPONENTS=core,desktop', '/PrepareOnly=yes', '/AllowPtbkReplacement=yes'], env, 30 * 60_000);
+                },
+                completePreparation: () => {
+                    started = clock.now();
+                    return run(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'Installer', 'bootstrap.ps1'), '-PromptbookVersion', version, '-SkipProject', '-NoLaunch', '-AllowPtbkReplacement', '-DesktopPath', executable], env, 30 * 60_000)
+                        // The bootstrap's documented exit code 2: everything is prepared and no project was requested.
+                        .catch((error) => { if (error.code !== 2) throw error; });
+                },
+                readVersions: async () => ({ desktop: await desktopVersion(archive), managed: await readManagedVersion(), runtime: await readRuntimeVersion() }),
+                readProblem: () => bootstrapProblem(join(root, 'Installer'), started),
+            });
             clock.log(`Promptbook desktop and managed CLI installed: ${version}.`);
         } finally {
             // Restore an existing client (including tray-only), not the user’s stopped projects.

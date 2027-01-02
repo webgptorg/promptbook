@@ -1004,6 +1004,7 @@
 - Manage named AI harness connections in App settings after initialization, with supported installation, verification, live activation, rename, order and safe removal. Do not reopen onboarding.
 
 - Add `npm run release:update-local` and run it at the end of the VS Code pre-release terminal: wait until npm serves the released version, then update every Promptbook engine running on the releasing computer through its own self-update (active work finishes first, manual pauses are kept) and restart pending initializations.
+- Finish local desktop releases without manual workarounds (`npm run release:update-local:all`): Windows system variables are found in every letter case, the Electron client and its installer no longer inherit `NODE_OPTIONS`, and an installation whose preparation was interrupted is completed once from the installed files. Success still requires the desktop, the managed CLI and the desktop runtime to report the released version.
 
 - Release the macOS and Windows desktop installers again: the desktop UI build reads the now public `webgptorg/app` without the personal `PROMPTBOOK_APP_READ_TOKEN`, whose expiry failed every release from 0.120.0-22 to 0.120.0-32.
 - Add the capability-gated project Browser page: private manual tabs in enabled browser profiles, public HTTPS navigation checks, existing live clipboard transport, and explicit exact-origin Wallet fill/save actions. These navigation checks are not a network sandbox.
